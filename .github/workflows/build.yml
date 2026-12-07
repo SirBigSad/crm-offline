@@ -174,6 +174,8 @@ jobs:
           import android.graphics.Rect;
           import android.net.Uri;
           import android.os.Bundle;
+          import android.os.Handler;
+          import android.os.Looper;
           import android.print.PrintAttributes;
           import android.print.PrintManager;
           import android.provider.OpenableColumns;
@@ -184,6 +186,7 @@ jobs:
           import android.webkit.ValueCallback;
           import android.webkit.WebChromeClient;
           import android.webkit.WebResourceRequest;
+          import android.webkit.WebResourceResponse;
           import android.webkit.WebSettings;
           import android.webkit.WebView;
           import android.webkit.WebViewClient;
@@ -216,6 +219,13 @@ jobs:
               private ValueCallback<Uri[]> fileCb;
               private boolean pageReady;
               private Intent waiting;
+              // a second browser, never shown, for shops that only answer a real browser (see browse)
+              private WebView scout;
+              private final ArrayList<String[]> scoutQueue = new ArrayList<>();
+              private String[] scoutJob;
+              private int scoutGen, scoutStatus;
+              private boolean scoutWaited;
+              private final Handler ui = new Handler(Looper.getMainLooper());
 
               @Override
               protected void onCreate(Bundle state) {
@@ -341,6 +351,11 @@ jobs:
                               } catch (Exception e) { scanDone(id, codes, "", new JSONArray()); }
                           }).start();
                       }
+                      // some shops refuse the quick way: open the page in the hidden browser and hand back what it ends up showing
+                      @JavascriptInterface
+                      public void browse(final String id, final String url) {
+                          runOnUiThread(() -> { scoutQueue.add(new String[]{ id, url }); scoutNext(); });
+                      }
                       // price checks and competitor specials: read one public web page the way a browser would (https only, reading only)
                       @JavascriptInterface
                       public void fetchPage(final String id, final String url) { webGet(id, url, false); }
@@ -463,6 +478,91 @@ jobs:
 
               private static String readAll(InputStream in) throws Exception {
                   try (InputStream i = in) { return new String(readBytes(i), StandardCharsets.UTF_8); }
+              }
+
+              private static boolean publicHttps(String url) {
+                  try {
+                      URL u = new URL(url);
+                      String host = u.getHost() == null ? "" : u.getHost();
+                      return "https".equals(u.getProtocol()) && host.contains(".") && !host.matches("[0-9.]+") && !host.equals("localhost");
+                  } catch (Exception e) { return false; }
+              }
+
+              // The hidden browser: one page at a time. It has no bridge to the app, cannot open files, blocks pictures,
+              // pop-ups and permissions, and only follows https links.
+              private void scoutNext() {
+                  if (scoutJob != null || scoutQueue.isEmpty()) return;
+                  scoutJob = scoutQueue.remove(0);
+                  final int gen = ++scoutGen;
+                  if (!publicHttps(scoutJob[1])) { scoutDone(gen, 0, ""); return; }
+                  if (scout == null) {
+                      scout = new WebView(this);
+                      WebSettings s = scout.getSettings();
+                      s.setJavaScriptEnabled(true);
+                      s.setDomStorageEnabled(true);
+                      s.setBlockNetworkImage(true);
+                      s.setLoadsImagesAutomatically(false);
+                      s.setAllowFileAccess(false);
+                      s.setAllowContentAccess(false);
+                      s.setGeolocationEnabled(false);
+                      s.setSupportMultipleWindows(false);
+                      s.setJavaScriptCanOpenWindowsAutomatically(false);
+                      s.setUserAgentString("Mozilla/5.0 (Linux; Android 14; Pixel 8) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/130.0.0.0 Mobile Safari/537.36");
+                      scout.layout(0, 0, 1080, 1920);
+                      scout.setWebChromeClient(new WebChromeClient() {
+                          @Override
+                          public void onPermissionRequest(PermissionRequest request) { request.deny(); }
+                          @Override
+                          public boolean onJsAlert(WebView v, String url, String message, android.webkit.JsResult r) { r.cancel(); return true; }
+                          @Override
+                          public boolean onJsConfirm(WebView v, String url, String message, android.webkit.JsResult r) { r.cancel(); return true; }
+                          @Override
+                          public boolean onJsPrompt(WebView v, String url, String message, String def, android.webkit.JsPromptResult r) { r.cancel(); return true; }
+                      });
+                      scout.setWebViewClient(new WebViewClient() {
+                          @Override
+                          public boolean shouldOverrideUrlLoading(WebView v, WebResourceRequest r) { return !publicHttps(r.getUrl().toString()); }
+                          @Override
+                          public void onReceivedHttpError(WebView v, WebResourceRequest r, WebResourceResponse res) { if (r.isForMainFrame()) scoutStatus = res.getStatusCode(); }
+                          @Override
+                          public void onPageFinished(WebView v, String url) {
+                              final int g = scoutGen;
+                              ui.postDelayed(() -> scoutRead(g, false), 2500);
+                          }
+                      });
+                  }
+                  scoutStatus = 200;
+                  scoutWaited = false;
+                  scout.loadUrl(scoutJob[1]);
+                  ui.postDelayed(() -> scoutRead(gen, true), 28000);
+              }
+
+              private void scoutRead(final int gen, final boolean last) {
+                  if (gen != scoutGen || scoutJob == null || scout == null) return;
+                  scout.evaluateJavascript("document.documentElement.outerHTML", v -> {
+                      if (gen != scoutGen || scoutJob == null) return;
+                      String html = "";
+                      try { html = new JSONArray("[" + v + "]").getString(0); } catch (Exception e) {}
+                      String top = (html.length() > 6000 ? html.substring(0, 6000) : html).toLowerCase();
+                      // a "checking your browser" page usually lets a real browser through after a few seconds
+                      if (!last && !scoutWaited && (top.contains("just a moment") || top.contains("checking your browser") || top.contains("you are human"))) {
+                          scoutWaited = true;
+                          ui.postDelayed(() -> scoutRead(gen, false), 7000);
+                          return;
+                      }
+                      scoutDone(gen, html.length() > 0 ? scoutStatus : 0, html);
+                  });
+              }
+
+              private void scoutDone(int gen, int status, String html) {
+                  if (gen != scoutGen || scoutJob == null) return;
+                  String id = scoutJob[0];
+                  scoutJob = null;
+                  scoutGen++;
+                  if (scout != null) scout.stopLoading();
+                  if (html.length() > 3000000) html = html.substring(0, 3000000);
+                  web.evaluateJavascript("window.__httpDone&&__httpDone(" + JSONObject.quote(id) + "," + status + "," + JSONObject.quote(html) + ")", null);
+                  scoutNext();
               }
 
               private void scanDone(String id, JSONArray codes, String text, JSONArray lines) {

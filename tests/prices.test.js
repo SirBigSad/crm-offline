@@ -20,9 +20,9 @@ assert.deepEqual(X.findOffers('<p>We sell filters from $5.00</p>', 'LF14000NN', 
 assert.deepEqual(X.listingKind('USED Bendix EC-60 ABS controller take-off'), { used: true }); assert.deepEqual(X.listingKind('Remanufactured DEF pump, exchange'), { reman: true });
 assert.deepEqual(X.listingKind('Brake shoe kit 4720 - Pack of 4'), { pack: 4 }); assert.deepEqual(X.listingKind('LED lamp 10 pcs'), { pack: 10 }); assert.deepEqual(X.listingKind('Core deposit only'), { core: true }); assert.deepEqual(X.listingKind('Air dryer cartridge, spin-on'), {});
 // 5 one price per shop, like for like, outliers dropped
-const s = X.priceSummary([{ site: 'A', offers: [{ unit: 61.99, how: 'listed price', url: 'u' }, { unit: 30, used: true }] }, { site: 'B', offers: [{ unit: 64.5, how: 'listed price' }] }, { site: 'C', offers: [{ unit: 58, how: 'near the part number' }] }, { site: 'D', offers: [{ unit: 4.25, how: 'near the part number' }] }, { site: 'E', offers: [{ unit: 15, pack: 4, how: 'listed price', reman: true }] }, { site: 'F', offers: [] }]);
+const s = X.priceSummary([{ site: 'A', offers: [{ unit: 61.99, how: 'listed price', url: 'u' }, { unit: 30, used: true }] }, { site: 'B', offers: [{ unit: 64.5, how: 'listed price' }] }, { site: 'C', offers: [{ unit: 58, how: 'page data' }] }, { site: 'D', offers: [{ unit: 4.25, how: 'page data' }] }, { site: 'G', offers: [{ unit: 61, how: 'near the part number' }] }, { site: 'E', offers: [{ unit: 15, pack: 4, how: 'listed price', reman: true }] }, { site: 'F', offers: [] }]);
 assert.equal(s.n, 3); assert.equal(s.low, 58); assert.equal(s.med, 61.99); assert.equal(s.high, 64.5); assert.equal(s.solid, true); assert.deepEqual(s.per.map((p) => p.site), ['C', 'A', 'B']);
-assert.equal(X.priceSummary([{ site: 'A', offers: [{ unit: 30, used: true }] }]).n, 0); ok('used, reman, core and packs set aside; one price per shop; a stray $4.25 dropped');
+assert.equal(X.priceSummary([{ site: 'A', offers: [{ unit: 30, used: true }] }]).n, 0); assert.equal(s.confirmed, true); assert.ok(!s.per.some((p) => p.site === 'G')); assert.equal(X.priceSummary([{ site: 'G', offers: [{ unit: 61, how: 'near the part number' }] }]).confirmed, false); ok('used, reman, core and packs set aside; one price per shop; a stray $4.25 dropped');
 // 6 which search results are worth opening, and when a shop is refusing us
 assert.deepEqual(X.productLinks('<a href="/p/k093-1215-air-dryer">Dryer</a><a href="/p/other">K093-1215 cartridge</a><a href="/search?q=K093-1215">more</a><a href="https://elsewhere.example/K093-1215">x</a><a href="/p/third-K093-1215">y</a>', 'K093-1215', 'https://shop.example/search?s=K093-1215'), ['https://shop.example/p/k093-1215-air-dryer', 'https://shop.example/p/other']);
 assert.equal(X.looksBlocked(403, ''), true); assert.equal(X.looksBlocked(200, '<title>Just a moment...</title>'), true); assert.equal(X.looksBlocked(200, '<html><body>Results for K093</body></html>'), false); ok('product links from a search page; blocked pages recognised');
@@ -49,3 +49,35 @@ ok('competitor specials: offers, part numbers you sell, prices and end dates'); 
   assert.deepEqual(D.never.map((x) => [x.pn, x.n, x.of]).sort(), [['K093-1215', 2, 2], ['P621730', 2, 2]]); assert.deepEqual(X.truckDue('nope'), { due: [], never: [] });
   console.log('  ok flyer links and flyer text; truck due dates from its own rhythm and its model\'s');
 }
+// ---------- finding shops by search, research, and looking a part up end to end ----------
+(async () => {
+  // search results: both engines wrap the real address; video and social sites are not shops; one result per shop
+  const b64 = (u) => 'a1' + Buffer.from(u).toString('base64').replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
+  const ddg = '<a rel="nofollow" class="result__a" href="//duckduckgo.com/l/?uddg=' + encodeURIComponent('https://www.partsbarn.example/p/zx-4410') + '&amp;rut=1">ZX-4410</a><a class="result__a" href="//duckduckgo.com/l/?uddg=' + encodeURIComponent('https://www.youtube.com/watch?v=1') + '">video</a><a href="//duckduckgo.com/l/?uddg=' + encodeURIComponent('https://www.partsbarn.example/other') + '" class="result__a">again</a><a class="result__a" href="https://duckduckgo.com/y.js?ad_domain=x">ad</a>';
+  assert.deepEqual(X.searchLinks(ddg), ['https://www.partsbarn.example/p/zx-4410']);
+  assert.deepEqual(X.searchLinks('<li class="b_algo"><h2><a href="https://www.bing.com/ck/a?!&&p=1&u=' + b64('https://truckstuff.example/zx4410') + '&ntb=1">x</a></h2></li><li class="b_algo"><a href="https://direct.example/a">y</a></li>'), ['https://truckstuff.example/zx4410', 'https://direct.example/a']);
+  // what a shop page says the part is
+  const page = (price) => ld({ '@type': 'Product', name: 'Haldex ZX-4410 Slack Adjuster 5.5in', mpn: 'ZX4410', brand: { '@type': 'Brand', name: 'Haldex' }, category: 'Brakes > Slack Adjusters', description: '<p>Automatic slack adjuster, 1.5in 28 spline.</p>', image: ['https://img.example/zx4410.jpg'], offers: { price } });
+  const info = X.productInfo(page(88), 'ZX-4410'); assert.deepEqual([info.name, info.brand, info.category, info.image, info.sure], ['Haldex ZX-4410 Slack Adjuster 5.5in', 'Haldex', 'Slack Adjusters', 'https://img.example/zx4410.jpg', true]); assert.equal(info.desc, 'Automatic slack adjuster, 1.5in 28 spline.');
+  assert.equal(X.productInfo(page(88), 'ZX-4411'), null); assert.equal(X.productInfo('<title>ZX-4410 slack adjuster | Shop</title><meta property="og:image" content="https://i.example/a.jpg">', 'ZX-4410').sure, false);
+  ok('search results unwrapped and filtered; product name, brand, category and picture read from a shop page');
+  // a new, blank part: the search finds two shops, one refuses the quick way and answers the hidden browser
+  const part = db.put('part', null, { pn: 'ZX-4410', price: 120 }); const asked = [];
+  assert.deepEqual(X.lookupQueue('new'), ['ZX-4410']);          // sample parts never count as new
+  X.setHost({
+    web: async (u) => { asked.push('web ' + new URL(u).host); if (/duckduckgo/.test(u)) return { status: 200, text: ddg.replace('</a>', '</a><a class="result__a" href="//duckduckgo.com/l/?uddg=' + encodeURIComponent('https://guarded.example/zx4410') + '">g</a>') + ' '.repeat(2000) }; if (/guarded/.test(u)) return { status: 403, text: 'Just a moment...' }; if (/partsbarn/.test(u)) return { status: 200, text: page(88) + ' '.repeat(2000) }; return { status: 200, text: '<html>nothing here</html>' + ' '.repeat(2000) }; },
+    browse: async (u) => { asked.push('browse ' + new URL(u).host); return /guarded/.test(u) ? { status: 200, text: page(96) + ' '.repeat(2000) } : { status: 200, text: '<html>nothing</html>' + ' '.repeat(2000) }; },
+  });
+  let sum = await X.lookupPart('ZX-4410', false);
+  assert.equal(sum.n, 2); assert.equal(sum.confirmed, true); assert.equal(sum.med, 92); assert.ok(asked.includes('browse guarded.example'));
+  const after = db.get(part.id).f; assert.deepEqual([after.desc, after.brand, after.category], ['Haldex ZX-4410 Slack Adjuster 5.5in', 'Haldex', 'Slack Adjusters']); assert.deepEqual(after.webFilled.sort(), ['brand', 'category', 'desc']);
+  assert.equal(X.priceRec('ZX-4410').f.web.image, 'https://img.example/zx4410.jpg'); assert.match(X.priceVerdict('ZX-4410').word, /above online/); assert.deepEqual(X.lookupQueue('new'), []);
+  asked.length = 0; await X.lookupPart('ZX-4410', false); assert.ok(!asked.includes('web guarded.example'));       // it remembers that shop needs the browser
+  db.put('part', part.id, { desc: 'My own words' }); await X.lookupPart('ZX-4410', false); assert.equal(db.get(part.id).f.desc, 'My own words');
+  ok('lookup: search, quick read, hidden browser for a shop that refuses, blanks filled in, your own words kept');
+  // a price only printed near the number is shown but never compared with yours
+  const p2 = db.put('part', null, { pn: 'QQ-7001', price: 744 });
+  X.setHost({ web: async (u) => /duckduckgo|bing\.com/.test(u) ? { status: 200, text: '<a class="result__a" href="https://loose.example/q">q</a>' + ' '.repeat(2000) } : /loose/.test(u) ? { status: 200, text: '<div>QQ-7001 and friends</div><div>Hose kit $329.99</div>' + ' '.repeat(2000) } : { status: 403, text: '' } });
+  sum = await X.lookupPart('QQ-7001', false); assert.equal(sum.n, 1); assert.equal(sum.confirmed, false); assert.equal(X.priceVerdict('QQ-7001'), null); assert.equal(db.get(p2.id).f.desc, undefined);
+  ok('an unconfirmed price is kept apart: no verdict against your price, nothing filled in');
+})().catch((e) => { console.error(e); process.exit(1); });

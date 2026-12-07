@@ -338,7 +338,7 @@ async function boot() {
   const t0 = performance.now(); DB = new Store(dev, DISK); await DB.load(); window.__boot = { load: Math.round(performance.now() - t0), recs: DB.recs.size, loose: DISK.loose };
   if (!DB.recs.size && !(await DISK.kvGet('started'))) { loadDemo(); await DISK.kvSet('started', 1); }
   tidyDemo();
-  DB.onChange = (r, local) => { if (local) syncSoon(); if (r.t === 'activity' || r.t === 'note' || r.t === 'invoice' || r.t === 'company' || r.t === 'truck') autoLinkSoon(); };
-  autoLinkSoon(2500);
+  DB.onChange = (r, local) => { if (local) syncSoon(); if (r.t === 'activity' || r.t === 'note' || r.t === 'invoice' || r.t === 'company' || r.t === 'truck') autoLinkSoon(); if (r.t === 'part') autoLookupSoon(); };
+  autoLinkSoon(2500); autoLookupSoon(9000);
   S.date = today(); await setupSync(); wire(); pushHist(); render(); syncSoon(800);
 }

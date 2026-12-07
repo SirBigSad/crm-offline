@@ -31,6 +31,44 @@ ipcMain.handle('web', async (e, url, bytes) => {
     const text = (await res.text()).slice(0, 3000000); return { status: res.status, text };
   } catch (err) { return { status: 0, text: '' }; }
 });
+// Some shops only answer a real browser. This opens the page in a window that is never shown, lets its scripts run,
+// and hands back what the page ended up showing. It is a separate, locked-down browser: no access to the app or the PC,
+// no downloads, no pop-ups, no permissions, https only. One page at a time.
+const okUrl = (url) => { try { const u = new URL(String(url)); return u.protocol === 'https:' && u.hostname.includes('.') && !/^(localhost|\d+\.\d+\.\d+\.\d+|\[.*\])$/.test(u.hostname) ? u : null; } catch (err) { return null; } };
+let scout = null, scoutLine = Promise.resolve();
+function scoutWindow() {
+  if (scout && !scout.isDestroyed()) return scout;
+  scout = new BrowserWindow({ show: false, width: 1280, height: 900, webPreferences: { partition: 'persist:lookup', sandbox: true, contextIsolation: true, nodeIntegration: false, images: false, backgroundThrottling: false } });
+  const wc = scout.webContents; wc.setUserAgent(WEB_UA); wc.setAudioMuted(true);
+  wc.setWindowOpenHandler(() => ({ action: 'deny' }));
+  wc.session.setPermissionRequestHandler((w, perm, cb) => cb(false));
+  wc.session.on('will-download', (e) => e.preventDefault());
+  const guard = (e, to) => { if (!okUrl(to)) e.preventDefault(); }; wc.on('will-navigate', guard); wc.on('will-redirect', guard);
+  return scout;
+}
+function browseOnce(url) {
+  return new Promise((resolve) => {
+    const u = okUrl(url); if (!u) return resolve({ status: 0, text: '' });
+    const wc = scoutWindow().webContents; let done = false, status = 200, waited = false;
+    const onNav = (e, to, code) => { if (code) status = code; };
+    const onFail = (e, code, desc, to, isMain) => { if (isMain && code !== -3) { status = 0; finish(); } };
+    const finish = async () => {
+      if (done) return; done = true; clearTimeout(kill); wc.removeListener('did-navigate', onNav); wc.removeListener('did-fail-load', onFail); wc.removeListener('did-finish-load', onLoad);
+      let text = ''; try { text = await wc.executeJavaScript('document.documentElement.outerHTML', true); } catch (err) {}
+      try { wc.stop(); } catch (err) {}
+      resolve({ status: text ? status : 0, text: String(text || '').slice(0, 3000000) });
+    };
+    const settle = async () => {
+      if (done) return; let top = ''; try { top = await wc.executeJavaScript('document.title + " " + (document.body ? document.body.innerText.slice(0, 400) : "")', true); } catch (err) {}
+      if (!waited && /just a moment|checking your browser|verify you are human|verifying you are human/i.test(top)) { waited = true; setTimeout(settle, 7000); } else finish();   // a "checking your browser" page usually lets a real browser through after a few seconds
+    };
+    const onLoad = () => setTimeout(settle, 2500);
+    const kill = setTimeout(finish, 28000);
+    wc.on('did-navigate', onNav); wc.on('did-fail-load', onFail); wc.on('did-finish-load', onLoad);
+    wc.loadURL(u.toString()).catch(() => {});
+  });
+}
+ipcMain.handle('browse', (e, url) => { const p = scoutLine.then(() => browseOnce(url)); scoutLine = p.catch(() => {}); return p; });
 ipcMain.handle('save-file', async (e, name, text) => {
   const ext = (path.extname(name) || '.json').slice(1);
   const r = await dialog.showSaveDialog(win, { title: 'Save', defaultPath: path.join(cfg.saveDir || app.getPath('documents'), name), filters: [{ name: ext.toUpperCase(), extensions: [ext] }] });
@@ -67,6 +105,7 @@ function create() {
     else if (k.key === 'F11') { e.preventDefault(); win.setFullScreen(!win.isFullScreen()); }
     else if (c && k.shift && k.key.toLowerCase() === 'i' && !app.isPackaged) wc.toggleDevTools();
   });
+  win.on('closed', () => { if (scout && !scout.isDestroyed()) scout.destroy(); });
   win.on('close', () => { if (SMOKE) return; cfg.maximized = win.isMaximized(); if (!win.isMaximized() && !win.isFullScreen()) cfg.bounds = win.getBounds(); writeCfg(cfg); });
   win.loadFile(path.join(__dirname, 'app', 'index.html'));
   if (SMOKE) smoke();
@@ -75,7 +114,7 @@ function create() {
 function smoke() {
   const errors = []; const fail = (m) => { console.error('SMOKE FAILED: ' + m); app.exit(1); };
   win.webContents.on('console-message', (e, level, msg) => { if (level >= 3) errors.push(msg); });
-  setTimeout(() => fail('timed out'), 60000);
+  let core = false; setTimeout(() => { if (!core) fail('timed out'); }, 60000); setTimeout(() => { console.log('PROBE: ran out of time'); app.exit(core ? 0 : 1); }, 330000);
   win.webContents.once('did-finish-load', async () => {
     try {
       const js = (code) => win.webContents.executeJavaScript(code, true), wait = (ms) => new Promise((r) => setTimeout(r, ms));
@@ -96,6 +135,13 @@ function smoke() {
       const fam = await js('document.fonts.ready.then(function () { return document.fonts.check("600 20px \\"Barlow Condensed\\""); })');
       console.log('SMOKE OK: ' + n + ' customers listed, a sample invoice PDF and a sample barcode read correctly, own typeface loaded: ' + fam);
       if (errors.length) return fail('page errors: ' + errors.join(' | '));
+      core = true;
+      // Not part of pass or fail: try the real web from the build machine and print what came back, so the build log shows
+      // whether live shops answer. A build machine is turned away more often than a home or shop connection.
+      try {
+        const page = await js('window.CRMHost.browse("https://example.com/").then(function (r) { return r.status + " " + /Example Domain/.test(r.text); })'); console.log('PROBE hidden browser on example.com: ' + page);
+        for (const [pn, deep] of [['LF14000NN', true], ['PF7930', false]]) console.log('PROBE ' + pn + ': ' + await js('window.__lookupCheck("' + pn + '", ' + deep + ').catch(function (e) { return "error: " + (e && e.message || e); })'));
+      } catch (err) { console.log('PROBE error: ' + (err && err.message || err)); }
       app.exit(0);
     } catch (err) { fail(String(err && err.message || err)); }
   });

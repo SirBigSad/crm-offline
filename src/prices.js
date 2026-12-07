@@ -64,71 +64,162 @@ function productLinks(html, pn, pageUrl) {
 const looksBlocked = (status, text) => status === 403 || status === 429 || status === 503 || /captcha|just a moment|access denied|unusual traffic|are you a human|robot check|enable javascript and cookies/i.test(String(text || '').slice(0, 6000));
 // boil the listings down: one price per shop (its lowest like-for-like), then drop anything wildly off
 function priceSummary(sites) {
-  const per = []; for (const s of sites) { const good = (s.offers || []).filter((o) => !o.used && !o.reman && !o.core).sort((a, b) => a.unit - b.unit); if (good.length) per.push({ site: s.site, price: good[0].unit, how: good[0].how, url: good[0].url, pack: good[0].pack || 0 }); }
+  const per = []; for (const s of sites) { const good = (s.offers || []).filter((o) => !o.used && !o.reman && !o.core).sort((a, b) => a.unit - b.unit); if (good.length) { const best = good.find((o) => o.how === 'listed price') || good[0]; per.push({ site: s.site, price: best.unit, how: best.how, url: best.url, pack: best.pack || 0, title: best.title || '' }); } }
   if (!per.length) return { n: 0, per: [] };
-  const srt = per.map((p) => p.price).sort((a, b) => a - b), med0 = srt[srt.length >> 1], kept = per.filter((p) => p.price >= med0 / 3 && p.price <= med0 * 3), ks = kept.map((p) => p.price).sort((a, b) => a - b);
+  // when shops state a price outright, only those count; prices merely printed near the number are a fallback
+  const stated = per.filter((p) => p.how === 'listed price' || p.how === 'page data'), use = stated.length ? stated : per;
+  const srt = use.map((p) => p.price).sort((a, b) => a - b), med0 = srt[srt.length >> 1], kept = use.filter((p) => p.price >= med0 / 3 && p.price <= med0 * 3), ks = kept.map((p) => p.price).sort((a, b) => a - b);
   const med = ks.length % 2 ? ks[ks.length >> 1] : (ks[ks.length / 2 - 1] + ks[ks.length / 2]) / 2;
-  return { n: kept.length, per: kept.sort((a, b) => a.price - b.price), low: ks[0], high: ks[ks.length - 1], med: Math.round(med * 100) / 100, solid: kept.filter((p) => p.how === 'listed price').length >= 2 };
+  return { n: kept.length, per: kept.sort((a, b) => a.price - b.price), low: ks[0], high: ks[ks.length - 1], med: Math.round(med * 100) / 100, solid: kept.filter((p) => p.how === 'listed price').length >= 2, confirmed: stated.length > 0 };
 }
 const priceRec = (pn) => DB.get('price-' + normPn(pn));
 function myPrice(pn) { const a = (partIndex().sold.get(normPn(pn)) || []).filter((s) => s.price); if (!a.length) { const p = partIndex().byPn.get(normPn(pn)); return p && p.f.price ? { price: num(p.f.price), list: true } : null; } return { price: a[0].price, date: a[0].date, n: a.length }; }
-function priceVerdict(pn) { const r = priceRec(pn), mine = myPrice(pn); if (!r || !r.f.n || !mine) return null; const gap = (mine.price - r.f.med) / r.f.med; return { mine: mine.price, med: r.f.med, low: r.f.low, gap, tone: gap > 0.1 ? 'bad' : gap > 0.03 ? 'warn' : gap < -0.1 ? 'steel' : 'ok', word: Math.abs(gap) < 0.03 ? 'in line with online' : Math.round(Math.abs(gap) * 100) + '% ' + (gap > 0 ? 'above' : 'below') + ' online' }; }
+// never judges your price against an unconfirmed one
+function priceVerdict(pn) { const r = priceRec(pn), mine = myPrice(pn); if (!r || !r.f.n || !mine || !r.f.confirmed) return null; const gap = (mine.price - r.f.med) / r.f.med; return { mine: mine.price, med: r.f.med, low: r.f.low, gap, tone: gap > 0.1 ? 'bad' : gap > 0.03 ? 'warn' : gap < -0.1 ? 'steel' : 'ok', word: Math.abs(gap) < 0.03 ? 'in line with online' : Math.round(Math.abs(gap) * 100) + '% ' + (gap > 0 ? 'above' : 'below') + ' online' }; }
 
-// ---------- running a check ----------
-const canFetch = () => !!(HOST && HOST.web);
-const _lastHit = new Map();
-async function politeGet(url) { const host = new URL(url).host, wait = 1300 - (Date.now() - (_lastHit.get(host) || 0)); if (wait > 0) await new Promise((r) => setTimeout(r, wait)); _lastHit.set(host, Date.now()); try { return await HOST.web(url); } catch (e) { return { status: 0, text: '' }; } }
-async function checkSite(name, url, pn) {
-  const res = await politeGet(url); if (res.status === 0) return { site: name, state: 'no answer', offers: [] };
-  if (looksBlocked(res.status, res.text)) return { site: name, state: 'blocked', offers: [] };
-  let offers = findOffers(res.text, pn, url);
-  if (!offers.some((o) => o.how === 'listed price')) for (const link of productLinks(res.text, pn, url)) { const r2 = await politeGet(link); if (r2.status === 200 && !looksBlocked(r2.status, r2.text)) { const more = findOffers(r2.text, pn, link); if (more.some((o) => o.how === 'listed price')) { offers = more; break; } if (!offers.length) offers = more; } }
-  return { site: name, state: offers.length ? 'found' : 'not listed', offers: offers.slice(0, 6) };
+// ---------- reaching a page ----------
+// Shops turn away plain page requests far more often than they turn away a browser. So each page is
+// first asked for the quick way, and if that is refused or comes back empty it is opened in a real
+// browser window kept out of sight, with scripts running, and read from there. The app remembers which
+// shops need the browser and goes straight to it next time.
+const canFetch = () => !!(HOST && (HOST.web || HOST.browse));
+const _lastHit = new Map(), _needsBrowser = new Set();
+async function politeGet(url, preferBrowser) {
+  let host; try { host = new URL(url).host; } catch (_) { return { status: 0, text: '' }; }
+  const wait = (SEARCH_HOSTS.test(host) ? 4000 : 1200) - (Date.now() - (_lastHit.get(host) || 0)); if (wait > 0) await new Promise((r) => setTimeout(r, wait)); _lastHit.set(host, Date.now());
+  let r = { status: 0, text: '' }; const viaBrowser = HOST.browse && (preferBrowser || _needsBrowser.has(host) || !HOST.web);
+  if (!viaBrowser) { try { r = (await HOST.web(url)) || r; } catch (_) {} }
+  if (HOST.browse && (viaBrowser || r.status === 0 || looksBlocked(r.status, r.text) || String(r.text || '').length < 1500)) {
+    try { const b = await HOST.browse(url); if (b && b.text && b.text.length > 500) { if (!viaBrowser && !looksBlocked(200, b.text)) _needsBrowser.add(host); r = { status: b.status || 200, text: b.text, browser: true }; } else if (b && b.status && !r.status) r = { status: b.status, text: b.text || '' }; } catch (_) {}
+  }
+  if (!r.status && viaBrowser && HOST.web) { try { r = (await HOST.web(url)) || r; } catch (_) {} }
+  return r;
 }
-async function checkPart(pn, onStep) {
-  const part = partIndex().byPn.get(normPn(pn)), brand = part ? part.f.brand : '', sites = [], queue = PRICE_SITES.slice(); let done = 0;
-  const worker = async () => { while (queue.length) { const [name, mk] = queue.shift(); sites.push(await checkSite(name, mk(pn, brand), pn)); if (onStep) onStep(++done, PRICE_SITES.length, name); } };
-  await Promise.all([worker(), worker(), worker()]);
-  const sum = priceSummary(sites), old = priceRec(pn), hist = ((old && old.f.hist) || []).slice(-11); if (sum.n) hist.push([Date.now(), sum.med, sum.low]);
-  DB.put('price', 'price-' + normPn(pn), { pn: part ? part.f.pn : pn, at: Date.now(), n: sum.n, low: sum.low || '', med: sum.med || '', high: sum.high || '', solid: !!sum.solid, per: sum.per, sites: sites.map((s) => ({ site: s.site, state: s.state, offers: s.offers.slice(0, 3) })), hist });
+// ---------- finding who sells it: a web search for the exact number, then the shops it turns up ----------
+let _searchTurn = 0;
+const SEARCH_HOSTS = /duckduckgo\.com$|bing\.com$/;
+const SKIP_HOSTS = /(^|\.)(youtube|facebook|instagram|pinterest|reddit|twitter|x|tiktok|linkedin|wikipedia|quora|scribd|issuu|justanswer|duckduckgo|bing|google|microsoft|yahoo)\.[a-z.]+$/i;
+function searchLinks(html) {
+  const out = [], seen = new Set(); let m;
+  const add = (href) => {
+    let u; try { u = new URL(String(href).replace(/&amp;/g, '&'), 'https://duckduckgo.com'); } catch (_) { return; }
+    const inner = u.searchParams.get('uddg'), b = u.host.includes('bing.com') ? u.searchParams.get('u') : '';      // both engines wrap the real address
+    try { if (inner) u = new URL(inner); else if (b && /^a1/.test(b)) u = new URL(atob(b.slice(2).replace(/-/g, '+').replace(/_/g, '/'))); } catch (_) { return; }
+    if (u.protocol !== 'https:' || SKIP_HOSTS.test(u.host) || /\.(pdf|jpe?g|png|gif)$/i.test(u.pathname)) return;
+    const host = u.host.replace(/^www\./, ''); if (seen.has(host)) return; seen.add(host); out.push(u.toString());
+  };
+  const tag = /<a\b[^>]*\bresult__a\b[^>]*>/gi; while ((m = tag.exec(html))) { const h = /href\s*=\s*["']([^"']+)["']/i.exec(m[0]); if (h) add(h[1]); }
+  const bing = /<li[^>]*class="[^"]*\bb_algo\b[^"]*"[\s\S]{0,900}?<a[^>]*href="(https:[^"]+)"/gi; while ((m = bing.exec(html))) add(m[1]);
+  return out;
+}
+// what a shop's page says the part is: used to fill in blank descriptions and to find a picture
+function productInfo(html, pn) {
+  const re = pnRegex(pn), key = normPn(pn), meta = (prop) => { const m = new RegExp('<meta[^>]+(?:property|name)=["\']' + prop + '["\'][^>]*content=["\']([^"\']+)["\']', 'i').exec(html) || new RegExp('<meta[^>]+content=["\']([^"\']+)["\'][^>]*(?:property|name)=["\']' + prop + '["\']', 'i').exec(html); return m ? m[1].replace(/&amp;/g, '&').replace(/&quot;/g, '"').replace(/&#0?39;/g, "'") : ''; };
+  for (const p of ldProducts(html)) {
+    const ids = [p.mpn, p.sku, p.productID].filter((v) => typeof v === 'string' || typeof v === 'number').map(normPn), name = String(p.name || '');
+    if (!ids.includes(key) && !re.test(name)) continue;
+    let img = p.image; if (Array.isArray(img)) img = img[0]; if (img && typeof img === 'object') img = img.url || img.contentUrl; const brand = p.brand && typeof p.brand === 'object' ? p.brand.name : p.brand;
+    return { name: name.replace(/\s+/g, ' ').trim().slice(0, 160), brand: typeof brand === 'string' ? brand.trim().slice(0, 60) : '', desc: String(p.description || '').replace(/<[^>]+>/g, ' ').replace(/\s+/g, ' ').trim().slice(0, 400), image: typeof img === 'string' && /^https:/.test(img) ? img : '', category: typeof p.category === 'string' ? p.category.split(/[>\/|]/).pop().trim().slice(0, 50) : '', sure: true };
+  }
+  const title = meta('og:title') || ((/<title[^>]*>([^<]{4,200})<\/title>/i.exec(html) || [])[1] || ''); if (!re.test(title)) return null;
+  const img = meta('og:image'); return { name: title.replace(/\s+/g, ' ').trim().slice(0, 160), brand: '', desc: meta('og:description').slice(0, 400), image: /^https:/.test(img) ? img : '', category: '', sure: false };
+}
+const siteName = (url) => { try { const h = new URL(url).host.replace(/^www\./, ''); const known = PRICE_SITES.find(([n]) => h.includes(n.toLowerCase().replace(/\s.*/, ''))); return known ? known[0] : h; } catch (_) { return 'shop'; } };
+
+// ---------- one part: who sells it, for how much, what it is, and a picture ----------
+async function checkSite(name, url, pn, preferBrowser) {
+  const res = await politeGet(url, preferBrowser); if (res.status === 0) return { site: name, state: 'no answer', offers: [] };
+  if (looksBlocked(res.status, res.text)) return { site: name, state: 'blocked', offers: [] };
+  let offers = findOffers(res.text, pn, url), info = productInfo(res.text, pn);
+  if (!offers.some((o) => o.how === 'listed price')) for (const link of productLinks(res.text, pn, url)) { const r2 = await politeGet(link, preferBrowser); if (r2.status && !looksBlocked(r2.status, r2.text)) { const more = findOffers(r2.text, pn, link); info = info || productInfo(r2.text, pn); if (more.some((o) => o.how === 'listed price')) { offers = more; break; } if (!offers.length) offers = more; } }
+  return { site: name, state: offers.length ? 'found' : 'not listed', offers: offers.slice(0, 6), info };
+}
+async function lookupPart(pn, deep, onStep) {
+  const part = partIndex().byPn.get(normPn(pn)), brand = part ? part.f.brand : '', sites = [], jobs = []; let done = 0;
+  // 1. search the web for the exact number and open the shops that come up
+  const q = encodeURIComponent('"' + pn + '"' + (brand ? ' ' + brand : '') + ' price'), engines = ['https://html.duckduckgo.com/html/?q=' + q, 'https://www.bing.com/search?q=' + q]; if (_searchTurn++ % 2) engines.reverse();
+  let found = [], refused = 0;
+  for (const e of engines) { if (found.length >= 3) break; const r = await politeGet(e); if (!r.status || looksBlocked(r.status, r.text)) { refused++; continue; } found = found.concat(searchLinks(r.text || '')).filter((u, i, a) => a.findIndex((x) => new URL(x).host === new URL(u).host) === i); }
+  for (const url of found.slice(0, deep ? 7 : 5)) jobs.push([siteName(url), url, false]);
+  // 2. on a full check, or when the search turned up little, also ask the big truck-parts shops directly, in the browser
+  const direct = deep ? PRICE_SITES : found.length < 2 ? PRICE_SITES.slice(0, 4) : [];
+  for (const [name, mk] of direct) if (!jobs.some((j) => j[0] === name)) jobs.push([name, mk(pn, brand), true]);
+  const total = jobs.length, worker = async () => { while (jobs.length) { const [name, url, pb] = jobs.shift(); try { sites.push(await checkSite(name, url, pn, pb)); } catch (_) { sites.push({ site: name, state: 'no answer', offers: [] }); } if (onStep) onStep(++done, total, name); } };
+  await Promise.all([worker(), worker()]);
+  const sum = priceSummary(sites), old = priceRec(pn), hist = ((old && old.f.hist) || []).slice(-11); if (sum.n && sum.confirmed) hist.push([Date.now(), sum.med, sum.low]);
+  const infos = sites.map((s) => s.info).filter(Boolean).sort((a, b) => (b.sure ? 1 : 0) - (a.sure ? 1 : 0) || b.desc.length - a.desc.length), info = infos[0] || null;
+  DB.put('price', 'price-' + normPn(pn), { pn: part ? part.f.pn : pn, at: Date.now(), n: sum.n, low: sum.low || '', med: sum.med || '', high: sum.high || '', solid: !!sum.solid, confirmed: !!sum.confirmed, per: sum.per, sites: sites.map((s) => ({ site: s.site, state: s.state, offers: s.offers.slice(0, 2) })), hist, web: info ? { name: info.name, brand: info.brand, desc: info.desc, category: info.category, image: info.image } : (old && old.f.web) || '', searched: found.length });
+  // 3. research: fill in what is blank on the part, never overwrite what you typed
+  if (part && info && info.sure) { const patch = {}; if (!part.f.desc && info.name) patch.desc = info.name; if (!part.f.brand && info.brand) patch.brand = info.brand; if (!part.f.category && info.category) patch.category = info.category; if (Object.keys(patch).length) DB.put('part', part.id, Object.assign(patch, { webFilled: (part.f.webFilled || []).concat(Object.keys(patch)), researched: Date.now() })); }
+  // 4. a picture, if the part has none
+  if (part && HOST.webBytes && !photosOf(part.id).length) { const img = (infos.find((i) => i.image) || {}).image; if (img) { try { const r = await HOST.webBytes(img); if (r && r.status === 200 && r.text && r.text.length > 1000) { const im = await loadImage('data:image/jpeg;base64,' + r.text); if (Math.min(im.naturalWidth, im.naturalHeight) >= 120 && !photosOf(part.id).length) { const ph = await addPhoto('part', part.id, im); DB.put('photo', ph.id, { auto: true, src: img, from: siteName(img) }); } } } catch (_) {} } }
+  sum.refused = refused === engines.length;
   return sum;
 }
-// a run over many parts: best sellers first, skipping ones checked in the last week
-const RUN = { on: false, stop: false, done: 0, total: 0, now: '' };
-function priceQueue(limit) { const ix = partIndex(), rows = []; for (const [k, a] of ix.sold) { const p = ix.byPn.get(k); if (!p) continue; const r = DB.get('price-' + k); if (r && Date.now() - num(r.f.at) < PRICE_TTL) continue; rows.push({ pn: p.f.pn, qty: a.reduce((s, x) => s + x.qty, 0) }); } return rows.sort((a, b) => b.qty - a.qty).slice(0, limit).map((r) => r.pn); }
-async function priceRun(pns) { if (RUN.on || !canFetch()) return; Object.assign(RUN, { on: true, stop: false, done: 0, total: pns.length, now: '' }); try { for (const pn of pns) { if (RUN.stop) break; RUN.now = pn; paintRun(); await checkPart(pn); RUN.done++; paintRun(); } } catch (e) { oops(e, 'Price check'); } RUN.on = false; if (S.tab === 'insights' && S.tool === 'pricecheck') renderMain(); else renderSoon(); toast('Price check ' + (RUN.stop ? 'stopped' : 'finished') + ', ' + RUN.done + ' parts'); }
+// the app checking itself against the live web (the PC build prints this)
+if (typeof window !== 'undefined') window.__lookupCheck = async (pn, deep) => { const t0 = Date.now(), s = await lookupPart(pn, deep), r = priceRec(pn).f; return JSON.stringify({ secs: Math.round((Date.now() - t0) / 1000), searched: r.searched, refused: s.refused, shops: s.n, confirmed: !!s.confirmed, low: s.low, med: s.med, name: r.web ? r.web.name : '', image: !!(r.web && r.web.image), sites: r.sites.map((x) => x.site + ': ' + (x.offers[0] ? x.offers[0].unit + ' ' + x.offers[0].how : x.state)) }); };
+// ---------- many parts ----------
+// New parts first, then what sells most, then everything else. A part checked in the last week is skipped.
+const partBornAt = (p) => parseInt(String(p.m.pn || '').slice(0, 9), 36) || 0;
+function lookupQueue(scope, limit) {
+  const ix = partIndex(), now = Date.now(), rows = [];
+  for (const p of DB.all('part')) { const k = normPn(p.f.pn); if (k.length < 3 || Store.isSample(p.id)) continue; const r = DB.get('price-' + k); if (r && now - num(r.f.at) < PRICE_TTL) continue; const qty = (ix.sold.get(k) || []).reduce((s, x) => s + x.qty, 0), fresh = !r && (p.f.check === true || now - partBornAt(p) < 14 * 864e5); if (scope === 'new' && !fresh) continue; if (scope === 'sellers' && !qty) continue; rows.push({ pn: p.f.pn, w: (fresh ? 1e9 : 0) + qty }); }
+  return rows.sort((a, b) => b.w - a.w).slice(0, limit || 1e9).map((r) => r.pn);
+}
+const RUN = { on: false, stop: false, done: 0, total: 0, now: '', scope: '', t0: 0, rest: 0 };
+const nap = (ms) => new Promise((r) => { const end = Date.now() + ms, t = setInterval(() => { if (RUN.stop || Date.now() >= end) { clearInterval(t); r(); } }, 1000); });
+async function priceRun(pns, scope) {
+  if (RUN.on || !canFetch() || !pns.length) return; Object.assign(RUN, { on: true, stop: false, done: 0, total: pns.length, now: '', scope: scope || '', t0: Date.now() }); if (scope === 'all') DISK.kvSet('lookupAll', 1);
+  let refusedRow = 0;
+  try { for (const pn of pns) { if (RUN.stop) break; RUN.now = pn; paintRun(); try { const s = await lookupPart(pn, false); refusedRow = s.refused ? refusedRow + 1 : 0; } catch (e) { ERRORS.push('lookup ' + pn + ': ' + (e && e.message)); } RUN.done++; paintRun();
+    if (refusedRow >= 5 && !RUN.stop) { RUN.rest = Date.now() + 10 * 60000; paintRun(); await nap(10 * 60000); RUN.rest = 0; refusedRow = 0; } } } finally { RUN.on = false; }
+  if (scope === 'all' && (RUN.stop || !lookupQueue('all', 1).length)) DISK.kvSet('lookupAll', 0);
+  if (S.tab === 'insights' && S.tool === 'pricecheck') renderMain(); else renderSoon();
+  if (scope !== 'auto') toast('Lookup ' + (RUN.stop ? 'stopped' : 'finished') + ', ' + RUN.done + (RUN.done === 1 ? ' part' : ' parts')); else if (RUN.done) toast('Looked up ' + RUN.done + ' new ' + (RUN.done === 1 ? 'part' : 'parts'));
+}
 function paintRun() { const el = $('price-run'); if (el) el.innerHTML = runHtml(); }
-const runHtml = () => RUN.on ? '<div class="banner" style="background:var(--steel-bg);color:var(--steel)"><span class="grow">Checking ' + esc(RUN.now) + ', ' + RUN.done + ' of ' + RUN.total + ' done</span><button class="btn sm" data-a="price-stop">Stop</button></div>' : '';
+const runHtml = () => { if (!RUN.on) return ''; const per = RUN.done ? (Date.now() - RUN.t0) / RUN.done : 0, left = per ? (RUN.total - RUN.done) * per / 60000 : 0; return '<div class="banner" style="background:var(--steel-bg);color:var(--steel)"><span class="grow">' + (RUN.rest ? 'The search engines asked for a breather. Carrying on at ' + new Date(RUN.rest).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' }) + '. ' : 'Looking up ' + esc(RUN.now) + '. ') + RUN.done + ' of ' + RUN.total + ' done' + (left ? ', about ' + (left >= 90 ? Math.round(left / 60) + ' hours' : Math.max(1, Math.round(left)) + ' minutes') + ' left' : '') + '.</span><button class="btn sm" data-a="price-stop">Stop</button></div>'; };
+// new parts look themselves up: a moment after one is added, and when the app starts
+let _autoT = 0;
+function autoLookupSoon(ms) { if (!canFetch() || settings().autoLookup === false) return; clearTimeout(_autoT); _autoT = setTimeout(async () => { if (RUN.on || (typeof navigator !== 'undefined' && navigator.onLine === false)) return; if (await DISK.kvGet('lookupAll')) return priceRun(lookupQueue('all'), 'all'); const q = lookupQueue('new', 20); if (q.length) priceRun(q, 'auto'); }, ms == null ? 6000 : ms); }
 
 // ---------- on the part page ----------
 function pricePanel(p) {
   const r = priceRec(p.f.pn), v = priceVerdict(p.f.pn), mine = myPrice(p.f.pn), deals = miscIn(/deal/i).map((m) => ({ m, d: dealOf(m) })).filter((x) => x.d.part && x.d.part.id === p.id && x.d.price);
   const head = '<div class="bar"><h2 class="grow">Online price</h2>' + (canFetch() ? '<button class="btn sm" data-a="price-check" data-pn="' + esc(p.f.pn) + '">' + (r ? 'Check again' : 'Check now') + '</button>' : '') + '</div>';
   if (!r) return '<section class="col" style="gap:8px">' + head + '<div class="muted small">' + (canFetch() ? 'Not checked yet.' : 'Price checks run in the installed phone and PC apps.') + '</div>' + dealRows(deals) + '</section>';
-  const f = r.f, trend = (f.hist || []).length >= 2 ? (() => { const a = f.hist[0][1], b = f.hist[f.hist.length - 1][1], d = (b - a) / a; return Math.abs(d) < 0.02 ? 'flat since ' + niceDate(dstr(new Date(f.hist[0][0]))) : (d > 0 ? 'up ' : 'down ') + Math.round(Math.abs(d) * 100) + '% since ' + niceDate(dstr(new Date(f.hist[0][0]))); })() : '';
-  return '<section class="col" style="gap:8px">' + head + (f.n ? '<div class="stats">' + fact(money(f.med), 'middle online price') + fact(money(f.low), 'lowest, ' + ((f.per[0] || {}).site || '')) + (mine ? '<div class="fact"><b>' + money(mine.price) + '</b><span>' + (mine.list ? 'your list price' : 'your last price') + '</span>' + (v ? pill(v.word, v.tone) : '') + '</div>' : '') + '</div>' : '<div class="muted">No shop listed this exact part number.</div>') +
-    '<div class="list">' + (f.per || []).map((x) => '<div class="row"><span class="tone ' + (x.how === 'listed price' ? 'ok' : 'warn') + '"></span><span class="grow"><div class="t">' + esc(x.site) + '</div><div class="s">' + esc(x.how + (x.pack ? ', each from a pack of ' + x.pack : '')) + '</div></span><span class="r num">' + money(x.price) + '</span>' + (x.url ? ext(x.url, ic('next'), 'icon-btn') : '') + '</div>').join('') +
-    (f.sites || []).filter((s) => !(f.per || []).some((x) => x.site === s.site)).map((s) => '<div class="row" style="min-height:40px"><span class="tone"></span><span class="grow muted">' + esc(s.site) + '</span><span class="muted small">' + esc(s.state === 'found' ? 'only used, reman or core listings' : s.state) + '</span></div>').join('') + '</div>' +
-    '<div class="muted small">Checked ' + ago(num(f.at)) + (trend ? ', ' + trend : '') + '. ' + (f.solid ? 'Two or more shops state this price outright.' : f.n ? 'Green means the shop states the price for this exact part number; amber is a price found near the number, so open the link before trusting it.' : '') + '</div>' + dealRows(deals) + '</section>';
+  const f = r.f, w = f.web || null, trend = (f.hist || []).length >= 2 ? (() => { const a = f.hist[0][1], b = f.hist[f.hist.length - 1][1], d = (b - a) / a; return Math.abs(d) < 0.02 ? 'flat since ' + niceDate(dstr(new Date(f.hist[0][0]))) : (d > 0 ? 'up ' : 'down ') + Math.round(Math.abs(d) * 100) + '% since ' + niceDate(dstr(new Date(f.hist[0][0]))); })() : '';
+  return '<section class="col" style="gap:8px">' + head + (f.n ? '<div class="stats">' + fact(money(f.med), f.confirmed ? 'middle online price' : 'unconfirmed online price') + fact(money(f.low), 'lowest, ' + ((f.per[0] || {}).site || '')) + (mine ? '<div class="fact"><b>' + money(mine.price) + '</b><span>' + (mine.list ? 'your list price' : 'your last price') + '</span>' + (v ? pill(v.word, v.tone) : f.confirmed ? '' : pill('not compared', '')) + '</div>' : '') + '</div>' : '<div class="muted">No shop was found listing this exact part number.</div>') +
+    (f.n && !f.confirmed ? '<div class="banner">No shop states a price for this exact part number. These are prices printed near the number on a page, which can belong to a different item, so they are not compared with yours. Open the link to see what it is.</div>' : '') +
+    '<div class="list">' + (f.per || []).map((x) => '<div class="row"><span class="tone ' + (x.how === 'listed price' ? 'ok' : 'warn') + '"></span><span class="grow"><div class="t">' + esc(x.site) + '</div><div class="s two">' + esc((x.title ? x.title + '. ' : '') + (x.how === 'listed price' ? 'Stated for this part number' : x.how === 'page data' ? 'From the page\'s data' : 'Printed near the number') + (x.pack ? ', each from a pack of ' + x.pack : '')) + '</div></span><span class="r num">' + money(x.price) + '</span>' + (x.url ? ext(x.url, ic('next'), 'icon-btn') : '') + '</div>').join('') +
+    (f.sites || []).filter((s) => !(f.per || []).some((x) => x.site === s.site)).map((s) => '<div class="row" style="min-height:40px"><span class="tone"></span><span class="grow muted">' + esc(s.site) + '</span><span class="muted small">' + esc(s.state === 'found' ? 'only used, reman, core or far-off listings' : s.state) + '</span></div>').join('') + '</div>' +
+    (w && w.name ? '<div class="muted small">Shops call it: ' + esc(w.name) + (w.brand ? ' (' + esc(w.brand) + ')' : '') + '.' + (w.desc ? ' ' + esc(w.desc.slice(0, 220)) : '') + '</div>' : '') +
+    ((p.f.webFilled || []).length ? '<div class="muted small">Filled in from the web because it was blank: ' + esc(p.f.webFilled.map((k) => ({ desc: 'what it is', brand: 'brand', category: 'category' })[k] || k).join(', ') + '. Edit the part to change it.') + '</div>' : '') +
+    '<div class="muted small">Checked ' + ago(num(f.at)) + (trend ? ', ' + trend : '') + '. ' + (f.searched != null ? 'A web search for the number turned up ' + f.searched + (f.searched === 1 ? ' shop.' : ' shops.') : '') + '</div>' + dealRows(deals) + '</section>';
 }
 const dealRows = (deals) => deals.length ? '<div class="list">' + deals.map(({ m, d }) => row('misc', m.id, (d.who || 'Competitor') + ' deal', m.f.name, '<span class="num">' + money(d.price) + '</span>', '<span class="kico k-quote">' + ic('tag') + '</span>')).join('') + '</div>' : '';
 SECTIONS.part.unshift(pricePanel);
 Object.assign(ACT, {
-  'price-check': async (el) => { const pn = el.dataset.pn; if (!canFetch()) return toast('Price checks run in the installed phone and PC apps.'); el.disabled = true; el.textContent = 'Checking'; try { const s = await checkPart(pn, (d, t, name) => { el.textContent = d + ' of ' + t; }); toast(s.n ? 'Found at ' + s.n + (s.n === 1 ? ' shop' : ' shops') + ', middle price ' + money(s.med) : 'No shop listed this exact part'); } catch (e) { oops(e, 'Price check'); } render(); },
-  'price-run': (el) => { const pns = priceQueue(+el.dataset.n); if (!pns.length) return toast('Every part that sells was checked in the last week'); priceRun(pns); renderMain(); },
-  'price-stop': () => { RUN.stop = true; toast('Stopping after this part'); },
+  'price-check': async (el) => { const pn = el.dataset.pn; if (!canFetch()) return toast('Price checks run in the installed phone and PC apps.'); el.disabled = true; el.textContent = 'Searching'; try { const s = await lookupPart(pn, true, (d, t) => { el.textContent = d + ' of ' + t; }); toast(s.n ? (s.confirmed ? 'Found at ' + s.n + (s.n === 1 ? ' shop' : ' shops') + ', middle price ' + money(s.med) : 'Only unconfirmed prices found') : 'No shop listed this exact part'); } catch (e) { oops(e, 'Price check'); } render(); },
+  'price-run': (el) => { const scope = el.dataset.scope, pns = lookupQueue(scope, +el.dataset.n || 0); if (!pns.length) return toast(scope === 'new' ? 'No new parts are waiting' : 'Everything in that group was checked in the last week'); priceRun(pns, scope); renderMain(); },
+  'price-stop': () => { RUN.stop = true; DISK.kvSet('lookupAll', 0); toast('Stopping after this part'); },
+  'auto-lookup': () => { setSetting({ autoLookup: settings().autoLookup === false }); renderMain(); if (settings().autoLookup !== false) autoLookupSoon(500); },
 });
-// ---------- Insights: my price against online, across the catalogue ----------
+// ---------- Insights: look up parts, and my price against online ----------
 TOOL.pricecheck = () => {
-  const ix = partIndex(), rows = []; for (const r of DB.all('price')) { if (!r.f.n) continue; const v = priceVerdict(r.f.pn); if (!v) continue; const k = normPn(r.f.pn); rows.push({ r, v, p: ix.byPn.get(k), qty: (ix.sold.get(k) || []).reduce((s, x) => s + x.qty, 0) }); }
-  const view = S.f.pview || '', shown = rows.filter((x) => view === 'above' ? x.v.gap > 0.03 : view === 'below' ? x.v.gap < -0.03 : true).sort((a, b) => Math.abs(b.v.gap) * Math.sqrt(b.qty + 1) - Math.abs(a.v.gap) * Math.sqrt(a.qty + 1)), waiting = priceQueue(100000).length;
-  return '<div id="price-run">' + runHtml() + '</div>' + (canFetch() ? '<div class="row-btns"><button class="btn ink" data-a="price-run" data-n="25"' + (RUN.on ? ' disabled' : '') + '>Check the next 25 best sellers</button><button class="btn" data-a="price-run" data-n="100"' + (RUN.on ? ' disabled' : '') + '>Next 100</button><span class="muted small" style="align-self:center">' + waiting + ' selling parts not checked this week</span></div>' : '<div class="banner">Price checks run in the installed phone and PC apps. Results sync, so they show here too.</div>') +
-    '<div class="stats">' + fact(String(rows.filter((x) => x.v.gap > 0.03).length), 'priced above online') + fact(String(rows.filter((x) => Math.abs(x.v.gap) <= 0.03).length), 'in line') + fact(String(rows.filter((x) => x.v.gap < -0.03).length), 'priced below online') + '</div>' +
-    '<div class="chips">' + chip('pview', '', 'All') + '<button class="chip' + (view === 'above' ? ' on' : '') + '" data-a="filter" data-k="pview" data-v="above"><span class="dot8 bad"></span>Above online</button><button class="chip' + (view === 'below' ? ' on' : '') + '" data-a="filter" data-k="pview" data-v="below"><span class="dot8 steel"></span>Below online</button></div>' +
-    listOf(shown.slice(0, S.limit).map(({ r, v, p, qty }) => '<button class="row" data-a="open-pn" data-pn="' + esc(r.f.pn) + '"><span class="tone ' + v.tone + '"></span><span class="grow"><div class="t pn">' + esc(r.f.pn) + '</div><div class="s">' + esc(((p && p.f.desc) || '') + (qty ? '  •  sold ' + qty : '')) + '</div></span><span class="r"><div class="num">' + money(v.mine) + ' <span class="muted" style="font-weight:400">vs ' + money(v.med) + '</span></div>' + pill(v.word, v.tone) + '</span></button>'), rows.length ? 'Nothing in this view.' : 'No parts have been price-checked yet.', shown.length) +
-    '<div class="muted small">Sorted by how far off you are, weighted by how much of the part you sell. Online prices are the middle of what shops list for the exact part number, new, each.</div>';
+  const ix = partIndex(), rows = [], loose = []; for (const r of DB.all('price')) { if (!r.f.n) continue; const k = normPn(r.f.pn), p = ix.byPn.get(k), qty = (ix.sold.get(k) || []).reduce((s, x) => s + x.qty, 0), v = priceVerdict(r.f.pn); if (v) rows.push({ r, v, p, qty }); else if (!r.f.confirmed) loose.push({ r, p, qty }); }
+  const view = S.f.pview || '', shown = rows.filter((x) => view === 'above' ? x.v.gap > 0.03 : view === 'below' ? x.v.gap < -0.03 : true).sort((a, b) => Math.abs(b.v.gap) * Math.sqrt(b.qty + 1) - Math.abs(a.v.gap) * Math.sqrt(a.qty + 1));
+  const nNew = lookupQueue('new').length, nSell = lookupQueue('sellers').length, nAll = lookupQueue('all').length, total = DB.all('part').length, auto = settings().autoLookup !== false, dis = RUN.on ? ' disabled' : '';
+  return '<div id="price-run">' + runHtml() + '</div>' + (canFetch() ? '<div class="row-btns"><button class="btn ink" data-a="price-run" data-scope="new"' + dis + '>New parts (' + nNew + ')</button><button class="btn" data-a="price-run" data-scope="sellers" data-n="50"' + dis + '>Next 50 best sellers (' + nSell + ' waiting)</button><button class="btn" data-a="price-run" data-scope="all"' + dis + '>Every part (' + nAll + ' of ' + total + ' waiting)</button></div>' +
+    '<label class="bar" style="cursor:pointer"><button class="check' + (auto ? ' on' : '') + '" data-a="auto-lookup" aria-label="Look up new parts automatically">' + ic('check') + '</button><span class="grow">Look up new parts by themselves: price, what it is, and a picture</span></label>' +
+    '<div class="muted small">Each part takes about half a minute: a web search for the exact number, then the shops it turns up. The whole catalogue is a long job, best left running on the PC. It stops when the app closes and picks up where it left off.</div>' : '<div class="banner">Lookups run in the installed phone and PC apps. What they find syncs here.</div>') +
+    '<div class="stats">' + fact(String(rows.filter((x) => x.v.gap > 0.03).length), 'priced above online') + fact(String(rows.filter((x) => Math.abs(x.v.gap) <= 0.03).length), 'in line') + fact(String(rows.filter((x) => x.v.gap < -0.03).length), 'priced below online') + fact(String(loose.length), 'unconfirmed') + '</div>' +
+    '<div class="chips">' + chip('pview', '', 'All') + '<button class="chip' + (view === 'above' ? ' on' : '') + '" data-a="filter" data-k="pview" data-v="above"><span class="dot8 bad"></span>Above online</button><button class="chip' + (view === 'below' ? ' on' : '') + '" data-a="filter" data-k="pview" data-v="below"><span class="dot8 steel"></span>Below online</button><button class="chip' + (view === 'loose' ? ' on' : '') + '" data-a="filter" data-k="pview" data-v="loose"><span class="dot8 warn"></span>Unconfirmed</button></div>' +
+    (view === 'loose' ? listOf(loose.slice(0, S.limit).map(({ r, p }) => '<button class="row" data-a="open-pn" data-pn="' + esc(r.f.pn) + '"><span class="tone warn"></span><span class="grow"><div class="t pn">' + esc(r.f.pn) + '</div><div class="s">' + esc((p && p.f.desc) || '') + '</div></span><span class="r"><div class="num">' + money(r.f.med) + '</div>' + pill('check the link', 'warn') + '</span></button>'), 'Nothing unconfirmed.', loose.length)
+      : listOf(shown.slice(0, S.limit).map(({ r, v, p, qty }) => '<button class="row" data-a="open-pn" data-pn="' + esc(r.f.pn) + '"><span class="tone ' + v.tone + '"></span><span class="grow"><div class="t pn">' + esc(r.f.pn) + '</div><div class="s">' + esc(((p && p.f.desc) || '') + (qty ? '  •  sold ' + qty : '')) + '</div></span><span class="r"><div class="num">' + money(v.mine) + ' <span class="muted" style="font-weight:400">vs ' + money(v.med) + '</span></div>' + pill(v.word, v.tone) + '</span></button>'), rows.length ? 'Nothing in this view.' : 'No parts have a confirmed online price yet.', shown.length)) +
+    '<div class="muted small">Only prices a shop states for the exact part number are compared with yours. Sorted by how far off you are, weighted by how much of the part you sell.</div>';
 };
-TOOL_GROUPS[2][1].unshift(['pricecheck', 'My price vs online', 'Check best sellers online and see where you are high or low', 'part', 'chart']); TOOL_BY_ID.pricecheck = TOOL_GROUPS[2][1][0];
+TOOL_GROUPS[2][1].unshift(['pricecheck', 'Look up parts and prices', 'Price, description and picture for new parts, best sellers or every part', 'part', 'chart']); TOOL_BY_ID.pricecheck = TOOL_GROUPS[2][1][0];
 
 // ---------- competitor board: what their specials pages are advertising right now ----------
 const RIVALS = [['JX Truck Center', 'https://jxtruckcenter.com/parts/parts-specials/'], ['Selking International', 'https://www.selkinginternational.com/parts/parts-specials/'], ['TruckPro', 'https://www.truckpro.com/resources/'], ['FleetPride', 'https://www.fleetpride.com/promotions'], ['Rush Truck Centers', 'https://www.rushtruckcenters.com/parts'], ['PACCAR Parts', 'https://www.paccarparts.com/'], ['NAPA', 'https://www.napaonline.com/en/promotions']];
@@ -161,7 +252,7 @@ async function flyerDeals(who, link) {
   return findDeals(text, who, link).map((d) => Object.assign(d, { flyer: true }));
 }
 const dealKey = (who, title, pn, price) => [who, title, normPn(pn), num(price) || ''].join('|').toLowerCase();
-async function refreshBoard(onStep) { const items = [], states = []; let n = 0; for (const [who, url] of RIVALS) { if (onStep) onStep(++n, RIVALS.length, who); const r = await politeGet(url); const blocked = r.status !== 200 || looksBlocked(r.status, r.text); const found = blocked ? [] : findDeals(r.text, who, url); let flyers = 0;
+async function refreshBoard(onStep) { const items = [], states = []; let n = 0; for (const [who, url] of RIVALS) { if (onStep) onStep(++n, RIVALS.length, who); const r = await politeGet(url); const blocked = !r.status || r.status >= 400 || looksBlocked(r.status, r.text); const found = blocked ? [] : findDeals(r.text, who, url); let flyers = 0;
     if (!blocked && HOST.webBytes) for (const link of flyerLinks(r.text, url)) { try { const more = await flyerDeals(who, link); if (more) { flyers++; for (const d of more) if (!found.some((x) => x.title === d.title && x.pn === d.pn)) found.push(d); } } catch (e) { /* one unreadable flyer does not stop the rest */ } }
     states.push({ who, url, state: blocked ? (r.status === 0 ? 'no answer' : 'blocked') : found.length ? 'found' : 'nothing advertised', n: found.length, flyers }); items.push(...found); } DB.put('board', 'board', { at: Date.now(), items, states }); return items.length; }
 function saveBoardDeal(it) { const have = new Set(miscIn(/deal/i).map((m) => { const d = dealOf(m); return dealKey(d.who, m.f.name, d.pn, d.price); })); if (have.has(dealKey(it.who, it.title, it.pn, it.price))) return false; DB.put('misc', null, { db: dbNameFor(/deal/i, 'Competitor Deals'), name: it.title, x: { Competitor: it.who, 'Part Number': it.pn, Price: it.price, Expires: it.ends, Link: it.url } }); return true; }

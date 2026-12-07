@@ -24,7 +24,7 @@ function scanMatches(codes, text) {
 // the full-size picture kept on the side: saved on this device, uploaded once, and fetched on the
 // other device only when someone opens it.
 const photosOf = (ownerId) => (DB.by('photo', 'owner').get(ownerId) || []).slice().sort((a, b) => num(a.f.at) - num(b.f.at));
-function shrink(source, max, quality) { const w = source.videoWidth || source.naturalWidth || source.width, h = source.videoHeight || source.naturalHeight || source.height, k = Math.min(1, max / Math.max(w, h)), c = document.createElement('canvas'); c.width = Math.round(w * k); c.height = Math.round(h * k); c.getContext('2d').drawImage(source, 0, 0, c.width, c.height); return c.toDataURL('image/jpeg', quality); }
+function shrink(source, max, quality) { const w = source.videoWidth || source.naturalWidth || source.width, h = source.videoHeight || source.naturalHeight || source.height, k = Math.min(1, max / Math.max(w, h)), c = document.createElement('canvas'); c.width = Math.round(w * k); c.height = Math.round(h * k); const g = c.getContext('2d'); g.fillStyle = '#fff'; g.fillRect(0, 0, c.width, c.height); g.drawImage(source, 0, 0, c.width, c.height); return c.toDataURL('image/jpeg', quality); }
 async function addPhoto(ownerType, ownerId, source) {
   const full = shrink(source, 1400, 0.72), thumb = shrink(source, 220, 0.6);
   const r = DB.put('photo', null, { owner: ownerId, ownerType, thumb, at: Date.now() });
