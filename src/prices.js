@@ -131,16 +131,15 @@ const siteName = (url) => { try { const h = new URL(url).host.replace(/^www\./, 
 async function checkSite(name, url, pn, preferBrowser) {
   const res = await politeGet(url, preferBrowser); if (res.status === 0) return { site: name, state: 'no answer', offers: [] };
   if (looksBlocked(res.status, res.text)) return { site: name, state: 'blocked', offers: [] };
-  let offers = findOffers(res.text, pn, url), info = productInfo(res.text, pn);
-  if (!offers.some((o) => o.how === 'listed price')) for (const link of productLinks(res.text, pn, url)) { const r2 = await politeGet(link, preferBrowser); if (r2.status && !looksBlocked(r2.status, r2.text)) { const more = findOffers(r2.text, pn, link); info = info || productInfo(r2.text, pn); if (more.some((o) => o.how === 'listed price')) { offers = more; break; } if (!offers.length) offers = more; } }
+  const readInfo = (html) => { const i = productInfo(html, pn); if (i && i.sure) i.more = researchOf(html, pn); return i; };
+  let offers = findOffers(res.text, pn, url), info = readInfo(res.text);
+  if (!offers.some((o) => o.how === 'listed price')) for (const link of productLinks(res.text, pn, url)) { const r2 = await politeGet(link, preferBrowser); if (r2.status && !looksBlocked(r2.status, r2.text)) { const more = findOffers(r2.text, pn, link); { const i2 = readInfo(r2.text); if (i2 && (!info || (i2.sure && !info.sure) || (i2.more && info.more && i2.more.specs.length > info.more.specs.length))) info = i2; } if (more.some((o) => o.how === 'listed price')) { offers = more; break; } if (!offers.length) offers = more; } }
   return { site: name, state: offers.length ? 'found' : 'not listed', offers: offers.slice(0, 6), info };
 }
 async function lookupPart(pn, deep, onStep) {
   const part = partIndex().byPn.get(normPn(pn)), brand = part ? part.f.brand : '', sites = [], jobs = []; let done = 0;
   // 1. search the web for the exact number and open the shops that come up
-  const q = encodeURIComponent('"' + pn + '"' + (brand ? ' ' + brand : '') + ' price'), engines = ['https://html.duckduckgo.com/html/?q=' + q, 'https://www.bing.com/search?q=' + q]; if (_searchTurn++ % 2) engines.reverse();
-  let found = [], refused = 0;
-  for (const e of engines) { if (found.length >= 3) break; const r = await politeGet(e); if (!r.status || looksBlocked(r.status, r.text)) { refused++; continue; } found = found.concat(searchLinks(r.text || '')).filter((u, i, a) => a.findIndex((x) => new URL(x).host === new URL(u).host) === i); }
+  const srch = await webSearch('"' + pn + '"' + (brand ? ' ' + brand : '') + ' price'), found = srch.links;
   for (const url of found.slice(0, deep ? 7 : 5)) jobs.push([siteName(url), url, false]);
   // 2. on a full check, or when the search turned up little, also ask the big truck-parts shops directly, in the browser
   const direct = deep ? PRICE_SITES : found.length < 2 ? PRICE_SITES.slice(0, 4) : [];
@@ -149,12 +148,15 @@ async function lookupPart(pn, deep, onStep) {
   await Promise.all([worker(), worker()]);
   const sum = priceSummary(sites), old = priceRec(pn), hist = ((old && old.f.hist) || []).slice(-11); if (sum.n && sum.confirmed) hist.push([Date.now(), sum.med, sum.low]);
   const infos = sites.map((s) => s.info).filter(Boolean).sort((a, b) => (b.sure ? 1 : 0) - (a.sure ? 1 : 0) || b.desc.length - a.desc.length), info = infos[0] || null;
-  DB.put('price', 'price-' + normPn(pn), { pn: part ? part.f.pn : pn, at: Date.now(), n: sum.n, low: sum.low || '', med: sum.med || '', high: sum.high || '', solid: !!sum.solid, confirmed: !!sum.confirmed, per: sum.per, sites: sites.map((s) => ({ site: s.site, state: s.state, offers: s.offers.slice(0, 2) })), hist, web: info ? { name: info.name, brand: info.brand, desc: info.desc, category: info.category, image: info.image } : (old && old.f.web) || '', searched: found.length });
+  const R = mergeResearch(infos.map((i) => i.more));
+  DB.put('price', 'price-' + normPn(pn), { pn: part ? part.f.pn : pn, at: Date.now(), n: sum.n, low: sum.low || '', med: sum.med || '', high: sum.high || '', solid: !!sum.solid, confirmed: !!sum.confirmed, per: sum.per, sites: sites.map((s) => ({ site: s.site, state: s.state, offers: s.offers.slice(0, 2) })), hist, web: info ? Object.assign({ name: info.name, brand: info.brand, desc: info.desc, category: info.category, image: info.image }, R) : (old && old.f.web) || '', searched: found.length });
   // 3. research: fill in what is blank on the part, never overwrite what you typed
   if (part && info && info.sure) { const patch = {}; if (!part.f.desc && info.name) patch.desc = info.name; if (!part.f.brand && info.brand) patch.brand = info.brand; if (!part.f.category && info.category) patch.category = info.category; if (Object.keys(patch).length) DB.put('part', part.id, Object.assign(patch, { webFilled: (part.f.webFilled || []).concat(Object.keys(patch)), researched: Date.now() })); }
+  // cross-references and fitment also go on the part itself, in their own fields, so search and truck pages can use them
+  if (part && (R.xrefs.length || R.fits.models.length)) { const cur = DB.get(part.id).f, x = R.xrefs.join(', '), fm = [...new Set((cur.fitsModels || []).concat(R.fits.models))]; if (x && x !== cur.xref || fm.length !== (cur.fitsModels || []).length) DB.put('part', part.id, Object.assign({ fitsModels: fm }, x ? { xref: x } : {})); }
   // 4. a picture, if the part has none
   if (part && HOST.webBytes && !photosOf(part.id).length) { const img = (infos.find((i) => i.image) || {}).image; if (img) { try { const r = await HOST.webBytes(img); if (r && r.status === 200 && r.text && r.text.length > 1000) { const im = await loadImage('data:image/jpeg;base64,' + r.text); if (Math.min(im.naturalWidth, im.naturalHeight) >= 120 && !photosOf(part.id).length) { const ph = await addPhoto('part', part.id, im); DB.put('photo', ph.id, { auto: true, src: img, from: siteName(img) }); } } } catch (_) {} } }
-  sum.refused = refused === engines.length;
+  sum.refused = srch.refused;
   return sum;
 }
 // the app checking itself against the live web (the PC build prints this)
@@ -179,21 +181,22 @@ const RUN = { on: false, stop: false, done: 0, total: 0, now: '', scope: '', t0:
 const nap = async (ms) => { const end = Date.now() + ms; while (!RUN.stop && Date.now() < end) await pause(1000); };
 let _bgAt = 0;
 const tellHost = (on) => { if (!HOST || !HOST.background) return; if (on && Date.now() - _bgAt < 5000) return; _bgAt = on ? Date.now() : 0; try { HOST.background(on, on ? RUN.done + ' of ' + RUN.total + ' done' + (RUN.now ? ', now ' + RUN.now : '') : ''); } catch (_) {} };
-if (typeof window !== 'undefined') window.__stopRun = () => { RUN.stop = true; if (typeof DISK !== 'undefined' && DISK) DISK.kvSet('lookupAll', 0); };
+if (typeof window !== 'undefined') window.__stopRun = () => { RUN.stop = true; if (typeof DISK !== 'undefined' && DISK) { DISK.kvSet('lookupAll', 0); DISK.kvSet('modelRun', 0); } };
 async function priceRun(pns, scope) {
   if (RUN.on || !canFetch() || !pns.length) return; Object.assign(RUN, { on: true, stop: false, done: 0, total: pns.length, now: '', scope: scope || '', t0: Date.now() }); if (scope === 'all') DISK.kvSet('lookupAll', 1);
   let refusedRow = 0;
-  try { for (const pn of pns) { if (RUN.stop) break; RUN.now = pn; paintRun(); try { const s = await lookupPart(pn, false); refusedRow = s.refused ? refusedRow + 1 : 0; } catch (e) { ERRORS.push('lookup ' + pn + ': ' + (e && e.message)); } RUN.done++; paintRun();
+  try { for (const pn of pns) { if (RUN.stop) break; RUN.now = Array.isArray(pn) ? pn.join(', ') : pn; paintRun(); try { const s = Array.isArray(pn) ? await discoverType(pn[0], pn[1]) : await lookupPart(pn, false); refusedRow = s.refused ? refusedRow + 1 : 0; } catch (e) { ERRORS.push('lookup ' + pn + ': ' + (e && e.message)); } RUN.done++; paintRun();
     if (refusedRow >= 5 && !RUN.stop) { RUN.rest = Date.now() + 10 * 60000; paintRun(); await nap(10 * 60000); RUN.rest = 0; refusedRow = 0; } } } finally { RUN.on = false; tellHost(false); DB.flush(); }
   if (scope === 'all' && (RUN.stop || !lookupQueue('all', 1).length)) DISK.kvSet('lookupAll', 0);
-  if (S.tab === 'insights' && S.tool === 'pricecheck') renderMain(); else renderSoon();
+  if (scope === 'modelcat' && (RUN.stop || !modelQueue((await DISK.kvGet('modelRun')) || []).length)) DISK.kvSet('modelRun', 0);
+  if (S.tab === 'insights' && (S.tool === 'pricecheck' || S.tool === 'modelcat')) renderMain(); else renderSoon();
   if (scope !== 'auto') toast('Lookup ' + (RUN.stop ? 'stopped' : 'finished') + ', ' + RUN.done + (RUN.done === 1 ? ' part' : ' parts')); else if (RUN.done) toast('Looked up ' + RUN.done + ' new ' + (RUN.done === 1 ? 'part' : 'parts'));
 }
 function paintRun() { const el = $('price-run'); if (el) el.innerHTML = runHtml(); if (RUN.on && RUN.total > 3) tellHost(true); }
 const runHtml = () => { if (!RUN.on) return ''; const per = RUN.done ? (Date.now() - RUN.t0) / RUN.done : 0, left = per ? (RUN.total - RUN.done) * per / 60000 : 0; return '<div class="banner" style="background:var(--steel-bg);color:var(--steel)"><span class="grow">' + (RUN.rest ? 'The search engines asked for a breather. Carrying on at ' + new Date(RUN.rest).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' }) + '. ' : 'Looking up ' + esc(RUN.now) + '. ') + RUN.done + ' of ' + RUN.total + ' done' + (left ? ', about ' + (left >= 90 ? Math.round(left / 60) + ' hours' : Math.max(1, Math.round(left)) + ' minutes') + ' left' : '') + '.</span><button class="btn sm" data-a="price-stop">Stop</button></div>'; };
 // new parts look themselves up: a moment after one is added, and when the app starts
 let _autoT = 0;
-function autoLookupSoon(ms) { if (!canFetch() || settings().autoLookup === false) return; clearTimeout(_autoT); _autoT = setTimeout(async () => { if (RUN.on || (typeof navigator !== 'undefined' && navigator.onLine === false)) return; if (await DISK.kvGet('lookupAll')) return priceRun(lookupQueue('all'), 'all'); const q = lookupQueue('new', 20); if (q.length) priceRun(q, 'auto'); }, ms == null ? 6000 : ms); }
+function autoLookupSoon(ms) { if (!canFetch() || settings().autoLookup === false) return; clearTimeout(_autoT); _autoT = setTimeout(async () => { if (RUN.on || (typeof navigator !== 'undefined' && navigator.onLine === false)) return; if (await DISK.kvGet('lookupAll')) return priceRun(lookupQueue('all'), 'all'); const mr = await DISK.kvGet('modelRun'); if (mr && mr.length && modelQueue(mr).length) return priceRun(modelQueue(mr), 'modelcat'); const q = lookupQueue('new', 20); if (q.length) priceRun(q, 'auto'); }, ms == null ? 6000 : ms); }
 
 // ---------- on the part page ----------
 function pricePanel(p) {
@@ -214,7 +217,7 @@ SECTIONS.part.unshift(pricePanel);
 Object.assign(ACT, {
   'price-check': async (el) => { const pn = el.dataset.pn; if (!canFetch()) return toast('Price checks run in the installed phone and PC apps.'); el.disabled = true; el.textContent = 'Searching'; try { const s = await lookupPart(pn, true, (d, t) => { el.textContent = d + ' of ' + t; }); toast(s.n ? (s.confirmed ? 'Found at ' + s.n + (s.n === 1 ? ' shop' : ' shops') + ', middle price ' + money(s.med) : 'Only unconfirmed prices found') : 'No shop listed this exact part'); } catch (e) { oops(e, 'Price check'); } render(); },
   'price-run': (el) => { const scope = el.dataset.scope, pns = lookupQueue(scope, +el.dataset.n || 0); if (!pns.length) return toast(scope === 'new' ? 'No new parts are waiting' : 'Everything in that group was checked in the last week'); priceRun(pns, scope); renderMain(); },
-  'price-stop': () => { RUN.stop = true; DISK.kvSet('lookupAll', 0); toast('Stopping after this part'); },
+  'price-stop': () => { RUN.stop = true; DISK.kvSet('lookupAll', 0); DISK.kvSet('modelRun', 0); toast('Stopping after this part'); },
   'auto-lookup': () => { setSetting({ autoLookup: settings().autoLookup === false }); renderMain(); if (settings().autoLookup !== false) autoLookupSoon(500); },
 });
 // ---------- Insights: look up parts, and my price against online ----------

@@ -149,6 +149,7 @@ function smoke() {
       try {
         const page = await js('window.CRMHost.browse("https://example.com/").then(function (r) { return r.status + " " + /Example Domain/.test(r.text); })'); console.log('PROBE hidden browser on example.com: ' + page);
         for (const [pn, deep] of [['LF14000NN', true], ['PF7930', false]]) console.log('PROBE ' + pn + ': ' + await js('window.__lookupCheck("' + pn + '", ' + deep + ').catch(function (e) { return "error: " + (e && e.message || e); })'));
+        for (const [m, t] of [['Kenworth T680', 'cabin air filter'], ['Freightliner Cascadia', 'brake chamber']]) console.log('PROBE ' + m + ' ' + t + ': ' + await js('window.__discoverCheck("' + m + '", "' + t + '").catch(function (e) { return "error: " + (e && e.message || e); })'));
       } catch (err) { console.log('PROBE error: ' + (err && err.message || err)); }
       app.exit(0);
     } catch (err) { fail(String(err && err.message || err)); }

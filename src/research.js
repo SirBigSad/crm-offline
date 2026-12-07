@@ -1,0 +1,156 @@
+// ===== research.js — what the web knows about a part beyond its price, and the common parts for each truck model =====
+// 1. Cross-references: the other numbers a shop says a part replaces or is also sold as.
+// 2. Fitment: the truck models and engines a shop says it fits.
+// 3. Specs: the facts a product page lists (size, thread, weight and so on).
+// 4. A catalogue of the 100 most commonly replaced parts, looked up for each truck model.
+// Everything here is read from shop pages, kept apart from what you typed, and labelled as from the web.
+
+const TRUCK_MODELS = [
+  ['Kenworth', ['T680', 'T880', 'W900', 'T800', 'T660', 'W990', 'T600', 'T2000', 'T370', 'T270']],
+  ['Peterbilt', ['579', '389', '567', '379', '386', '387', '388', '367', '589', '337', '348']],
+  ['Freightliner', ['Cascadia', 'Columbia', 'Coronado', 'Century', 'Classic XL', 'M2 106', 'M2 112', '114SD', '122SD']],
+  ['Volvo', ['VNL', 'VNR', 'VNM', 'VHD', 'VNX']],
+  ['Mack', ['Anthem', 'Pinnacle', 'Granite', 'Vision', 'CH613', 'CXU613']],
+  ['International', ['LT', 'ProStar', 'LoneStar', '9900i', '9400i', 'HX', 'RH', 'HV', 'MV', '4300']],
+  ['Western Star', ['4900', '5700XE', '49X', '47X', '4700']],
+];
+const ENGINES = ['MX-13', 'MX-11', 'X15', 'ISX15', 'ISX12', 'ISX', 'X12', 'N14', 'M11', 'ISM', 'ISL', 'L9', 'ISC', 'ISB', 'B6.7', 'PX-9', 'PX-7', 'DD13', 'DD15', 'DD16', 'Series 60', 'D13', 'D11', 'D16', 'MP8', 'MP7', 'MP10', 'C15', 'C13', 'C12', '3406E', 'A26', 'MaxxForce 13', 'N13'];
+const SOLO_MODELS = /^(T\d{3,4}|W\d{3}|VN[LRMX]|VHD|Cascadia|ProStar|LoneStar|C[HX]U?613|M2 1\d\d|1[12]\dSD|5700XE|4[79]X|99?[04]00i)$/;   // names that mean a truck even without the make in front
+const rxOf = (s) => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&').replace(/[\s-]+/g, '[\\s-]?');
+let _fitRx = null;
+function fitRx() {
+  if (_fitRx) return _fitRx; const models = [];
+  for (const [make, list] of TRUCK_MODELS) for (const m of list) models.push({ name: make + ' ' + m, re: new RegExp(SOLO_MODELS.test(m) ? '(?<![A-Za-z0-9])' + rxOf(m) + '(?![A-Za-z0-9])' : rxOf(make) + '\\b[^.;]{0,60}?(?<![A-Za-z0-9])' + rxOf(m) + '(?![A-Za-z0-9])', 'i') });
+  return (_fitRx = { models, engines: ENGINES.map((e) => ({ name: e, re: new RegExp('(?<![A-Za-z0-9])' + rxOf(e) + '(?![A-Za-z0-9])', 'i') })) });
+}
+// which trucks and engines a piece of text names
+function fitsOf(text) { text = String(text || ''); const R = fitRx(); return { models: R.models.filter((m) => m.re.test(text)).map((m) => m.name).slice(0, 24), engines: R.engines.filter((e) => e.re.test(text)).map((e) => e.name).slice(0, 12) }; }
+// the other part numbers a text says this one replaces or is also sold as
+const XREF_LABEL = /\b(replaces|replacement for|cross[- ]?references?|interchanges?(?: with)?|interchange (?:part )?numbers?|supersedes|superseded by|oem? (?:part )?(?:numbers?|#|no\.?)|alternate (?:part )?numbers?|also known as|equivalent to|compatible (?:part )?numbers?)\b\s*[:#-]?\s*/gi;
+function xrefsOf(text, pn) {
+  text = String(text || ''); const own = normPn(pn), out = [], seen = new Set([own]); let m; XREF_LABEL.lastIndex = 0;
+  while ((m = XREF_LABEL.exec(text)) && out.length < 16) {
+    const chunk = text.slice(m.index + m[0].length, m.index + m[0].length + 220).split(/(?<=[a-z])\.\s|\s(?:fits|for use|features|description|specifications|warranty|price|ships|in stock)\b/i)[0];
+    for (const tok of chunk.match(/[A-Za-z0-9][A-Za-z0-9\-\/]{3,19}/g) || []) {
+      const k = normPn(tok); if (seen.has(k) || !/\d/.test(tok) || k.length < 4 || k.length > 18 || (/^\d+$/.test(k) && k.length < 5) || /^(19|20)\d\d$/.test(k) || /^\d+(st|nd|rd|th|in|mm|cm|ft|lb|lbs|oz|psi|pk|pcs?|v)$/i.test(tok)) continue;
+      seen.add(k); out.push(tok.toUpperCase()); if (out.length >= 16) break;
+    }
+  }
+  return out;
+}
+// the facts a product page lists: from its structured data, and from a two-column table or list on a single-product page
+const SPEC_SKIP = /price|qty|quantity|availab|stock|ship|review|rating|sku|warranty|return|condition|seller|sold by|upc|gtin|msrp|core|brand|manufacturer|part (number|#|no)|mpn|item (number|#)|^model$|categor/i;
+function specsOf(html, pn) {
+  const out = [], seen = new Set(), key = normPn(pn), re = pnRegex(pn), clean = (s) => htmlToText(String(s == null ? '' : s)).slice(0, 90);
+  const add = (k, v) => { k = clean(k).replace(/[:\s]+$/, ''); v = clean(v); const id = k.toLowerCase(); if (!k || !v || k.length > 40 || v.length > 80 || seen.has(id) || SPEC_SKIP.test(k) || /^\d+$/.test(k) || out.length >= 24) return; seen.add(id); out.push([k, v]); };
+  const prods = ldProducts(html), mine = prods.find((p) => [p.mpn, p.sku, p.productID].filter((v) => typeof v === 'string' || typeof v === 'number').map(normPn).includes(key) || re.test(String(p.name || '')));
+  if (mine) {
+    const q = (v) => v && typeof v === 'object' ? [v.value, v.unitText || v.unitCode].filter((x) => x != null && x !== '').join(' ') : v;
+    for (const a of [].concat(mine.additionalProperty || [])) if (a && typeof a === 'object') add(a.name, q(a));
+    for (const [k, l] of [['weight', 'Weight'], ['height', 'Height'], ['width', 'Width'], ['depth', 'Depth'], ['material', 'Material'], ['color', 'Color'], ['size', 'Size']]) if (mine[k]) add(l, q(mine[k]));
+  }
+  if (mine && prods.length <= 3) {
+    let m; const tr = /<tr[^>]*>\s*<t[hd][^>]*>([\s\S]{1,200}?)<\/t[hd]>\s*<td[^>]*>([\s\S]{1,300}?)<\/td>\s*<\/tr>/gi; while ((m = tr.exec(html)) && out.length < 24) add(m[1], m[2]);
+    const dl = /<dt[^>]*>([\s\S]{1,200}?)<\/dt>\s*<dd[^>]*>([\s\S]{1,300}?)<\/dd>/gi; while ((m = dl.exec(html)) && out.length < 24) add(m[1], m[2]);
+  }
+  return out;
+}
+// all three for one page. Only the product's own name and description, and sentences that talk about fitment, are read for
+// trucks and engines: a shop's menu lists every make and would otherwise make every part "fit" everything.
+function researchOf(html, pn) {
+  const key = normPn(pn), re = pnRegex(pn), mine = ldProducts(html).find((p) => [p.mpn, p.sku, p.productID].filter((v) => typeof v === 'string' || typeof v === 'number').map(normPn).includes(key) || re.test(String(p.name || '')));
+  const text = htmlToText(html), own = mine ? htmlToText(String(mine.name || '') + '. ' + String(mine.description || '')) : '';
+  const about = (text.match(/\b(fits|fitment|compatible with|applications?|for use (?:on|with|in)|vehicle fit)\b[^.]{0,400}/gi) || []).slice(0, 8).join('. ');
+  return { specs: specsOf(html, pn), xrefs: xrefsOf(own + '. ' + (mine ? text : ''), pn), fits: fitsOf(own + '. ' + about) };
+}
+// several shops' pages into one answer: the longest spec list, numbers and trucks named by the most shops first
+function mergeResearch(list) {
+  list = list.filter(Boolean); const count = (get) => { const n = new Map(); for (const r of list) for (const v of new Set(get(r))) n.set(v, (n.get(v) || 0) + 1); return [...n].sort((a, b) => b[1] - a[1]).map(([v]) => v); };
+  return { specs: list.map((r) => r.specs).sort((a, b) => b.length - a.length)[0] || [], xrefs: count((r) => r.xrefs).slice(0, 16), fits: { models: count((r) => r.fits.models).slice(0, 24), engines: count((r) => r.fits.engines).slice(0, 12) } };
+}
+
+// ---------- on the part page ----------
+function researchPanel(p) {
+  const r = priceRec(p.f.pn), w = r && r.f.web; if (!w || !((w.specs || []).length || (w.xrefs || []).length || (w.fits && (w.fits.models.length || w.fits.engines.length)))) return '';
+  const parts = partIndex().byPn, tag = (s) => '<span class="pill">' + esc(s) + '</span>';
+  return '<section class="col" style="gap:8px"><h2>From the web</h2>' +
+    ((w.xrefs || []).length ? '<div class="muted small">Also sold as, or replaces</div><div class="chips" style="flex-wrap:wrap">' + w.xrefs.map((x) => parts.has(normPn(x)) ? '<button class="chip" data-a="open-pn" data-pn="' + esc(x) + '">' + esc(x) + '</button>' : tag(x)).join('') + '</div>' : '') +
+    (w.fits && w.fits.models.length ? '<div class="muted small">Shops say it fits</div><div class="chips" style="flex-wrap:wrap">' + w.fits.models.map(tag).join('') + '</div>' : '') +
+    (w.fits && w.fits.engines.length ? '<div class="muted small">Engines named</div><div class="chips" style="flex-wrap:wrap">' + w.fits.engines.map(tag).join('') + '</div>' : '') +
+    ((w.specs || []).length ? kv(w.specs.map(([k, v]) => [k, v])) : '') +
+    '<div class="muted small">Read from shop pages when the part was last looked up. Check before you rely on it.</div></section>';
+}
+SECTIONS.part.splice(1, 0, researchPanel);
+// on a truck: parts in your list that shops say fit this model
+SECTIONS.truck.push((t) => {
+  const model = [t.f.make, t.f.model].filter(Boolean).join(' ').toLowerCase().replace(/\s+/g, ' '); if (!model) return '';
+  const rows = DB.all('part').filter((p) => (p.f.fitsModels || []).some((m) => m.toLowerCase() === model)).slice(0, 12); if (!rows.length) return '';
+  return '<section class="col" style="gap:8px"><h2>Parts shops say fit this model <span class="muted">' + rows.length + '</span></h2><div class="list">' + rows.map((p) => row('part', p.id, p.f.pn, p.f.desc || '', p.f.price ? '<span class="num">' + money(p.f.price) + '</span>' : '', kico('part'))).join('') + '</div></section>';
+});
+
+// ---------- the 100 most commonly replaced parts, looked up for a truck model ----------
+const PART_TYPES = [
+  ['Filters', ['oil filter', 'fuel filter', 'fuel water separator filter', 'primary air filter', 'secondary air filter', 'cabin air filter', 'coolant filter', 'DEF filter', 'DPF filter', 'crankcase ventilation filter', 'transmission filter', 'air dryer cartridge']],
+  ['Brakes', ['brake shoe kit', 'brake drum', 'brake chamber', 'automatic slack adjuster', 'brake rotor', 'air disc brake pads', 'S-cam', 'brake hardware kit', 'ABS wheel speed sensor', 'ABS modulator valve', 'relay valve', 'foot brake valve', 'gladhand', 'air brake hose']],
+  ['Engine', ['serpentine belt', 'belt tensioner', 'idler pulley', 'water pump', 'thermostat', 'fan clutch', 'turbocharger', 'EGR valve', 'EGR cooler', 'fuel injector', 'fuel pump', 'oil pan gasket', 'valve cover gasket', 'engine mount', 'radiator hose', 'coolant level sensor', 'oil pressure sensor', 'NOx sensor', 'DEF pump', 'DEF doser', 'exhaust flex pipe']],
+  ['Cooling and air', ['radiator', 'charge air cooler', 'AC condenser', 'AC compressor', 'receiver drier', 'blower motor', 'heater core', 'air compressor', 'air governor']],
+  ['Electrical', ['alternator', 'starter', 'battery cable', 'headlight assembly', 'tail light', 'marker light', 'turn signal light', 'fog light', 'wiper motor', 'turn signal switch', 'ignition switch', 'window regulator']],
+  ['Chassis', ['shock absorber', 'cab shock absorber', 'air spring', 'cab air spring', 'leveling valve', 'torque rod', 'king pin kit', 'tie rod end', 'drag link', 'steering gear', 'power steering pump', 'U-joint', 'carrier bearing', 'wheel seal', 'wheel bearing', 'clutch kit', 'clutch brake', 'fifth wheel rebuild kit']],
+  ['Cab and body', ['wiper blade', 'windshield', 'door mirror', 'mirror glass', 'hood', 'hood latch', 'bumper', 'grille', 'fender', 'mud flap', 'door handle', 'door seal', 'fuel cap', 'hood strut']],
+];
+const TYPE_LIST = [].concat(...PART_TYPES.map(([g, list]) => list.map((t) => [g, t])));
+const slug = (s) => String(s).toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '');
+const mpId = (model, type) => 'mp-' + slug(model) + '--' + slug(type);
+function allModels() { const out = TRUCK_MODELS.map(([make, list]) => [make, list.map((m) => make + ' ' + m)]), known = new Set([].concat(...out.map((x) => x[1])).map((m) => m.toLowerCase())), mine = []; for (const t of DB.all('truck')) { const m = [t.f.make, t.f.model].filter(Boolean).join(' ').replace(/\s+/g, ' ').trim(); if (t.f.make && t.f.model && !known.has(m.toLowerCase())) { known.add(m.toLowerCase()); mine.push(m); } } if (mine.length) out.push(['Other trucks of yours', mine]); return out; }
+async function webSearch(query) {
+  const q = encodeURIComponent(query), engines = ['https://html.duckduckgo.com/html/?q=' + q, 'https://www.bing.com/search?q=' + q]; if (_searchTurn++ % 2) engines.reverse();
+  let found = [], refused = 0;
+  for (const e of engines) { if (found.length >= 3) break; const r = await politeGet(e); if (!r.status || looksBlocked(r.status, r.text)) { refused++; continue; } found = found.concat(searchLinks(r.text || '')).filter((u, i, a) => a.findIndex((x) => new URL(x).host === new URL(u).host) === i); }
+  return { links: found, refused: refused === engines.length };
+}
+// products on a page that are this kind of part: the name has to say so, and a page that names the truck counts for more
+function typeCandidates(html, model, type, url) {
+  const words = type.toLowerCase().split(/[\s-]+/).filter((w) => w.length > 1), need = words.length <= 2 ? words.length : words.length - 1, out = [];
+  const text = htmlToText(html), named = fitsOf(text).models.some((m) => m.toLowerCase() === model.toLowerCase()) || text.toLowerCase().includes(model.toLowerCase());
+  for (const p of ldProducts(html)) {
+    const pn = String(p.mpn || p.sku || '').trim(), name = htmlToText(String(p.name || '')).slice(0, 140), nm = name.toLowerCase().replace(/-/g, ' '); if (normPn(pn).length < 4 || pn.length > 24 || !/\d/.test(pn) || /\s/.test(pn)) continue;
+    const hit = words.filter((w) => nm.includes(w) || nm.includes(w.replace(/s$/, ''))).length; if (hit < need) continue; const kind = listingKind(name); if (kind.used || kind.core) continue;
+    const o = [].concat(p.offers || [])[0] || {}, price = num(o.price != null ? o.price : o.lowPrice), brand = p.brand && typeof p.brand === 'object' ? p.brand.name : p.brand, inName = name.toLowerCase().includes(model.toLowerCase().split(' ').pop());
+    out.push({ pn, name, brand: typeof brand === 'string' ? brand.slice(0, 50) : '', price: price > 0 && price < 100000 ? Math.round(price * 100) / 100 : '', url: (typeof o.url === 'string' && /^https:/.test(o.url) ? o.url : typeof p.url === 'string' && /^https:/.test(p.url) ? p.url : url), site: siteName(url), maker: !!p.mpn, score: hit / words.length + (inName ? 2 : named ? 1 : 0) + (p.mpn ? 0.3 : 0) + (kind.reman ? -0.5 : 0) });
+  }
+  return out;
+}
+async function discoverType(model, type) {
+  const group = (TYPE_LIST.find((x) => x[1] === type) || ['Other'])[0], s = await webSearch('"' + model + '" ' + type + ' part number'); let cands = [];
+  for (const url of s.links.slice(0, 3)) { const r = await politeGet(url); if (!r.status || looksBlocked(r.status, r.text)) continue; cands = cands.concat(typeCandidates(r.text, model, type, url)); if (cands.filter((c) => c.score >= 2).length >= 2) break; }
+  const seen = new Set(); cands = cands.sort((a, b) => b.score - a.score).filter((c) => { const k = normPn(c.pn); if (seen.has(k)) return false; seen.add(k); return true; }).slice(0, 4);
+  const best = cands[0] || {}, pick = ({ pn, name, brand, price, url, site, maker }) => ({ pn, name, brand, price, url, site, maker });
+  if (!s.refused || cands.length) DB.put('modelpart', mpId(model, type), Object.assign({ model, type, group, at: Date.now(), found: cands.length, sure: !!(best.score >= 1.3), alts: cands.slice(1).map(pick) }, cands.length ? pick(best) : { pn: '', name: '', brand: '', price: '', url: '', site: '', maker: false }));
+  return { n: cands.length, refused: s.refused, pn: best.pn || '' };
+}
+if (typeof window !== 'undefined') window.__discoverCheck = async (model, type) => { const t0 = Date.now(), r = await discoverType(model, type), f = (DB.get(mpId(model, type)) || { f: {} }).f; return JSON.stringify({ secs: Math.round((Date.now() - t0) / 1000), refused: r.refused, found: r.n, pn: f.pn, name: f.name, price: f.price, site: f.site, sure: f.sure, alts: (f.alts || []).map((a) => a.pn + ' ' + a.site) }); };
+const modelRows = (model) => TYPE_LIST.map(([group, type]) => ({ group, type, r: DB.get(mpId(model, type)) }));
+const modelQueue = (models) => { const out = []; for (const m of models) for (const [, type] of TYPE_LIST) if (!DB.get(mpId(m, type))) out.push([m, type]); return out; };
+function addModelPart(r) { const f = r.f; if (!f.pn) return null; const have = partIndex().byPn.get(normPn(f.pn)); if (have) { const fm = have.f.fitsModels || []; if (!fm.includes(f.model)) DB.put('part', have.id, { fitsModels: fm.concat(f.model) }); return have; } return DB.put('part', null, { pn: f.pn, desc: f.name, brand: f.brand, category: f.group, fitsModels: [f.model], webFilled: ['desc', 'brand', 'category'], src: 'Common parts for ' + f.model }); }
+
+TOOL.modelcat = () => {
+  const all = allModels(), make = S.f.mmake || all[0][0], models = (all.find((x) => x[0] === make) || all[0])[1], model = S.f.mmodel && models.includes(S.f.mmodel) ? S.f.mmodel : '', dis = RUN.on ? ' disabled' : '', parts = partIndex().byPn;
+  const head = '<div id="price-run">' + runHtml() + '</div>' + (canFetch() ? '' : '<div class="banner">Lookups run in the installed phone and PC apps. What they find syncs here.</div>') +
+    '<div class="chips">' + all.map(([m]) => chip('mmake', m === all[0][0] ? '' : m, m)).join('') + '</div>';
+  if (!model) return head + (canFetch() ? '<div class="row-btns"><button class="btn ink" data-a="model-run" data-make="' + esc(make) + '"' + dis + '>Look up every ' + esc(make === 'Other trucks of yours' ? 'one of these' : make) + ' model</button><button class="btn" data-a="model-run" data-make="*"' + dis + '>Every model, every make</button></div>' : '') +
+    '<div class="list">' + models.map((m) => { const rows = modelRows(m), done = rows.filter((x) => x.r).length, found = rows.filter((x) => x.r && x.r.f.pn).length; return '<button class="row" data-a="filter" data-k="mmodel" data-v="' + esc(m) + '">' + kico('truck') + '<span class="grow"><div class="t">' + esc(m) + '</div><div class="s">' + (done ? found + ' part numbers found, ' + done + ' of ' + TYPE_LIST.length + ' kinds looked up' : 'Not looked up yet') + '</div></span>' + ic('next') + '</button>'; }).join('') + '</div>' +
+    '<div class="muted small">For each model the app searches the web for ' + TYPE_LIST.length + ' kinds of part that get replaced most (filters, brakes, belts, lights and so on) and keeps the part number shops list for that truck. A model takes about half an hour. Many parts depend on the engine as much as the truck, so treat these as a starting list and check before ordering.</div>';
+  const rows = modelRows(model), found = rows.filter((x) => x.r && x.r.f.pn), notMine = found.filter((x) => !parts.has(normPn(x.r.f.pn))); let last = '';
+  return head + '<div class="bar"><button class="btn sm" data-a="filter" data-k="mmodel" data-v="">' + ic('back') + 'Models</button><h2 class="grow">' + esc(model) + '</h2></div>' +
+    '<div class="row-btns">' + (canFetch() ? '<button class="btn ink" data-a="model-run" data-model="' + esc(model) + '"' + dis + '>' + (rows.some((x) => x.r) ? 'Look up the rest (' + rows.filter((x) => !x.r).length + ')' : 'Look up its ' + TYPE_LIST.length + ' common parts') + '</button>' : '') + (notMine.length ? '<button class="btn" data-a="model-addall" data-model="' + esc(model) + '">Add all ' + notMine.length + ' to my parts</button>' : '') + '</div>' +
+    '<div class="stats">' + fact(String(found.length), 'part numbers found') + fact(String(found.length - notMine.length), 'already in your parts') + fact(String(rows.filter((x) => x.r && !x.r.f.pn).length), 'nothing found') + fact(String(rows.filter((x) => !x.r).length), 'not looked up yet') + '</div>' +
+    '<div class="list">' + rows.map(({ group, type, r }) => { const g = group !== last ? '<div class="row" style="min-height:34px"><span class="grow muted small" style="font-weight:600">' + esc(last = group) + '</span></div>' : ''; if (!r) return g + '<div class="row" style="min-height:40px"><span class="tone"></span><span class="grow muted">' + esc(type) + '</span><span class="muted small">not looked up</span></div>'; const f = r.f; if (!f.pn) return g + '<div class="row" style="min-height:40px"><span class="tone"></span><span class="grow muted">' + esc(type) + '</span><span class="muted small">nothing found</span></div>'; const have = parts.get(normPn(f.pn));
+      return g + '<div class="row"><span class="tone ' + (f.sure ? 'ok' : 'warn') + '"></span><span class="grow"><div class="s">' + esc(type) + (f.sure ? '' : ', page did not name this truck') + (f.maker ? '' : ', shop\'s own number') + '</div><div class="t pn">' + esc(f.pn) + '</div><div class="s two">' + esc([f.brand, f.name].filter(Boolean).join('. ') + (f.alts && f.alts.length ? '. Others: ' + f.alts.map((a) => a.pn).join(', ') : '')) + '</div></span><span class="r">' + (f.price ? '<div class="num">' + money(f.price) + '</div>' : '') + '<div class="muted small">' + esc(f.site) + '</div></span>' + (f.url ? ext(f.url, ic('next'), 'icon-btn') : '') + (have ? '<button class="btn sm" data-a="open" data-t="part" data-id="' + have.id + '">Open</button>' : '<button class="btn sm" data-a="model-add" data-id="' + r.id + '">Add</button>') + '</div>'; }).join('') + '</div>' +
+    '<div class="muted small">Green means the shop\'s page named this truck. Amber means the part matched by kind only. Adding a part puts it in your parts list, where it gets its price, picture and details looked up like any new part.</div>';
+};
+TOOL_GROUPS[2][1].splice(1, 0, ['modelcat', 'Common parts by truck model', 'The 100 most replaced parts for each Kenworth, Peterbilt, Freightliner and more, found on the web', 'part', 'truck']); TOOL_BY_ID.modelcat = TOOL_GROUPS[2][1][1];
+Object.assign(ACT, {
+  'model-run': async (el) => { if (!canFetch()) return toast('Lookups run in the installed phone and PC apps.'); const all = allModels(), models = el.dataset.model ? [el.dataset.model] : el.dataset.make === '*' ? [].concat(...all.map((x) => x[1])) : (all.find((x) => x[0] === el.dataset.make) || [0, []])[1]; const q = modelQueue(models); if (!q.length) return toast('Those are already looked up'); await DISK.kvSet('modelRun', models); priceRun(q, 'modelcat'); renderMain(); },
+  'model-add': (el) => { const r = DB.get(el.dataset.id); if (r && addModelPart(r)) { toast('Added to your parts'); renderMain(); } },
+  'model-addall': (el) => { let n = 0; for (const x of modelRows(el.dataset.model)) if (x.r && x.r.f.pn && !partIndex().byPn.has(normPn(x.r.f.pn)) && addModelPart(x.r)) n++; toast(n + ' added to your parts'); renderMain(); },
+});

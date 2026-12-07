@@ -169,7 +169,7 @@ async function locateCompany(id) {
 }
 
 // ---------- search across everything ----------
-const SEARCH = [['company', (f) => [f.name, f.city, f.phone, f.account, f.address]], ['contact', (f) => [f.name, f.phone, f.email, f.role]], ['part', (f) => [f.pn, f.desc, f.aka, f.brand]], ['invoice', (f) => [f.number]], ['quote', (f) => [f.title]], ['truck', (f) => [f.vin, f.unit, f.make, f.model]], ['note', (f) => [f.text]], ['activity', (f) => [f.text]]];
+const SEARCH = [['company', (f) => [f.name, f.city, f.phone, f.account, f.address]], ['contact', (f) => [f.name, f.phone, f.email, f.role]], ['part', (f) => [f.pn, f.desc, f.aka, f.brand, f.xref]], ['invoice', (f) => [f.number]], ['quote', (f) => [f.title]], ['truck', (f) => [f.vin, f.unit, f.make, f.model]], ['note', (f) => [f.text]], ['activity', (f) => [f.text]]];
 let _sRev = -1, _sIdx = null;
 function searchAll(q, limit) {
   q = q.trim().toLowerCase(); if (!q) return [];
