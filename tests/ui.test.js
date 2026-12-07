@@ -12,7 +12,7 @@ const url = 'file://' + path.join(__dirname, '../dist/index.html'), shots = proc
     const shot = async (n) => { if (shots) await p.screenshot({ path: path.join(shots, name + '-' + n + '.png') }); };
     const tab = async (id) => { if (name === 'phone' && !['today', 'stops', 'customers', 'parts'].includes(id)) { await p.click('#tabs [data-tab=more]'); await p.click('#main [data-tab=' + id + ']'); } else await p.click((name === 'pc' ? '#rail' : '#tabs') + ' [data-tab=' + id + ']'); };
     const pick = async (sel, files) => { const [fc] = await Promise.all([p.waitForEvent('filechooser'), p.click(sel)]); await p.evaluate(() => { document.dispatchEvent(new Event('visibilitychange')); }); await fc.setFiles(files); };
-    const noSideScroll = async (where) => { const w = await p.evaluate(() => document.documentElement.scrollWidth - window.innerWidth); assert.ok(w <= 0, name + ' ' + where + ' scrolls sideways by ' + w); };
+    const noSideScroll = async (where) => { const w = await p.evaluate(() => Math.max(document.documentElement.scrollWidth - window.innerWidth, ...['main', 'detail', 'sheet-body'].map((id) => { const e = document.getElementById(id); return e ? e.scrollWidth - e.clientWidth : 0; }))); assert.ok(w <= 0, name + ' ' + where + ' is ' + w + 'px wider than the screen'); };
     await shot('1-today'); await noSideScroll('today');
     // deliver the next stop, undo, deliver again
     const first = await p.textContent('.ticket .where'); await p.click('.ticket [data-a=stop-done]'); assert.notEqual(await p.textContent('.ticket .where'), first);
@@ -23,7 +23,7 @@ const url = 'file://' + path.join(__dirname, '../dist/index.html'), shots = proc
     const after = await p.$$eval('.stop .t', (e) => e.map((x) => x.textContent)); assert.notDeepEqual(after, before); assert.equal(after[2], before[4]);
     await shot('2-stops'); await p.click('[data-a=optimize]'); await p.click('[data-a=stops-view][data-v=map]'); await p.waitForSelector('svg.map'); await shot('3-map'); await noSideScroll('stops');
     // customers: filter, open, log a call with a follow-up
-    await tab('customers'); await p.fill('#cq', 'lakel'); assert.equal(await p.$$eval('#list .row', (e) => e.length), 1); assert.equal(await p.evaluate(() => document.activeElement.id), 'cq');
+    await tab('customers'); await noSideScroll('customers list'); await p.fill('#cq', 'lakel'); assert.equal(await p.$$eval('#list .row', (e) => e.length), 1); assert.equal(await p.evaluate(() => document.activeElement.id), 'cq');
     await p.click('#list .row'); await p.waitForSelector('#detail .rec-head'); await shot('4-customer'); await noSideScroll('customer');
     await p.click('#detail [data-k=log]'); await p.click('#sheet [data-a=seg][data-v=Call]'); await p.fill('#sheet textarea', 'Wants brake drums quoted'); await p.click('#sheet [data-a=fu][data-n="1"]'); await shot('5-log'); await p.click('[data-a=sheet-save]');
     assert.match(await p.textContent('#detail'), /Wants brake drums quoted/);
@@ -36,7 +36,7 @@ const url = 'file://' + path.join(__dirname, '../dist/index.html'), shots = proc
     await p.click('#detail [data-a=q-status][data-v=Won]'); assert.match(await p.textContent('#detail .pill'), /Won/);
     // parts and search
     if (name === 'phone') await p.click('[data-a=back]');
-    await tab('parts'); await p.fill('#pq', '4720'); await p.click('#list .row'); await p.waitForSelector('#detail .banner'); assert.match(await p.textContent('#detail .banner'), /Replaced by 4720Q/); await shot('8-part');
+    await tab('parts'); await noSideScroll('parts list'); await shot('8a-parts'); await p.fill('#pq', '000220'); await p.click('#list .row'); await p.waitForSelector('#detail .rec-head'); await noSideScroll('long part'); if (name === 'phone') await p.click('[data-a=back]'); await p.fill('#pq', '4720'); await p.click('#list .row'); await p.waitForSelector('#detail .banner'); assert.match(await p.textContent('#detail .banner'), /Replaced by 4720Q/); await shot('8-part');
     // photos: choose a picture, take one with the camera, open it full size, and see the thumbnail in the list
     await pick('#detail [data-a=pick][data-kind=photo]', path.join(__dirname, 'fixtures/barcode-K093-1215.png')); await p.waitForSelector('#detail .thumbs img');
     await p.click('#detail [data-a=photo-take]'); await p.waitForSelector('#cam video'); await p.waitForFunction(() => document.querySelector('#cam-v').videoWidth > 0); await shot('16-camera'); await p.click('[data-a=cam-shoot]');
@@ -48,9 +48,9 @@ const url = 'file://' + path.join(__dirname, '../dist/index.html'), shots = proc
     if (name === 'phone') { await p.click('[data-a=back]'); await p.click('[data-a=search]'); }
     await p.fill('#q', 'k093'); await p.waitForSelector('#main .row'); assert.match(await p.textContent('#main .row .t'), /K093-1215/); await p.fill('#q', '');
     // follow-ups, invoices, notes, settings
-    await tab('follow'); assert.match(await p.textContent('#main'), /Wants brake drums quoted/); await shot('9-follow');
+    await tab('follow'); await noSideScroll('follow-ups'); assert.match(await p.textContent('#main'), /Wants brake drums quoted/); await shot('9-follow');
     await tab('invoices'); await p.waitForSelector('#list .row'); { const d = await p.$$eval('#list .row .s', (e) => e.map((x) => x.textContent.split('\u2022').pop().trim())); assert.ok(d.length > 1); }
-    await p.click('#list .row'); await p.waitForSelector('#detail table'); await shot('10-invoice'); if (name === 'phone') await p.click('[data-a=back]');
+    await p.click('#list .row'); await p.waitForSelector('#detail table'); await noSideScroll('invoice'); await shot('10-invoice'); if (name === 'phone') await p.click('[data-a=back]');
     // invoice PDFs: read two files, check and adjust the plan, file them, see the history, undo
     await tab('invoices'); await pick('#main [data-a=pick][data-kind=pdf]', [path.join(__dirname, 'fixtures/invoice-KP180001.pdf'), path.join(__dirname, 'fixtures/credit-KP180044.pdf')]);
     await p.waitForSelector('#sheet .list', { timeout: 60000 });

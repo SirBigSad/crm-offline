@@ -20,6 +20,7 @@ function loadDemo() {
     ['Butler Mill Supply', 'Customer', '201 E Main St', 'Butler', 'IN', '260-555-0148', 41.4290, -84.8710, 35, 600, ''],
     ['Noble County Highway Dept', 'Customer', '1118 E Main St', 'Albion', 'IN', '260-555-0160', 41.3960, -85.4100, 28, 1500, 'Parts window closes 3:30'],
     ['Wolcottville Sand & Gravel', 'Prospect', '6600 S State Rd 9', 'Wolcottville', 'IN', '260-555-0177', 41.5240, -85.3660, 0, 0, ''],
+    ['Northeast Indiana Regional Solid Waste Management District (Transfer Station)', 'Prospect', '2320 W 800 S', 'Ashley', 'IN', '260-555-0190', 41.5270, -85.0650, 0, 0, ''],
     ['Hamilton Lake Marine Hauling', 'Prospect', '3900 E Bellefontaine Rd', 'Hamilton', 'IN', '260-555-0188', 41.5330, -84.9120, 0, 0, ''],
   ];
   const parts = [
@@ -38,6 +39,7 @@ function loadDemo() {
   parts.forEach(([pn, desc, brand, category, price], i) => add('part', i, { pn, desc, brand, category, price, tags: [] }));
   DB.merge({ id: 'demo-part-3', t: 'part', f: { aka: 'P621730 outer' }, m: { aka: st } });
   DB.merge({ id: 'demo-part-6', t: 'part', f: { superTo: '4720Q', notes: 'Use 4720Q when ordering new stock.' }, m: { superTo: st, notes: st } });
+  add('part', 'long', { pn: '000220', desc: 'Snap-on lug nut cover for 33mm hex flange nuts, M22 x 1.5 thread application (light duty trucks), from the Flange Nut Covers table of the wheel accessory products catalog, Edition C; also the lug nut cover included in the medium-duty hub cover kits', brand: 'Alcoa (Howmet) Wheel and Transportation Products', category: 'Hardware and wheel-end accessories', price: 3.1, tags: [] });
   add('part', 'q', { pn: '4720Q', desc: 'Brake shoe kit, 16.5x7 quiet', brand: 'TRP', category: 'Brakes', price: 49.5, tags: [] });
   const ids = cos.map(([name, type, address, city, state, phone, lat, lng, , , dock], i) => add('company', i, { name, type, address, city, state, phone, lat, lng, dock, tags: [], account: type === 'Customer' ? String(40110 + i * 37) : '' }));
   const people = ['Dale Rupp', 'Tina Vance', 'Marcus Hall', 'Jo Stuckey', 'Rick Emery', 'Lena Yoder', 'Sam Bly', 'Carl Mott', 'Deb Nagel', 'Ty Kessler', 'Ann Fry', 'Gus Lantz'];

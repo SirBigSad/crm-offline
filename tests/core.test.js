@@ -70,7 +70,7 @@ const tick = () => new Promise((r) => setTimeout(r, 2));
   assert.equal(s.pending(), s.recs.size, 'everything imported is lined up to upload');
   // the import was done on the PC only: the phone gets all of it through sync, and its sample records go away
   { const files2 = new Map(), d = s.disk, pcSync = new Sync(s, new MemTransport(files2), d); await pcSync.init(); let r1 = await pcSync.run(); assert.equal(r1.ok, true); assert.equal(s.pending(), 0);
-    const ph = new Store('phone', new MemDisk()); X.setDB(ph); X.loadDemo(); assert.equal(ph.all('company').length, 14);
+    const ph = new Store('phone', new MemDisk()); X.setDB(ph); X.loadDemo(); assert.equal(ph.all('company').length, 15);
     const phSync = new Sync(ph, new MemTransport(files2), ph.disk); await phSync.init(); r1 = await phSync.run(); X.tidyDemo();
     assert.deepEqual(ph.all('company').map((c) => c.f.name), ['Damiron']); assert.equal(ph.get('bbbb2222').f.total, 500); assert.equal(ph.all('login').length, 1); assert.equal(ph.all('part').length, 0);
     assert.ok(![...files2.values()].some((f) => f.includes('demo-')), 'sample records never leave the device');
@@ -88,7 +88,7 @@ const tick = () => new Promise((r) => setTimeout(r, 2));
   assert.equal(new Set(o).size, pts.length); assert.ok(best < naive * 0.8, best + ' vs ' + naive); ok('route order: ' + Math.round(naive) + ' mi typed order -> ' + Math.round(best) + ' mi');
   // 10 sample data, the needs-you list, moving a stop, search, clearing samples
   const d2 = new Store('pc', new MemDisk()); X.setDB(d2); X.loadDemo();
-  assert.ok(d2.all('company').length === 14 && d2.all('invoice').length > 80 && d2.pending() === 0);
+  assert.ok(d2.all('company').length === 15 && d2.all('invoice').length > 80 && d2.pending() === 0);
   const needs = X.needsYou(); assert.ok(needs.length >= 5); assert.ok(needs[0].pri >= needs[needs.length - 1].pri); assert.ok(needs.some((x) => x.kind === 'winback') && needs.some((x) => x.kind === 'follow'));
   const day = X.stopsOn(X.today()); X.moveStop(X.today(), day[4].id, 2); assert.equal(X.stopsOn(X.today())[2].id, day[4].id); assert.equal(d2.pending(), 0, 'sample records are never queued');
   assert.equal(X.searchAll('k093 1215')[0].f.pn, 'K093-1215'); assert.equal(X.searchAll('lakeland')[0].f.name, 'Lakeland Aggregates'); assert.equal(X.followSuper('4720').f.pn, '4720Q');
