@@ -8,3 +8,4 @@ android/build/
 android/settings.gradle
 android/build.gradle
 android/gradle.properties
+lib/

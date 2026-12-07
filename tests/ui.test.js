@@ -39,6 +39,16 @@ const url = 'file://' + path.join(__dirname, '../dist/index.html'), shots = proc
     // follow-ups, invoices, notes, settings
     await tab('follow'); assert.match(await p.textContent('#main'), /Wants brake drums quoted/); await shot('9-follow');
     await tab('invoices'); await p.waitForSelector('#list .row'); await p.click('#list .row'); await p.waitForSelector('#detail table'); await shot('10-invoice'); if (name === 'phone') await p.click('[data-a=back]');
+    // invoice PDFs: read two files, check the plan, file them, undo
+    await tab('invoices'); await p.setInputFiles('input[data-c=pdf]', [path.join(__dirname, 'fixtures/invoice-KP180001.pdf'), path.join(__dirname, 'fixtures/credit-KP180044.pdf')]);
+    await p.waitForSelector('#sheet .list', { timeout: 60000 });
+    if (/could not be loaded/.test(await p.textContent('#sheet'))) { console.log('  (' + name + ': PDF reader not reachable from here, the file step was skipped)'); await p.click('[data-a=sheet-close]'); }
+    else {
+      const t = await p.textContent('#sheet'); assert.match(t, /Invoice KP180001/); assert.match(t, /Credit memo KP180044/); assert.match(t, /\$2,585\.66/); assert.match(t, /new part/); assert.match(t, /matched/); assert.match(t, /INCLUDES GASKET KIT/); await shot('14-pdf');
+      assert.equal(await p.textContent('[data-a=sheet-save]'), 'File 2'); await p.click('[data-a=sheet-save]'); await p.waitForSelector('#list .row');
+      assert.match(await p.textContent('#list'), /KP180001/); assert.match(await p.textContent('#toast'), /Filed 2, 1 new parts/);
+      await p.click('#toast [data-a=undo]'); assert.doesNotMatch(await p.textContent('#list'), /KP180001/); console.log('  ' + name + ': PDF import, file and undo ok');
+    }
     await tab('notes'); await p.fill('#note-new', 'Check the DEF pump core'); await p.press('#note-new', 'Enter'); assert.match(await p.textContent('#main .list'), /Check the DEF pump core/);
     // every insight opens and shows something
     await tab('insights'); await shot('12-insights'); const tools = await p.$$eval('#main [data-a=tool]', (e) => e.map((x) => x.dataset.v)); assert.ok(tools.length >= 20);

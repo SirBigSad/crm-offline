@@ -211,7 +211,7 @@ function invoiceSheet(id, preset) {
 function addSheet() {
   const co = S.sel && S.sel.t === 'company' ? S.sel.id : '';
   const T = [['log', 'Visit or call', 'log'], ['stop', 'Stop', 'truck'], ['noteq', 'Note', 'note'], ['quote', 'Quote', 'quote'], ['invoice', 'Invoice', 'invoice'], ['company', 'Customer', 'people'], ['part', 'Part', 'part'], ['contact', 'Contact', 'phone'], ['truck', 'Truck', 'truck']];
-  sheet('Add', '<div class="tiles">' + T.map(([k, l, i]) => '<button class="tile" data-a="new" data-k="' + k + '" data-co="' + esc(co) + '">' + ic(i) + l + '</button>').join('') + '</div>');
+  sheet('Add', '<div class="tiles">' + T.map(([k, l, i]) => '<button class="tile" data-a="new" data-k="' + k + '" data-co="' + esc(co) + '">' + ic(i) + l + '</button>').join('') + pdfPick('tile', ic('invoice') + 'Invoice PDFs') + '</div>');
 }
 function stopSheet(co, date) {
   sheet('Add a stop', coField(co) + field({ k: 'date', label: 'Day', type: 'date' }, date || S.date || today()) + field({ k: 'note', label: 'Note', ph: 'What is going, pallets, who signs' }, ''), { saveLabel: 'Add stop', onSave: (v) => { if (!v.companyName.trim()) return 'Pick a customer'; const id = resolveCompany(v); addStop(v.date, id, { note: v.note }); closeSheet(); render(); toast('Stop added for ' + relDay(v.date)); } });

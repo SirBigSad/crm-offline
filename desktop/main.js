@@ -77,8 +77,11 @@ function smoke() {
       await js('document.querySelector("#list .row").click()'); await wait(200);
       if (!(await js('!!document.querySelector("#detail .rtabs")'))) return fail('customer page did not open');
       const blocked = await js('window.CRMHost.http("https://example.com/").then(function (r) { return r.status; })'); if (blocked !== 0) return fail('an address outside the allowed list was fetched');
+      const pdf = fs.readFileSync(path.join(__dirname, '..', 'tests', 'fixtures', 'invoice-KP180001.pdf')).toString('base64');
+      const read = await js('window.__pdfCheck("' + pdf + '").catch(function (e) { return "error: " + (e && e.message || e); })');
+      if (read !== 'KP180001|LAKELAND AGGREGATES|4|2585.66') return fail('the PDF reader gave: ' + read);
       const fam = await js('document.fonts.ready.then(function () { return document.fonts.check("600 20px \\"Barlow Condensed\\""); })');
-      console.log('SMOKE OK: ' + n + ' customers listed, own typeface loaded: ' + fam);
+      console.log('SMOKE OK: ' + n + ' customers listed, a sample invoice PDF read correctly, own typeface loaded: ' + fam);
       if (errors.length) return fail('page errors: ' + errors.join(' | '));
       app.exit(0);
     } catch (err) { fail(String(err && err.message || err)); }

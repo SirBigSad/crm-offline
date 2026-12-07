@@ -90,6 +90,7 @@ function partIndex() {
   const invs = DB.recs;
   for (const l of DB.all('line')) {
     const k = normPn(l.f.pn); if (!k || k === 'CORE') continue;
+    if (l.f.core || /[#*]$/.test(String(l.f.pn || '').trim()) || /\bCORE (CHARGE|CREDIT|DEPOSIT|RETURN)\b/i.test(l.f.desc || '')) continue;   // a core charge is not a sale of the part
     const inv = l.f.invoice ? invs.get(l.f.invoice) : null;
     const date = (l.f.date || (inv && inv.f.date) || '').slice(0, 10), company = l.f.company || (inv && inv.f.company) || '';
     const qty = l.f.qty === '' || l.f.qty == null ? 1 : num(l.f.qty) || 1;

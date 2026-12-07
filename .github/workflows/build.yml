@@ -21,6 +21,12 @@ jobs:
         run: |
           node build.js
           node tests/core.test.js
+      - name: Fetch the PDF reader and check it against two sample invoices
+        run: |
+          npm install --no-save --no-audit --no-fund pdfjs-dist@3.11.174
+          mkdir -p lib
+          cp node_modules/pdfjs-dist/build/pdf.min.js node_modules/pdfjs-dist/build/pdf.worker.min.js lib/
+          node tests/pdf.test.js
       - name: Click through the real page at PC and phone size
         continue-on-error: true
         run: |
@@ -40,6 +46,7 @@ jobs:
           path: |
             dist/app.html
             fonts/
+            lib/
       - uses: actions/setup-java@v4
         with:
           distribution: temurin
@@ -52,8 +59,9 @@ jobs:
           set -e
           P=android/app/src/main
           J=$P/java/com/sirbigsad/crmoffline
-          mkdir -p $J $P/assets/fonts $P/res/values $P/res/values-night
+          mkdir -p $J $P/assets/fonts $P/assets/lib $P/res/values $P/res/values-night
           cp dist/app.html $P/assets/index.html
+          cp lib/*.js $P/assets/lib/
           cp fonts/*.ttf $P/assets/fonts/ 2>/dev/null || true
           cp android/release.p12 android/app/release.p12
           cp -r android/icons/. $P/res/
@@ -306,7 +314,8 @@ jobs:
           cp android/app/build/outputs/apk/release/app-release.apk CRMOffline2.apk
           unzip -o -q CRMOffline2.apk assets/index.html -d apkcheck
           cmp apkcheck/assets/index.html dist/app.html && echo "the page inside the APK is the page that was tested"
-          unzip -l CRMOffline2.apk | grep -E "assets/fonts|classes.dex" || true
+          unzip -l CRMOffline2.apk | grep -E "assets/fonts|assets/lib|classes.dex" || true
+          unzip -l CRMOffline2.apk | grep -q "assets/lib/pdf.worker.min.js"
       - uses: actions/upload-artifact@v4
         with:
           name: CRMOffline2-apk
@@ -334,8 +343,9 @@ jobs:
       - name: Put the tested page into the PC app
         shell: bash
         run: |
-          mkdir -p desktop/app/fonts
+          mkdir -p desktop/app/fonts desktop/app/lib
           cp page/dist/app.html desktop/app/index.html
+          cp page/lib/*.js desktop/app/lib/
           cp page/fonts/*.ttf desktop/app/fonts/ 2>/dev/null || true
       - name: Install Electron
         working-directory: desktop
