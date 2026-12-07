@@ -230,7 +230,7 @@ async function syncNow(loud) {
   if (typeof navigator !== 'undefined' && navigator.onLine === false) { if (loud) toast('No connection. Changes are saved here and will send later.'); return; }
   const p = SY.run((m) => { syncNote = m; paintChip(); }); paintChip();
   const r = await p; syncNote = ''; paintChip();
-  if (r.ok && r.got) renderSoon();
+  if (r.ok && r.got) { tidyDemo(); renderSoon(); }
   if (loud) toast(r.ok ? (r.got || r.sent ? 'Synced. ' + r.sent + ' sent, ' + r.got + ' received.' : 'Everything is up to date') : r.error);
   return r;
 }

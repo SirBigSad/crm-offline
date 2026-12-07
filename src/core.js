@@ -100,7 +100,7 @@ class Store {
   touch(r, local, fields) {
     this.lists.delete(r.t); for (const k of this.idx.keys()) if (k.startsWith(r.t + '|')) this.idx.delete(k);
     this.rev++; this.toDisk.add(r.id);
-    if (local) { let s = this.outbox.get(r.id); if (!s) this.outbox.set(r.id, s = new Set()); for (const k of fields) s.add(k); }
+    if (local && !Store.isSample(r.id)) { let s = this.outbox.get(r.id); if (!s) this.outbox.set(r.id, s = new Set()); for (const k of fields) s.add(k); }
     if (!this.timer && this.disk) this.timer = setTimeout(() => { this.timer = null; this.flush(); }, 250);
     if (this.onChange) this.onChange(r, local);
   }
@@ -120,22 +120,27 @@ class Store {
   del(id) { const r = this.recs.get(id); if (r && !this.gone(r)) { r.f._del = true; r.m._del = this.clock.now(); this.touch(r, true, ['_del']); } }
   restore(id) { const r = this.recs.get(id); if (r && this.gone(r)) { r.f._del = false; r.m._del = this.clock.now(); this.touch(r, true, ['_del']); } }
   // Merge a record (or part of one) that came from another device or an import.
-  merge(inc) {
-    let r = this.recs.get(inc.id), changed = false;
+  // queue=true also lines the change up for upload: used by imports, which arrive on one device only.
+  merge(inc, queue) {
+    let r = this.recs.get(inc.id), changed = false; const got = [];
     if (!r) { r = { id: inc.id, t: inc.t, f: {}, m: {} }; this.recs.set(r.id, r); }
     for (const k in inc.m) {
       const st = inc.m[k]; this.clock.see(st);
-      if (!r.m[k] || st > r.m[k]) { r.f[k] = inc.f[k]; r.m[k] = st; changed = true; }
+      if (!r.m[k] || st > r.m[k]) { r.f[k] = inc.f[k]; r.m[k] = st; changed = true; got.push(k); }
     }
-    if (changed) this.touch(r, false);
+    if (changed) this.touch(r, !!queue && !Store.isSample(r.id), got);
     return changed;
   }
+  // Sample records are for trying the app out; they stay on the device they were made on.
+  static isSample(id) { return String(id).startsWith('demo-'); }
+  // line up every real record, whole, for upload (the first sync of a device that already holds data)
+  queueAll() { for (const r of this.recs.values()) { if (Store.isSample(r.id)) continue; let s = this.outbox.get(r.id); if (!s) this.outbox.set(r.id, s = new Set()); for (const k in r.m) s.add(k); } return this.saveOutbox(); }
   pending() { return this.outbox.size; }
   // the changed fields of every record waiting to upload
   takeOutbox() {
     const out = [];
     for (const [id, fs] of this.outbox) {
-      const r = this.recs.get(id); if (!r) continue;
+      const r = this.recs.get(id); if (!r || Store.isSample(id)) continue;
       const p = { id, t: r.t, f: {}, m: {} };
       for (const k of fs) { p.f[k] = r.f[k]; p.m[k] = r.m[k]; }
       out.push(p);
@@ -163,6 +168,7 @@ class Store {
     catch (e) { for (const id of ids) this.toDisk.add(id); throw e; }
   }
   snapshot() { return [...this.recs.values()]; }
+  realSnapshot() { return this.snapshot().filter((r) => !Store.isSample(r.id)); }
   // remove records outright (sample data only: these never synced, so no delete needs to travel)
   purge(test) {
     const ids = []; for (const r of this.recs.values()) if (test(r)) ids.push(r.id);
@@ -229,13 +235,13 @@ const SYNC_CHUNK = 1500, SYNC_COMPACT_AT = 30;
 class Sync {
   constructor(store, transport, kv) {
     this.store = store; this.t = transport; this.kv = kv;
-    this.seen = new Set(); this.seq = 0; this.lastOk = 0; this.busy = null; this.error = '';
+    this.seen = new Set(); this.seq = 0; this.lastOk = 0; this.busy = null; this.error = ''; this.seeded = false;
   }
   async init() {
     const s = (await this.kv.kvGet('sync')) || {};
-    this.seen = new Set(s.seen || []); this.seq = s.seq || 0; this.lastOk = s.lastOk || 0;
+    this.seen = new Set(s.seen || []); this.seq = s.seq || 0; this.lastOk = s.lastOk || 0; this.seeded = !!s.seeded;
   }
-  save() { return this.kv.kvSet('sync', { seen: [...this.seen], seq: this.seq, lastOk: this.lastOk }); }
+  save() { return this.kv.kvSet('sync', { seen: [...this.seen], seq: this.seq, lastOk: this.lastOk, seeded: this.seeded }); }
   run(onProgress) {
     if (!this.busy) this.busy = this._run(onProgress || (() => {})).finally(() => { this.busy = null; });
     return this.busy;
@@ -258,6 +264,8 @@ class Sync {
       // 2. push (own seq continues past anything already on the server)
       const own = files.filter((f) => f.path.startsWith(mine));
       for (const f of own) this.seq = Math.max(this.seq, parseInt(f.path.slice(mine.length), 10) || 0);
+      // The first sync from this device sends everything it already holds, not only what changes from now on.
+      if (!this.seeded) await this.store.queueAll();
       const parts = this.store.takeOutbox();
       let sent = 0;
       for (let i = 0; i < parts.length; i += SYNC_CHUNK) {
@@ -266,10 +274,11 @@ class Sync {
         await this.t.put(mine + String(++this.seq).padStart(6, '0') + '.json', { v: 1, dev: this.store.dev, recs: chunk });
         this.store.sent(chunk); sent += chunk.length; await this.save();
       }
+      this.seeded = true;
       // 3. tidy: fold many small files into one full copy
       if (own.length + Math.ceil(parts.length / SYNC_CHUNK) > SYNC_COMPACT_AT) {
         prog('Tidying up');
-        const all = this.store.snapshot();
+        const all = this.store.realSnapshot();
         for (let i = 0; i < all.length; i += SYNC_CHUNK) await this.t.put(mine + String(++this.seq).padStart(6, '0') + '.json', { v: 1, dev: this.store.dev, full: true, recs: all.slice(i, i + SYNC_CHUNK) });
         for (const f of own) await this.t.del(f);
       }

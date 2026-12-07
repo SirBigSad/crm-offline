@@ -84,3 +84,10 @@ function loadDemo() {
 }
 function clearDemo() { DB.purge((r) => r.id.startsWith('demo-')); setSetting({ demo: false }); }
 function hasDemo() { return !!settings().demo; }
+// Sample records never sync. Once real data is here (imported, or arrived from the other device), they go.
+function tidyDemo() {
+  const anySample = DB.snapshot().some((r) => Store.isSample(r.id)); if (!anySample) return false;
+  const real = DB.all('company').some((c) => !Store.isSample(c.id));
+  if (!settings().demo || real) { DB.purge((r) => Store.isSample(r.id)); if (settings().demo) setSetting({ demo: false }); return true; }
+  return false;
+}

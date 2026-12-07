@@ -275,7 +275,7 @@ Object.assign(ACT, {
   'q-copy': (el) => copyText(quoteText(DB.get(el.dataset.id)), 'Quote copied. Paste it into a text or email.'),
   // settings
   sync: () => syncNow(true),
-  'sync-save': async () => { const repo = $('sy-repo').value.trim(), token = $('sy-token').value.trim(); if (!/^[^/\s]+\/[^/\s]+$/.test(repo.replace(/^https?:\/\/github\.com\//, '').replace(/\.git$/, ''))) return toast('Write the repository as owner/name'); if (!token) return toast('Paste the access key'); await DISK.kvSet('syncCfg', { repo, token }); await setupSync(); render(); const r = await syncNow(true); render(); return r; },
+  'sync-save': async () => { const repo = $('sy-repo').value.trim(), token = $('sy-token').value.trim(); if (!/^[^/\s]+\/[^/\s]+$/.test(repo.replace(/^https?:\/\/github\.com\//, '').replace(/\.git$/, ''))) return toast('Write the repository as owner/name'); if (!token) return toast('Paste the access key'); if (!SYNC_CFG || SYNC_CFG.repo !== repo) await DISK.kvSet('sync', null); await DISK.kvSet('syncCfg', { repo, token }); await setupSync(); render(); const r = await syncNow(true); render(); return r; },
   'sync-off': async () => { await DISK.kvSet('syncCfg', null); await setupSync(); render(); toast('Sync is off on this device. Nothing was deleted.'); },
   backup: () => { const name = 'crm-offline-backup-' + today() + '.json', text = backupJson(); if (saveText(name, text)) return; const a = document.createElement('a'); a.href = URL.createObjectURL(new Blob([text], { type: 'application/json' })); a.download = name; document.body.appendChild(a); a.click(); a.remove(); toast('Backup file made: ' + name); },
   'demo-clear': () => { clearDemo(); render(); toast('Sample records cleared'); }, 'demo-load': () => { loadDemo(); render(); },
@@ -285,8 +285,7 @@ Object.assign(ACT, {
 });
 function importDone(rep) {
   const good = rep.filter((r) => !r.error), n = good.reduce((s, r) => s + (r.n || 0), 0);
-  if (good.some((r) => r.kind === 'company' || r.what === 'Backup') && hasDemo()) clearDemo();
-  DB.flush(); render();
+  tidyDemo(); DB.flush(); render(); syncSoon(500);
   sheet('Import finished', '<div><b class="num" style="font-size:28px">' + n.toLocaleString() + '</b> records read</div><div class="list">' + rep.map((r) => '<div class="row"><span class="grow"><div class="t">' + esc(r.what || r.name) + '</div><div class="s">' + esc(r.error || (r.kind === 'misc' ? 'kept under Other lists' : r.kind ? 'into ' + ({ company: 'Customers', contact: 'People', part: 'Parts', invoice: 'Invoices', line: 'Invoice lines', quote: 'Quotes', activity: 'Log and follow-ups', core: 'Cores', truck: 'Trucks' }[r.kind]) : '')) + '</div></span>' + (r.error ? pill('skipped', 'bad') : '<span class="num">' + (r.n || 0).toLocaleString() + '</span>') + '</div>').join('') + '</div>');
 }
 CHANGE.import = async (el) => { const files = []; for (const f of el.files) files.push({ name: f.name, text: await f.text() }); el.value = ''; if (files.length) importDone(importFiles(files)); };
@@ -332,6 +331,7 @@ async function boot() {
   let dev = await DISK.kvGet('device'); if (!dev) { dev = (isWide() ? 'pc' : 'phone') + '-' + uid().slice(0, 6); await DISK.kvSet('device', dev); }
   const t0 = performance.now(); DB = new Store(dev, DISK); await DB.load(); window.__boot = { load: Math.round(performance.now() - t0), recs: DB.recs.size, loose: DISK.loose };
   if (!DB.recs.size && !(await DISK.kvGet('started'))) { loadDemo(); await DISK.kvSet('started', 1); }
+  tidyDemo();
   DB.onChange = (r, local) => { if (local) syncSoon(); };
   S.date = today(); await setupSync(); wire(); pushHist(); render(); syncSoon(800);
 }

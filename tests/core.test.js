@@ -67,7 +67,19 @@ const tick = () => new Promise((r) => setTimeout(r, 2));
   const C = s.get('aaaa1111'); assert.equal(C.f.name, 'Damiron'); assert.equal(C.f.city, 'Fremont'); assert.equal(C.f.x.Territory, 'North');
   assert.equal(s.get('bbbb2222').f.company, 'aaaa1111'); assert.equal(s.get('bbbb2222').f.total, 500); assert.equal(s.get('dddd4444').f.followUp, '2026-11-20');
   assert.equal(X.lastPrice('k0931215', 'aaaa1111').mine.price, 64.5); assert.equal(X.stopsOn('2026-11-16')[0].f.status, 'done'); assert.equal(s.all('login').length, 1);
-  assert.equal(s.pending(), 0, 'imports are not queued as local edits');
+  assert.equal(s.pending(), s.recs.size, 'everything imported is lined up to upload');
+  // the import was done on the PC only: the phone gets all of it through sync, and its sample records go away
+  { const files2 = new Map(), d = s.disk, pcSync = new Sync(s, new MemTransport(files2), d); await pcSync.init(); let r1 = await pcSync.run(); assert.equal(r1.ok, true); assert.equal(s.pending(), 0);
+    const ph = new Store('phone', new MemDisk()); X.setDB(ph); X.loadDemo(); assert.equal(ph.all('company').length, 14);
+    const phSync = new Sync(ph, new MemTransport(files2), ph.disk); await phSync.init(); r1 = await phSync.run(); X.tidyDemo();
+    assert.deepEqual(ph.all('company').map((c) => c.f.name), ['Damiron']); assert.equal(ph.get('bbbb2222').f.total, 500); assert.equal(ph.all('login').length, 1); assert.equal(ph.all('part').length, 0);
+    assert.ok(![...files2.values()].some((f) => f.includes('demo-')), 'sample records never leave the device');
+    X.setDB(s); }
+  // a device that already held records before sync was turned on (or before this fix) sends them all on its next sync
+  { const old = new Store('pc2', new MemDisk()); for (let i = 0; i < 30; i++) old.merge({ id: 'r' + i, t: 'part', f: { pn: 'P' + i }, m: { pn: Clock.at(5, 'notion') } }); assert.equal(old.pending(), 0);
+    const f3 = new Map(), y = new Sync(old, new MemTransport(f3), old.disk); await y.init(); const r2 = await y.run(); assert.equal(r2.sent, 30);
+    const r3 = await y.run(); assert.equal(r3.sent, 0);
+    const other = await dev('ph2', f3); await other.y.run(); assert.equal(other.s.all('part').length, 30); }
   s.put('company', 'aaaa1111', { phone: '260-555-9999' }); const before = s.recs.size; rep = X.importFiles(filesIn);
   assert.equal(s.recs.size, before); assert.equal(s.get('aaaa1111').f.phone, '260-555-9999'); ok('old data imports, re-import makes no duplicates and keeps local edits');
   // 9 route order beats the order stops were typed in
@@ -78,7 +90,7 @@ const tick = () => new Promise((r) => setTimeout(r, 2));
   const d2 = new Store('pc', new MemDisk()); X.setDB(d2); X.loadDemo();
   assert.ok(d2.all('company').length === 14 && d2.all('invoice').length > 80 && d2.pending() === 0);
   const needs = X.needsYou(); assert.ok(needs.length >= 5); assert.ok(needs[0].pri >= needs[needs.length - 1].pri); assert.ok(needs.some((x) => x.kind === 'winback') && needs.some((x) => x.kind === 'follow'));
-  const day = X.stopsOn(X.today()); X.moveStop(X.today(), day[4].id, 2); assert.equal(X.stopsOn(X.today())[2].id, day[4].id); assert.equal(d2.pending(), 1);
+  const day = X.stopsOn(X.today()); X.moveStop(X.today(), day[4].id, 2); assert.equal(X.stopsOn(X.today())[2].id, day[4].id); assert.equal(d2.pending(), 0, 'sample records are never queued');
   assert.equal(X.searchAll('k093 1215')[0].f.pn, 'K093-1215'); assert.equal(X.searchAll('lakeland')[0].f.name, 'Lakeland Aggregates'); assert.equal(X.followSuper('4720').f.pn, '4720Q');
   const res = X.optimizeDay(X.today()); assert.equal(res.missing, 0);
   // merge a duplicate customer: its invoices and logs move, missing fields fill in, the copy goes away
