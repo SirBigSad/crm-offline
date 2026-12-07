@@ -156,7 +156,7 @@ DETAIL.part = (p) => {
 
 // ---------- Invoices ----------
 SCREENS.invoices = () => {
-  const ym = S.month || ymOf(today()), all = DB.all('invoice'), rows = all.filter((i) => ymOf(i.f.date) === ym).sort((a, b) => (a.f.date || '') < (b.f.date || '') ? 1 : -1), tot = rows.reduce((s, i) => s + num(i.f.total), 0);
+  const ym = S.month || ymOf(today()), all = DB.all('invoice'), rows = all.filter((i) => ymOf(i.f.date) === ym).sort((a, b) => (b.f.date || '').slice(0, 10).localeCompare((a.f.date || '').slice(0, 10)) || String(b.f.number || '').localeCompare(String(a.f.number || ''), undefined, { numeric: true })), tot = rows.reduce((s, i) => s + num(i.f.total), 0);
   const prev = all.filter((i) => ymOf(i.f.date) === shiftMonth(ym, -1)).reduce((s, i) => s + num(i.f.total), 0), undated = all.filter((i) => !i.f.date).length;
   return '<div class="bar"><button class="icon-btn" data-a="month" data-n="-1" aria-label="Previous month">' + ic('back') + '</button><div class="grow"><h2>' + new Date(ym + '-15T12:00:00').toLocaleDateString('en-US', { month: 'long', year: 'numeric' }) + '</h2><div class="muted small"><b class="num" style="color:var(--ink);font-size:18px">' + money(tot) + '</b> on ' + rows.length + (rows.length === 1 ? ' invoice' : ' invoices') + (prev ? ', ' + money(prev) + ' the month before' : '') + '</div></div><button class="icon-btn" data-a="month" data-n="1" aria-label="Next month">' + ic('next') + '</button><button class="btn ink wide-only" data-a="new" data-k="invoice">' + ic('plus') + 'New</button></div>' +
     '<div class="row-btns">' + pdfPick('btn', ic('invoice') + 'Import invoice PDFs') + '</div>' +
@@ -210,8 +210,8 @@ SCREENS.settings = () => {
   const theme = (() => { try { return localStorage.getItem('theme') || ''; } catch (_) { return ''; } })();
   return '<div class="col" style="max-width:680px">' +
     sec('Your data', '<div class="muted">' + [n('company') + ' customers', n('part') + ' parts', n('invoice') + ' invoices', n('quote') + ' quotes', n('activity') + ' log entries'].join(', ') + (hasDemo() ? '. Sample records are loaded.' : '') + '</div>' +
-      '<div class="list"><div class="row" style="align-items:flex-start;padding:14px"><span class="grow"><div class="t wrap">Bring in everything from the old CRM Offline</div><div class="s wrap">On the PC, open the old app\'s data folder (Settings shows where it is). Pick every file inside its <b>cache</b> folder, plus <b>linkmeta.json</b>. Importing again later is safe: nothing is doubled and edits made here are kept.</div><div class="row-btns" style="margin-top:10px"><label class="btn ink">Pick the old files<input type="file" multiple accept=".json,application/json" data-c="import" hidden></label>' + (HOST && HOST.http ? '<button class="btn" data-a="notion">Read straight from Notion</button>' : '') + '</div></span></div></div>' +
-      '<div class="row-btns"><button class="btn" data-a="backup">Save a backup file</button><label class="btn">Restore a backup<input type="file" accept=".json,application/json" data-c="import" hidden></label>' + (hasDemo() ? '<button class="btn" data-a="demo-clear">Clear sample records</button>' : n('company') ? '' : '<button class="btn" data-a="demo-load">Load sample records</button>') + '</div>') +
+      '<div class="list"><div class="row" style="align-items:flex-start;padding:14px"><span class="grow"><div class="t wrap">Bring in everything from the old CRM Offline</div><div class="s wrap">On the PC, open the old app\'s data folder (Settings shows where it is). Pick every file inside its <b>cache</b> folder, plus <b>linkmeta.json</b>. Importing again later is safe: nothing is doubled and edits made here are kept.</div><div class="row-btns" style="margin-top:10px"><button class="btn ink" data-a="pick" data-kind="data">Pick the old files</button>' + (HOST && HOST.http ? '<button class="btn" data-a="notion">Read straight from Notion</button>' : '') + '</div></span></div></div>' +
+      '<div class="row-btns"><button class="btn" data-a="backup">Save a backup file</button><button class="btn" data-a="pick" data-kind="data">Restore a backup</button>' + (hasDemo() ? '<button class="btn" data-a="demo-clear">Clear sample records</button>' : n('company') ? '' : '<button class="btn" data-a="demo-load">Load sample records</button>') + '</div>') +
     sec('Sync between phone and PC', '<div class="muted">' + (SY ? (SY.error ? '<span style="color:var(--bad)">' + esc(SY.error) + '</span>' : 'On. Last synced ' + ago(SY.lastOk) + '.') + ' ' + DB.pending() + ' changes waiting to send.' : 'Off. Everything is saved on this device only.') + '</div>' +
       '<div class="muted small">Each device saves its changes to a private GitHub repository that only you can read, and picks up the other device\'s changes from there. Edits merge field by field, so nothing ever waits on a decision. Use the same two values on the phone and the PC.</div>' +
       '<label class="field"><span>Private repository</span><input class="inp" id="sy-repo" value="' + esc(cfg.repo || '') + '" placeholder="your-name/crm-data" autocomplete="off" autocapitalize="none"></label><label class="field"><span>Access key (a fine-grained token with read and write access to Contents on that one repository)</span><input class="inp" id="sy-token" type="password" value="' + esc(cfg.token || '') + '" autocomplete="off"></label>' +
@@ -219,7 +219,7 @@ SCREENS.settings = () => {
     sec('Route', set('startAddr', 'Where the day starts', 'Shop address') + set('endAddr', 'Where the day ends (leave empty to end where it starts)', '') + '<div class="row-btns"><button class="btn" data-a="route-find">Find these on the map</button><span class="muted small" style="align-self:center">' + (s.startLat !== '' && s.startLat != null ? 'Start position saved.' : 'Start has no map position yet.') + '</span></div>' + set('driver', 'Usual driver on new stops', 'Leave empty if it is you')) +
     sec('Shop', '<div class="two">' + set('shop', 'Shop name') + set('rep', 'Your name on quotes') + '</div>' + '<div class="two">' + set('quoteDays', 'Days a new quote stays good', '30', 'number') + set('goalActive', 'Active customers goal per month', '40', 'number') + '</div>') +
     sec('Look', '<div class="seg" style="max-width:340px">' + [['', 'Match device'], ['light', 'Light'], ['dark', 'Dark']].map(([v, l]) => '<button class="' + (theme === v ? 'on' : '') + '" data-a="theme" data-v="' + v + '">' + l + '</button>').join('') + '</div>') +
-    '<div class="muted small">CRM Offline 2.0, build __BUILD__. This device is ' + esc(DB.dev) + '.</div></div>';
+    '<div class="row-btns"><button class="btn sm" data-a="copy-errors">Copy error log</button></div><div class="muted small">CRM Offline 2.0, build __BUILD__. This device is ' + esc(DB.dev) + '.</div></div>';
 };
 
 // ---------- actions ----------
@@ -241,6 +241,8 @@ Object.assign(ACT, {
   'super-add': () => { const t = $('super-in').value.trim().split(/[\s>,]+/).filter(Boolean); if (t.length < 2) return toast('Type the old number, then the new one'); const p = partIndex().byPn.get(normPn(t[0])); DB.put('part', p ? p.id : null, p ? { superTo: t[1] } : { pn: t[0], superTo: t[1] }); renderMain(); toast(t[0] + ' now points to ' + t[1]); },
   csv: (el) => { const text = csvOf(el.dataset.v), name = 'crm-' + el.dataset.v + '-' + today() + '.csv'; if (!saveText(name, text)) copyText(text, 'Copied. Paste it into a spreadsheet.'); },
   'copy-recap': () => copyText(recapText(), 'Recap copied'),
+  pick: (el) => pickFiles(el.dataset.kind, { t: el.dataset.t, id: el.dataset.id }),
+  'copy-errors': () => copyText(ERRORS.length ? ERRORS.join('\n\n') : 'No errors since the app was opened.', 'Error log copied'),
   'go-follow': () => go('follow'), 'go-inv': () => go('invoices'), 'go-quotes': () => go('quotes'), 'go-cores': () => go('cores'),
   filter: (el) => { S.f[el.dataset.k] = el.dataset.v; S.limit = 120; renderMain(); },
   edit: (el) => editRec(el.dataset.t, el.dataset.id), 'edit-quote': (el) => quoteSheet(el.dataset.id), 'edit-inv': (el) => invoiceSheet(el.dataset.id), 'log-edit': (el) => logSheet({ id: el.dataset.id }),
@@ -291,7 +293,6 @@ function importDone(rep) {
   tidyDemo(); DB.flush(); render(); syncSoon(500);
   sheet('Import finished', '<div><b class="num" style="font-size:28px">' + n.toLocaleString() + '</b> records read</div><div class="list">' + rep.map((r) => '<div class="row"><span class="grow"><div class="t">' + esc(r.what || r.name) + '</div><div class="s">' + esc(r.error || (r.kind === 'misc' ? 'kept under Other lists' : r.kind ? 'into ' + ({ company: 'Customers', contact: 'People', part: 'Parts', invoice: 'Invoices', line: 'Invoice lines', quote: 'Quotes', activity: 'Log and follow-ups', core: 'Cores', truck: 'Trucks' }[r.kind]) : '')) + '</div></span>' + (r.error ? pill('skipped', 'bad') : '<span class="num">' + (r.n || 0).toLocaleString() + '</span>') + '</div>').join('') + '</div>');
 }
-CHANGE.import = async (el) => { const files = []; for (const f of el.files) files.push({ name: f.name, text: await f.text() }); el.value = ''; if (files.length) importDone(importFiles(files)); };
 CHANGE.set = (el) => { const k = el.dataset.k, v = el.type === 'number' ? num(el.value) : el.value.trim(), patch = { [k]: v }; if (k === 'startAddr') { patch.startLat = ''; patch.startLng = ''; } if (k === 'endAddr') { patch.endLat = ''; patch.endLng = ''; } setSetting(patch); };
 CHANGE.csort = (el) => { S.f.csort = el.value; renderMain(); };
 INPUT.q = (el) => { const had = !!S.q; S.q = el.value; S.limit = 120; if (!!S.q !== had || S.sel) { S.sel = null; S.stack = []; render(); } else renderMain(); };
@@ -323,7 +324,9 @@ function wire() {
   });
   let wide = isWide(); window.addEventListener('resize', () => { if (isWide() !== wide) { wide = isWide(); render(); } });
   window.addEventListener('online', () => syncSoon(500));
-  document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') { syncSoon(300); render(); } else DB.flush().catch(() => {}); });
+  // coming back to the app: sync, and redraw only if the day has changed (a redraw here would interrupt whatever was open)
+  let seenDay = today();
+  document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') { syncSoon(300); if (today() !== seenDay) { seenDay = today(); S.date = seenDay; render(); } else paintChip(); } else DB.flush().catch(() => {}); });
   setInterval(() => { if (SY && document.visibilityState === 'visible') syncNow(); else paintChip(); }, 90000);
 }
 async function boot() {

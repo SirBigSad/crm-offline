@@ -37,7 +37,7 @@ async function photoData(id) { let d = await DISK.blobGet(id); if (!d && SY) { d
 const loadImage = (src) => new Promise((res, rej) => { const im = new Image(); im.onload = () => res(im); im.onerror = () => rej(new Error('That file is not a picture this app can read')); im.src = src; });
 function photoStrip(ownerType, ownerId) {
   const ps = photosOf(ownerId);
-  return '<section class="col" style="gap:8px"><div class="bar"><h2 class="grow">Photos</h2><button class="btn sm" data-a="photo-take" data-t="' + ownerType + '" data-id="' + ownerId + '">' + ic('cam') + 'Take</button><label class="btn sm">' + ic('image') + 'Choose<input type="file" accept="image/*" multiple data-c="photo-file" data-t="' + ownerType + '" data-id="' + ownerId + '" hidden></label></div>' +
+  return '<section class="col" style="gap:8px"><div class="bar"><h2 class="grow">Photos</h2><button class="btn sm" data-a="photo-take" data-t="' + ownerType + '" data-id="' + ownerId + '">' + ic('cam') + 'Take</button><button class="btn sm" data-a="pick" data-kind="photo" data-t="' + ownerType + '" data-id="' + ownerId + '">' + ic('image') + 'Choose</button></div>' +
     (ps.length ? '<div class="thumbs">' + ps.map((p) => '<button data-a="photo-open" data-id="' + p.id + '" aria-label="Open photo"><img src="' + esc(p.f.thumb) + '" alt=""></button>').join('') + '</div>' : '<div class="muted small">No photos yet.</div>') + '</section>';
 }
 const thumbOf = (ownerId) => { const p = (DB.by('photo', 'owner').get(ownerId) || [])[0]; return p ? '<img class="thumb" src="' + esc(p.f.thumb) + '" alt="">' : ''; };
@@ -47,7 +47,6 @@ ACT['photo-open'] = async (el) => {
   const d = await photoData(p.id), img = $('photo-big'); if (!img) return;
   if (d) img.src = d; else $('photo-note').textContent = 'The full-size photo is on the other device and has not synced here yet.';
 };
-CHANGE['photo-file'] = async (el) => { const fs = [...el.files], t = el.dataset.t, id = el.dataset.id; el.value = ''; let n = 0; for (const f of fs) { const url = URL.createObjectURL(f); try { await addPhoto(t, id, await loadImage(url)); n++; } catch (e) { toast(e.message); } URL.revokeObjectURL(url); } if (n) { render(); toast(n === 1 ? 'Photo added' : n + ' photos added'); syncSoon(); } };
 ACT['photo-take'] = (el) => openCamera('photo', { t: el.dataset.t, id: el.dataset.id });
 
 // ---------- the camera ----------

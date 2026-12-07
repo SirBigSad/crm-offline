@@ -183,11 +183,12 @@ const PDF_KIND = { INVOICE: ['Invoice', 'k-invoice'], CREDIT: ['Credit memo', 'k
 // One way in for every source: the file picker, PDFs dropped on the window, and PDFs shared from another app.
 async function importPdfs(files) {
   if (!files.length) return; closeSheet(); PDF_PLANS = []; PDF_STOPS = '';
+  const limit = (p, ms) => Promise.race([p, new Promise((_, rej) => setTimeout(() => rej(new Error('Reading this PDF took too long and was stopped.')), ms))]);
   for (let i = 0; i < files.length; i++) {
-    toast('Reading ' + (i + 1) + ' of ' + files.length);
+    sheet('Reading PDFs', '<div class="empty"><b class="num" style="font-size:28px">' + (i + 1) + ' of ' + files.length + '</b><span>' + esc(files[i].name) + '</span></div>');
     try {
-      let text = await pdfToText(files[i].buf), scanned = false;
-      if (text.replace(/\s/g, '').length < 40) { scanned = true; toast('Reading the print off ' + files[i].name); text = await pdfOcrText(files[i].buf.slice(0)); }
+      let text = await limit(pdfToText(files[i].buf), 45000), scanned = false;
+      if (text.replace(/\s/g, '').length < 40) { scanned = true; text = await limit(pdfOcrText(files[i].buf.slice(0)), 90000); }
       if (text.replace(/\s/g, '').length < 40) PDF_PLANS.push({ file: files[i].name, error: 'This PDF is a scanned picture with no text in it. ' + (HOST && HOST.scan ? 'The print on it could not be read.' : 'The phone app can read those; this device cannot.') });
       else { const plan = planPdf(parseInvoiceText(text), files[i].name); if (scanned) plan.problems.unshift('Read from a scanned picture, so check every number against the paper'); PDF_PLANS.push(plan); }
     }
@@ -196,9 +197,8 @@ async function importPdfs(files) {
   // two copies of the same invoice in one pick: keep the first ticked
   const seen = new Set(); for (const p of PDF_PLANS) { if (p.error || !p.number) continue; const k = p.kind + p.number; if (seen.has(k)) { p.include = false; p.twice = true; } seen.add(k); }
   PDF_PLANS.sort((a, b) => (a.error ? 2 : a.problems.length || a.dup ? 0 : 1) - (b.error ? 2 : b.problems.length || b.dup ? 0 : 1));   // the ones that need a look come first
-  $('toast').hidden = true; pdfSheet();
+  pdfSheet();
 }
-CHANGE.pdf = async (el) => { const fs = [...el.files]; el.value = ''; const out = []; for (const f of fs) out.push({ name: f.name, buf: await f.arrayBuffer() }); importPdfs(out); };
 function pdfCard(p, i) {
   if (p.error) return '<div class="list"><div class="row"><span class="tone bad"></span><span class="grow"><div class="t">' + esc(p.file) + '</div><div class="s wrap">' + esc(p.error) + '</div></span>' + pill('skipped', 'bad') + '</div></div>';
   const [label, k] = PDF_KIND[p.kind], known = p.company && coName(p.company) === p.companyName, q = p.won && DB.get(p.won);
@@ -238,7 +238,7 @@ INPUT['pdf-f'] = (el) => { PDF_PLANS[+el.dataset.ix][el.dataset.k] = el.value.tr
 INPUT['pdf-co'] = (el) => { const p = PDF_PLANS[+el.dataset.ix], name = el.value.trim(), hit = DB.all('company').find((c) => (c.f.name || '').toLowerCase() === name.toLowerCase()); p.companyName = name; p.company = hit ? hit.id : ''; $('pdf-co-' + el.dataset.ix).innerHTML = hit ? pill('matched', 'ok') : name ? pill('new customer', 'warn') : pill('no customer', 'bad'); };
 ACT['pdf-stops'] = (el) => { PDF_STOPS = el.dataset.v; el.parentElement.querySelectorAll('button').forEach((b) => b.classList.toggle('on', b === el)); };
 ACT['batch-undo'] = (el) => { const n = undoBatch(el.dataset.v); render(); toast('Import taken back, ' + n + ' records removed'); };
-const pdfPick = (cls, html) => '<label class="' + cls + '">' + html + '<input type="file" multiple accept="application/pdf,.pdf" data-c="pdf" hidden></label>';
+const pdfPick = (cls, html) => '<button class="' + cls + '" data-a="pick" data-kind="pdf">' + html + '</button>';
 TOOL.imports = () => { const b = importBatches(); return '<div class="row-btns">' + pdfPick('btn ink', ic('invoice') + 'Import invoice PDFs') + '</div><div class="muted small">On the phone you can also share a PDF to CRM Offline 2 from email or Files. On the PC, drag PDFs onto the window.</div>' + listOf(b.slice(0, 60).map((e) => '<div class="row">' + kico('invoice') + '<span class="grow"><div class="t">' + e.n + (e.n === 1 ? ' document, ' : ' documents, ') + money(e.total) + '</div><div class="s wrap">' + esc(ago(e.at) + '  •  ' + e.names.join(', ') + (e.n > e.names.length ? ' and ' + (e.n - e.names.length) + ' more' : '')) + '</div></span><button class="btn sm" data-a="batch-undo" data-v="' + e.batch + '">Undo</button></div>'), 'Nothing has been imported from PDFs yet.'); };
 TOOL_GROUPS[3][1].unshift(['imports', 'PDF imports', 'Import invoice PDFs, and take a past import back', 'invoice']); TOOL_BY_ID.imports = TOOL_GROUPS[3][1][0];
 // PDFs dropped on the window (PC)

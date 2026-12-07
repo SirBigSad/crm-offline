@@ -11,6 +11,7 @@ const url = 'file://' + path.join(__dirname, '../dist/index.html'), shots = proc
     await p.goto(url); await p.waitForSelector('.ticket');
     const shot = async (n) => { if (shots) await p.screenshot({ path: path.join(shots, name + '-' + n + '.png') }); };
     const tab = async (id) => { if (name === 'phone' && !['today', 'stops', 'customers', 'parts'].includes(id)) { await p.click('#tabs [data-tab=more]'); await p.click('#main [data-tab=' + id + ']'); } else await p.click((name === 'pc' ? '#rail' : '#tabs') + ' [data-tab=' + id + ']'); };
+    const pick = async (sel, files) => { const [fc] = await Promise.all([p.waitForEvent('filechooser'), p.click(sel)]); await p.evaluate(() => { document.dispatchEvent(new Event('visibilitychange')); }); await fc.setFiles(files); };
     const noSideScroll = async (where) => { const w = await p.evaluate(() => document.documentElement.scrollWidth - window.innerWidth); assert.ok(w <= 0, name + ' ' + where + ' scrolls sideways by ' + w); };
     await shot('1-today'); await noSideScroll('today');
     // deliver the next stop, undo, deliver again
@@ -37,7 +38,7 @@ const url = 'file://' + path.join(__dirname, '../dist/index.html'), shots = proc
     if (name === 'phone') await p.click('[data-a=back]');
     await tab('parts'); await p.fill('#pq', '4720'); await p.click('#list .row'); await p.waitForSelector('#detail .banner'); assert.match(await p.textContent('#detail .banner'), /Replaced by 4720Q/); await shot('8-part');
     // photos: choose a picture, take one with the camera, open it full size, and see the thumbnail in the list
-    await p.setInputFiles('#detail input[data-c=photo-file]', path.join(__dirname, 'fixtures/barcode-K093-1215.png')); await p.waitForSelector('#detail .thumbs img');
+    await pick('#detail [data-a=pick][data-kind=photo]', path.join(__dirname, 'fixtures/barcode-K093-1215.png')); await p.waitForSelector('#detail .thumbs img');
     await p.click('#detail [data-a=photo-take]'); await p.waitForSelector('#cam video'); await p.waitForFunction(() => document.querySelector('#cam-v').videoWidth > 0); await shot('16-camera'); await p.click('[data-a=cam-shoot]');
     await p.waitForFunction(() => document.querySelectorAll('#detail .thumbs img').length === 2); assert.equal(await p.$('#cam'), null);
     await p.click('#detail .thumbs button'); await p.waitForFunction(() => document.querySelector('#photo-big') && document.querySelector('#photo-big').src.length > 3000); await p.click('[data-a=sheet-close]'); await shot('17-part-photos');
@@ -48,9 +49,10 @@ const url = 'file://' + path.join(__dirname, '../dist/index.html'), shots = proc
     await p.fill('#q', 'k093'); await p.waitForSelector('#main .row'); assert.match(await p.textContent('#main .row .t'), /K093-1215/); await p.fill('#q', '');
     // follow-ups, invoices, notes, settings
     await tab('follow'); assert.match(await p.textContent('#main'), /Wants brake drums quoted/); await shot('9-follow');
-    await tab('invoices'); await p.waitForSelector('#list .row'); await p.click('#list .row'); await p.waitForSelector('#detail table'); await shot('10-invoice'); if (name === 'phone') await p.click('[data-a=back]');
+    await tab('invoices'); await p.waitForSelector('#list .row'); { const d = await p.$$eval('#list .row .s', (e) => e.map((x) => x.textContent.split('\u2022').pop().trim())); assert.ok(d.length > 1); }
+    await p.click('#list .row'); await p.waitForSelector('#detail table'); await shot('10-invoice'); if (name === 'phone') await p.click('[data-a=back]');
     // invoice PDFs: read two files, check and adjust the plan, file them, see the history, undo
-    await tab('invoices'); await p.setInputFiles('input[data-c=pdf]', [path.join(__dirname, 'fixtures/invoice-KP180001.pdf'), path.join(__dirname, 'fixtures/credit-KP180044.pdf')]);
+    await tab('invoices'); await pick('#main [data-a=pick][data-kind=pdf]', [path.join(__dirname, 'fixtures/invoice-KP180001.pdf'), path.join(__dirname, 'fixtures/credit-KP180044.pdf')]);
     await p.waitForSelector('#sheet .list', { timeout: 60000 });
     if (/could not be loaded/.test(await p.textContent('#sheet'))) { console.log('  (' + name + ': PDF reader not reachable from here, the file step was skipped)'); await p.click('[data-a=sheet-close]'); }
     else {
@@ -73,8 +75,8 @@ const url = 'file://' + path.join(__dirname, '../dist/index.html'), shots = proc
     // import a file of old data: samples go away, real records appear
     await tab('settings');
     const pg = { id: 'aaaa-1111', title: 'Damiron', raw: { id: 'aaaa-1111', last_edited_time: '2026-11-01T10:00:00.000Z', properties: { Name: { type: 'title', title: [{ plain_text: 'Damiron' }] }, City: { type: 'rich_text', rich_text: [{ plain_text: 'Fremont' }] } } } };
-    await p.setInputFiles('input[data-c=import]', { name: 'Companies.json', mimeType: 'application/json', buffer: Buffer.from(JSON.stringify({ title: 'Companies', pages: [pg] })) });
-    await p.waitForSelector('#sheet'); assert.match(await p.textContent('#sheet'), /Customers/); await p.click('[data-a=sheet-close]'); await tab('customers'); assert.deepEqual(await p.$$eval('#list .row .t', (e) => e.map((x) => x.textContent)), ['Damiron']);
+    await pick('#main [data-a=pick][data-kind=data]', { name: 'Companies.json', mimeType: 'application/json', buffer: Buffer.from(JSON.stringify({ title: 'Companies', pages: [pg] })) });
+    await p.waitForSelector('#sheet .list'); assert.match(await p.textContent('#sheet'), /Customers/); await p.click('[data-a=sheet-close]'); await tab('customers'); assert.deepEqual(await p.$$eval('#list .row .t', (e) => e.map((x) => x.textContent)), ['Damiron']);
     await ctx.close(); console.log('  ok ' + name);
   }
   await b.close(); if (errs.length) { console.error(errs.join('\n')); process.exit(1); } console.log('ui passed');

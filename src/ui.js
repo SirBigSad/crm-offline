@@ -35,6 +35,23 @@ function go(tab) { S.tool = ''; S.tab = tab; S.sel = null; S.stack = []; S.q = '
 function openRec(t, id, keep) { if (S.sel && keep !== false) S.stack.push(S.sel); if (!S.sel || S.sel.id !== id) { S.rtab = 'overview'; S.f.hist = ''; } S.sel = { t, id }; pushHist(); render(); const d = $('detail'); if (d) d.scrollTop = 0; }
 function back() { if (CAM) { closeCamera(); return true; } if (SHEET) return closeSheet(); if (S.sel) { S.sel = S.stack.pop() || null; render(); return true; } if (S.q) { S.q = ''; render(); return true; } if (S.tool) { S.tool = ''; render(); return true; } if (S.tab !== 'today') { go('today'); return true; } return false; }
 function saveText(name, text) { if (HOST && HOST.saveFile) { Promise.resolve(HOST.saveFile(name, text)).then((ok) => { if (ok !== undefined) toast(ok ? 'Saved ' + name : 'Not saved'); }); return true; } return false; }
+// Picking files: the phone's picker covers the app, and when the app comes back the screen refreshes.
+// The input that receives the files therefore lives outside every screen and is never redrawn.
+const PICK = {
+  pdf: { accept: 'application/pdf,.pdf', multiple: true, got: async (files) => { const out = []; for (const f of files) out.push({ name: f.name, buf: await f.arrayBuffer() }); await importPdfs(out); } },
+  data: { accept: '.json,application/json', multiple: true, got: async (files) => { const out = []; for (const f of files) out.push({ name: f.name, text: await f.text() }); importDone(importFiles(out)); } },
+  photo: { accept: 'image/*', multiple: true, got: async (files, d) => { let n = 0; for (const f of files) { const url = URL.createObjectURL(f); try { await addPhoto(d.t, d.id, await loadImage(url)); n++; } finally { URL.revokeObjectURL(url); } } if (n) { render(); toast(n === 1 ? 'Photo added' : n + ' photos added'); syncSoon(); } } },
+};
+function pickFiles(kind, data) {
+  const k = PICK[kind]; let inp = $('picker'); if (inp) inp.remove();
+  inp = document.createElement('input'); inp.type = 'file'; inp.id = 'picker'; inp.hidden = true; inp.accept = k.accept; inp.multiple = !!k.multiple; document.body.appendChild(inp);
+  inp.addEventListener('change', async () => { const files = [...inp.files]; inp.value = ''; if (!files.length) return; try { await k.got(files, data || {}); } catch (e) { oops(e, 'Could not read ' + (files.length === 1 ? files[0].name : 'those files')); } });
+  inp.click();
+}
+// Nothing fails silently: any error is shown, and the last few are kept for Settings > Copy error log.
+const ERRORS = [];
+function oops(e, what) { const msg = String((e && e.message) || e || 'Unknown error'); ERRORS.push(new Date().toISOString().slice(0, 19) + ' ' + (what ? what + ': ' : '') + msg + (e && e.stack ? '\n' + String(e.stack).split('\n').slice(0, 4).join('\n') : '')); if (ERRORS.length > 30) ERRORS.shift(); try { toast((what ? what + '. ' : 'Something went wrong. ') + msg); } catch (_) {} }
+if (typeof window !== 'undefined') { window.addEventListener('error', (e) => oops(e.error || e.message)); window.addEventListener('unhandledrejection', (e) => oops(e.reason)); }
 function pushHist() { try { history.pushState({ n: Date.now() }, ''); } catch (_) {} }
 window.addEventListener('popstate', () => { if (!back()) { try { history.back(); } catch (_) {} } else pushHist(); });
 
