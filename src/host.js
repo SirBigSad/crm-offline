@@ -15,6 +15,9 @@ if (typeof window !== 'undefined' && window.Android && !window.CRMHost) {
     web: (url) => new Promise((res) => { const id = String(++n); waiting[id] = res; window.Android.fetchPage(id, url); }),
     // open a page in a browser kept out of sight and hand back what it shows, for shops that refuse the quick way
     browse: window.Android.browse ? (url) => new Promise((res) => { const id = String(++n); waiting[id] = res; window.Android.browse(id, url); }) : null,
+    // keep a long lookup run going, with a notification, when the app is not in front
+    background: window.Android.background ? (on, text) => { window.Android.background(!!on, String(text || '')); } : null,
+    sleep: window.Android.sleep ? (ms) => new Promise((res) => { const id = String(++n); waiting[id] = res; window.Android.sleep(id, Math.round(ms)); }) : null,
     // the same for a file (a PDF flyer): the answer's text is the file in base64
     webBytes: (url) => new Promise((res) => { const id = String(++n); waiting[id] = res; window.Android.fetchBytes(id, url); }),
     // the phone's own reader: barcodes, and printed text with where each line sits in the picture

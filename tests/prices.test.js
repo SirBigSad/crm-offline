@@ -79,5 +79,7 @@ ok('competitor specials: offers, part numbers you sell, prices and end dates'); 
   const p2 = db.put('part', null, { pn: 'QQ-7001', price: 744 });
   X.setHost({ web: async (u) => /duckduckgo|bing\.com/.test(u) ? { status: 200, text: '<a class="result__a" href="https://loose.example/q">q</a>' + ' '.repeat(2000) } : /loose/.test(u) ? { status: 200, text: '<div>QQ-7001 and friends</div><div>Hose kit $329.99</div>' + ' '.repeat(2000) } : { status: 403, text: '' } });
   sum = await X.lookupPart('QQ-7001', false); assert.equal(sum.n, 1); assert.equal(sum.confirmed, false); assert.equal(X.priceVerdict('QQ-7001'), null); assert.equal(db.get(p2.id).f.desc, undefined);
+  // the truck-model run: parts billed to trucks of each model, most used first, skipping what was just checked
+  { const mp = X.modelParts(100); assert.ok(mp.models >= 1); assert.ok(mp.parts.length >= 3); assert.ok(mp.parts[0].n >= mp.parts[1].n); const q = X.lookupQueue('models'); assert.equal(q.length, mp.parts.length); db.put('price', 'price-' + q[0].replace(/[^A-Za-z0-9]/g, '').toUpperCase(), { pn: q[0], at: Date.now(), n: 0 }); assert.equal(X.lookupQueue('models').length, q.length - 1); }
   ok('an unconfirmed price is kept apart: no verdict against your price, nothing filled in');
 })().catch((e) => { console.error(e); process.exit(1); });

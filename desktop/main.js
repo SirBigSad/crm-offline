@@ -1,5 +1,5 @@
 // CRM Offline for PC: one window showing the same page as the phone app.
-const { app, BrowserWindow, ipcMain, dialog, shell, Menu } = require('electron');
+const { app, BrowserWindow, ipcMain, dialog, shell, Menu, Tray } = require('electron');
 const fs = require('fs'), path = require('path');
 const SMOKE = process.argv.includes('--smoke');
 const cfgFile = () => path.join(app.getPath('userData'), 'window.json');
@@ -9,7 +9,7 @@ let win = null, cfg = {};
 
 if (SMOKE) app.setPath('userData', path.join(app.getPath('temp'), 'crm-offline-smoke-' + Date.now()));
 else if (!app.requestSingleInstanceLock()) app.quit();
-app.on('second-instance', () => { if (win) { if (win.isMinimized()) win.restore(); win.focus(); } });
+app.on('second-instance', () => { if (win) { win.show(); if (win.isMinimized()) win.restore(); win.focus(); } });
 
 // Only these two services are reachable through the PC side; everything else the page does itself.
 const ALLOWED = ['https://api.notion.com/'];
@@ -69,6 +69,14 @@ function browseOnce(url) {
   });
 }
 ipcMain.handle('browse', (e, url) => { const p = scoutLine.then(() => browseOnce(url)); scoutLine = p.catch(() => {}); return p; });
+// A long lookup run keeps going when the window is closed: the app sits beside the clock until it is opened or quit.
+let tray = null, running = false, quitting = false;
+const showWin = () => { if (win) { win.show(); win.focus(); } };
+function trayOn(text) {
+  if (!tray) { tray = new Tray(path.join(__dirname, 'icon.png')); tray.on('click', showWin); tray.setContextMenu(Menu.buildFromTemplate([{ label: 'Open CRM Offline', click: showWin }, { label: 'Stop and quit', click: () => { quitting = true; app.quit(); } }])); }
+  tray.setToolTip(('CRM Offline. ' + (text || '')).slice(0, 120));
+}
+ipcMain.on('background', (e, on, text) => { running = on; if (tray) { if (on || (win && !win.isVisible())) trayOn(on ? text : 'Lookups finished. Click to open.'); else { tray.destroy(); tray = null; } } });
 ipcMain.handle('save-file', async (e, name, text) => {
   const ext = (path.extname(name) || '.json').slice(1);
   const r = await dialog.showSaveDialog(win, { title: 'Save', defaultPath: path.join(cfg.saveDir || app.getPath('documents'), name), filters: [{ name: ext.toUpperCase(), extensions: [ext] }] });
@@ -80,7 +88,7 @@ const back = () => { if (win) win.webContents.executeJavaScript('window.__back&&
 function create() {
   cfg = readCfg(); const b = cfg.bounds || {};
   win = new BrowserWindow({ width: b.width || 1360, height: b.height || 880, x: b.x, y: b.y, minWidth: 380, minHeight: 560, show: false, title: 'CRM Offline', autoHideMenuBar: true, icon: path.join(__dirname, 'icon.png'),
-    webPreferences: { preload: path.join(__dirname, 'preload.js'), contextIsolation: false, sandbox: false, nodeIntegration: false, spellcheck: true } });
+    webPreferences: { preload: path.join(__dirname, 'preload.js'), contextIsolation: false, sandbox: false, nodeIntegration: false, spellcheck: true, backgroundThrottling: false } });
   Menu.setApplicationMenu(null);
   if (!SMOKE) win.once('ready-to-show', () => { if (cfg.maximized) win.maximize(); win.show(); });
   win.webContents.on('context-menu', (e, p) => {
@@ -106,7 +114,7 @@ function create() {
     else if (c && k.shift && k.key.toLowerCase() === 'i' && !app.isPackaged) wc.toggleDevTools();
   });
   win.on('closed', () => { if (scout && !scout.isDestroyed()) scout.destroy(); });
-  win.on('close', () => { if (SMOKE) return; cfg.maximized = win.isMaximized(); if (!win.isMaximized() && !win.isFullScreen()) cfg.bounds = win.getBounds(); writeCfg(cfg); });
+  win.on('close', (e) => { if (SMOKE) return; if (running && !quitting) { e.preventDefault(); trayOn('Looking up parts. Click to open.'); win.hide(); return; } cfg.maximized = win.isMaximized(); if (!win.isMaximized() && !win.isFullScreen()) cfg.bounds = win.getBounds(); writeCfg(cfg); });
   win.loadFile(path.join(__dirname, 'app', 'index.html'));
   if (SMOKE) smoke();
 }

@@ -82,11 +82,12 @@ function priceVerdict(pn) { const r = priceRec(pn), mine = myPrice(pn); if (!r |
 // first asked for the quick way, and if that is refused or comes back empty it is opened in a real
 // browser window kept out of sight, with scripts running, and read from there. The app remembers which
 // shops need the browser and goes straight to it next time.
+const pause = (ms) => HOST && HOST.sleep ? HOST.sleep(ms) : new Promise((r) => setTimeout(r, ms));
 const canFetch = () => !!(HOST && (HOST.web || HOST.browse));
 const _lastHit = new Map(), _needsBrowser = new Set();
 async function politeGet(url, preferBrowser) {
   let host; try { host = new URL(url).host; } catch (_) { return { status: 0, text: '' }; }
-  const wait = (SEARCH_HOSTS.test(host) ? 4000 : 1200) - (Date.now() - (_lastHit.get(host) || 0)); if (wait > 0) await new Promise((r) => setTimeout(r, wait)); _lastHit.set(host, Date.now());
+  const wait = (SEARCH_HOSTS.test(host) ? 4000 : 1200) - (Date.now() - (_lastHit.get(host) || 0)); if (wait > 0) await pause(wait); _lastHit.set(host, Date.now());
   let r = { status: 0, text: '' }; const viaBrowser = HOST.browse && (preferBrowser || _needsBrowser.has(host) || !HOST.web);
   if (!viaBrowser) { try { r = (await HOST.web(url)) || r; } catch (_) {} }
   if (HOST.browse && (viaBrowser || r.status === 0 || looksBlocked(r.status, r.text) || String(r.text || '').length < 1500)) {
@@ -163,21 +164,32 @@ if (typeof window !== 'undefined') window.__lookupCheck = async (pn, deep) => { 
 const partBornAt = (p) => parseInt(String(p.m.pn || '').slice(0, 9), 36) || 0;
 function lookupQueue(scope, limit) {
   const ix = partIndex(), now = Date.now(), rows = [];
+  if (scope === 'models') return modelParts(100).parts.filter((e) => { const r = DB.get('price-' + normPn(e.pn)); return !(r && now - num(r.f.at) < PRICE_TTL); }).slice(0, limit || 1e9).map((e) => e.pn);
   for (const p of DB.all('part')) { const k = normPn(p.f.pn); if (k.length < 3 || Store.isSample(p.id)) continue; const r = DB.get('price-' + k); if (r && now - num(r.f.at) < PRICE_TTL) continue; const qty = (ix.sold.get(k) || []).reduce((s, x) => s + x.qty, 0), fresh = !r && (p.f.check === true || now - partBornAt(p) < 14 * 864e5); if (scope === 'new' && !fresh) continue; if (scope === 'sellers' && !qty) continue; rows.push({ pn: p.f.pn, w: (fresh ? 1e9 : 0) + qty }); }
   return rows.sort((a, b) => b.w - a.w).slice(0, limit || 1e9).map((r) => r.pn);
 }
+// the parts each truck model takes most, from invoices tied to trucks: the top 100 for every model
+function modelParts(top) {
+  const byInv = DB.by('line', 'invoice'), g = new Map();
+  for (const i of DB.all('invoice')) { const t = i.f.truck && DB.get(i.f.truck); if (!t) continue; const model = [t.f.make, t.f.model].filter(Boolean).join(' '); if (!model) continue; let m = g.get(model); if (!m) g.set(model, m = new Map()); for (const l of byInv.get(i.id) || []) { if (!l.f.pn || l.f.core) continue; const k = normPn(l.f.pn); if (k.length < 3) continue; const e = m.get(k) || { pn: l.f.pn, n: 0 }; e.n += num(l.f.qty) || 1; m.set(k, e); } }
+  const out = new Map(); for (const m of g.values()) for (const e of [...m.values()].sort((a, b) => b.n - a.n).slice(0, top || 100)) { const k = normPn(e.pn), o = out.get(k); if (o) o.n += e.n; else out.set(k, { pn: e.pn, n: e.n }); }
+  return { models: g.size, parts: [...out.values()].sort((a, b) => b.n - a.n) };
+}
 const RUN = { on: false, stop: false, done: 0, total: 0, now: '', scope: '', t0: 0, rest: 0 };
-const nap = (ms) => new Promise((r) => { const end = Date.now() + ms, t = setInterval(() => { if (RUN.stop || Date.now() >= end) { clearInterval(t); r(); } }, 1000); });
+const nap = async (ms) => { const end = Date.now() + ms; while (!RUN.stop && Date.now() < end) await pause(1000); };
+let _bgAt = 0;
+const tellHost = (on) => { if (!HOST || !HOST.background) return; if (on && Date.now() - _bgAt < 5000) return; _bgAt = on ? Date.now() : 0; try { HOST.background(on, on ? RUN.done + ' of ' + RUN.total + ' done' + (RUN.now ? ', now ' + RUN.now : '') : ''); } catch (_) {} };
+if (typeof window !== 'undefined') window.__stopRun = () => { RUN.stop = true; if (typeof DISK !== 'undefined' && DISK) DISK.kvSet('lookupAll', 0); };
 async function priceRun(pns, scope) {
   if (RUN.on || !canFetch() || !pns.length) return; Object.assign(RUN, { on: true, stop: false, done: 0, total: pns.length, now: '', scope: scope || '', t0: Date.now() }); if (scope === 'all') DISK.kvSet('lookupAll', 1);
   let refusedRow = 0;
   try { for (const pn of pns) { if (RUN.stop) break; RUN.now = pn; paintRun(); try { const s = await lookupPart(pn, false); refusedRow = s.refused ? refusedRow + 1 : 0; } catch (e) { ERRORS.push('lookup ' + pn + ': ' + (e && e.message)); } RUN.done++; paintRun();
-    if (refusedRow >= 5 && !RUN.stop) { RUN.rest = Date.now() + 10 * 60000; paintRun(); await nap(10 * 60000); RUN.rest = 0; refusedRow = 0; } } } finally { RUN.on = false; }
+    if (refusedRow >= 5 && !RUN.stop) { RUN.rest = Date.now() + 10 * 60000; paintRun(); await nap(10 * 60000); RUN.rest = 0; refusedRow = 0; } } } finally { RUN.on = false; tellHost(false); DB.flush(); }
   if (scope === 'all' && (RUN.stop || !lookupQueue('all', 1).length)) DISK.kvSet('lookupAll', 0);
   if (S.tab === 'insights' && S.tool === 'pricecheck') renderMain(); else renderSoon();
   if (scope !== 'auto') toast('Lookup ' + (RUN.stop ? 'stopped' : 'finished') + ', ' + RUN.done + (RUN.done === 1 ? ' part' : ' parts')); else if (RUN.done) toast('Looked up ' + RUN.done + ' new ' + (RUN.done === 1 ? 'part' : 'parts'));
 }
-function paintRun() { const el = $('price-run'); if (el) el.innerHTML = runHtml(); }
+function paintRun() { const el = $('price-run'); if (el) el.innerHTML = runHtml(); if (RUN.on && RUN.total > 3) tellHost(true); }
 const runHtml = () => { if (!RUN.on) return ''; const per = RUN.done ? (Date.now() - RUN.t0) / RUN.done : 0, left = per ? (RUN.total - RUN.done) * per / 60000 : 0; return '<div class="banner" style="background:var(--steel-bg);color:var(--steel)"><span class="grow">' + (RUN.rest ? 'The search engines asked for a breather. Carrying on at ' + new Date(RUN.rest).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' }) + '. ' : 'Looking up ' + esc(RUN.now) + '. ') + RUN.done + ' of ' + RUN.total + ' done' + (left ? ', about ' + (left >= 90 ? Math.round(left / 60) + ' hours' : Math.max(1, Math.round(left)) + ' minutes') + ' left' : '') + '.</span><button class="btn sm" data-a="price-stop">Stop</button></div>'; };
 // new parts look themselves up: a moment after one is added, and when the app starts
 let _autoT = 0;
@@ -210,9 +222,9 @@ TOOL.pricecheck = () => {
   const ix = partIndex(), rows = [], loose = []; for (const r of DB.all('price')) { if (!r.f.n) continue; const k = normPn(r.f.pn), p = ix.byPn.get(k), qty = (ix.sold.get(k) || []).reduce((s, x) => s + x.qty, 0), v = priceVerdict(r.f.pn); if (v) rows.push({ r, v, p, qty }); else if (!r.f.confirmed) loose.push({ r, p, qty }); }
   const view = S.f.pview || '', shown = rows.filter((x) => view === 'above' ? x.v.gap > 0.03 : view === 'below' ? x.v.gap < -0.03 : true).sort((a, b) => Math.abs(b.v.gap) * Math.sqrt(b.qty + 1) - Math.abs(a.v.gap) * Math.sqrt(a.qty + 1));
   const nNew = lookupQueue('new').length, nSell = lookupQueue('sellers').length, nAll = lookupQueue('all').length, total = DB.all('part').length, auto = settings().autoLookup !== false, dis = RUN.on ? ' disabled' : '';
-  return '<div id="price-run">' + runHtml() + '</div>' + (canFetch() ? '<div class="row-btns"><button class="btn ink" data-a="price-run" data-scope="new"' + dis + '>New parts (' + nNew + ')</button><button class="btn" data-a="price-run" data-scope="sellers" data-n="50"' + dis + '>Next 50 best sellers (' + nSell + ' waiting)</button><button class="btn" data-a="price-run" data-scope="all"' + dis + '>Every part (' + nAll + ' of ' + total + ' waiting)</button></div>' +
+  return '<div id="price-run">' + runHtml() + '</div>' + (canFetch() ? '<div class="row-btns"><button class="btn ink" data-a="price-run" data-scope="new"' + dis + '>New parts (' + nNew + ')</button><button class="btn" data-a="price-run" data-scope="sellers" data-n="50"' + dis + '>Next 50 best sellers (' + nSell + ' waiting)</button><button class="btn" data-a="price-run" data-scope="models"' + dis + '>Top 100 per truck model (' + lookupQueue('models').length + ' waiting)</button><button class="btn" data-a="price-run" data-scope="all"' + dis + '>Every part (' + nAll + ' of ' + total + ' waiting)</button></div>' +
     '<label class="bar" style="cursor:pointer"><button class="check' + (auto ? ' on' : '') + '" data-a="auto-lookup" aria-label="Look up new parts automatically">' + ic('check') + '</button><span class="grow">Look up new parts by themselves: price, what it is, and a picture</span></label>' +
-    '<div class="muted small">Each part takes about half a minute: a web search for the exact number, then the shops it turns up. The whole catalogue is a long job, best left running on the PC. It stops when the app closes and picks up where it left off.</div>' : '<div class="banner">Lookups run in the installed phone and PC apps. What they find syncs here.</div>') +
+    '<div class="muted small">Each part takes about half a minute: a web search for the exact number, then the shops it turns up. The whole catalogue is a long job, best left running on the PC. A run keeps going with the app in the background: the phone shows a notification, and the PC tucks the app beside the clock when you close the window. If the app is shut down completely, it picks up where it left off next time.</div>' : '<div class="banner">Lookups run in the installed phone and PC apps. What they find syncs here.</div>') +
     '<div class="stats">' + fact(String(rows.filter((x) => x.v.gap > 0.03).length), 'priced above online') + fact(String(rows.filter((x) => Math.abs(x.v.gap) <= 0.03).length), 'in line') + fact(String(rows.filter((x) => x.v.gap < -0.03).length), 'priced below online') + fact(String(loose.length), 'unconfirmed') + '</div>' +
     '<div class="chips">' + chip('pview', '', 'All') + '<button class="chip' + (view === 'above' ? ' on' : '') + '" data-a="filter" data-k="pview" data-v="above"><span class="dot8 bad"></span>Above online</button><button class="chip' + (view === 'below' ? ' on' : '') + '" data-a="filter" data-k="pview" data-v="below"><span class="dot8 steel"></span>Below online</button><button class="chip' + (view === 'loose' ? ' on' : '') + '" data-a="filter" data-k="pview" data-v="loose"><span class="dot8 warn"></span>Unconfirmed</button></div>' +
     (view === 'loose' ? listOf(loose.slice(0, S.limit).map(({ r, p }) => '<button class="row" data-a="open-pn" data-pn="' + esc(r.f.pn) + '"><span class="tone warn"></span><span class="grow"><div class="t pn">' + esc(r.f.pn) + '</div><div class="s">' + esc((p && p.f.desc) || '') + '</div></span><span class="r"><div class="num">' + money(r.f.med) + '</div>' + pill('check the link', 'warn') + '</span></button>'), 'Nothing unconfirmed.', loose.length)
