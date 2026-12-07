@@ -7,5 +7,6 @@ window.CRMHost = {
   saveFile: (name, text) => ipcRenderer.invoke('save-file', name, text),
   // read a public web page (price checks, competitor specials); only https, only reading
   web: (url) => ipcRenderer.invoke('web', url),
+  webBytes: (url) => ipcRenderer.invoke('web', url, true),
   copy: (text) => { clipboard.writeText(String(text)); return true; },
 };

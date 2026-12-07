@@ -13,6 +13,8 @@ if (typeof window !== 'undefined' && window.Android && !window.CRMHost) {
     print: (title) => { window.Android.printPage(title); },
     // read a public web page (price checks, competitor specials); only https, only reading
     web: (url) => new Promise((res) => { const id = String(++n); waiting[id] = res; window.Android.fetchPage(id, url); }),
+    // the same for a file (a PDF flyer): the answer's text is the file in base64
+    webBytes: (url) => new Promise((res) => { const id = String(++n); waiting[id] = res; window.Android.fetchBytes(id, url); }),
     // the phone's own reader: barcodes, and printed text with where each line sits in the picture
     scan: (jpegBase64, wantText) => new Promise((res) => { const id = String(++n); waiting['s' + id] = res; window.Android.scan(id, jpegBase64, !!wantText); }),
   };

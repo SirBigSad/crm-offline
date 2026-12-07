@@ -343,7 +343,11 @@ jobs:
                       }
                       // price checks and competitor specials: read one public web page the way a browser would (https only, reading only)
                       @JavascriptInterface
-                      public void fetchPage(final String id, final String url) {
+                      public void fetchPage(final String id, final String url) { webGet(id, url, false); }
+                      // the same for a file such as a PDF flyer: the answer is the file in base64
+                      @JavascriptInterface
+                      public void fetchBytes(final String id, final String url) { webGet(id, url, true); }
+                      private void webGet(final String id, final String url, final boolean bytes) {
                           new Thread(() -> {
                               int status = 0;
                               String text = "";
@@ -365,8 +369,9 @@ jobs:
                                           ByteArrayOutputStream b = new ByteArrayOutputStream();
                                           byte[] buf = new byte[16384];
                                           int n;
-                                          while ((n = i.read(buf)) > 0 && b.size() < 3000000) b.write(buf, 0, n);
-                                          text = new String(b.toByteArray(), StandardCharsets.UTF_8);
+                                          int cap = bytes ? 15000000 : 3000000;
+                                          while ((n = i.read(buf)) > 0 && b.size() < cap) b.write(buf, 0, n);
+                                          text = bytes ? Base64.encodeToString(b.toByteArray(), Base64.NO_WRAP) : new String(b.toByteArray(), StandardCharsets.UTF_8);
                                       }
                                   }
                               } catch (Exception e) { status = 0; text = ""; }

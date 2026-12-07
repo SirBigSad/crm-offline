@@ -214,3 +214,37 @@ function csvOf(t) {
   const cell = (v, k) => { if (k === 'company' || k === 'invoice') { const o = v && DB.get(v); v = o ? (o.f.name || o.f.number || '') : ''; } if (Array.isArray(v)) v = v.join('; '); v = v == null ? '' : String(v); return /[",\n]/.test(v) ? '"' + v.replace(/"/g, '""') + '"' : v; };
   return [cols.join(',')].concat(rows.map((r) => cols.map((k) => cell(r.f[k], k)).join(','))).join('\n');
 }
+
+// ---------- what a truck is likely due for ----------
+// From the invoices tied to trucks: how often each part gets replaced. A truck's own rhythm is used when
+// it has one; otherwise the rhythm of the same model, otherwise of every truck. Gaps under two weeks are
+// the same job billed twice, not a replacement cycle.
+let _thRev = -1, _th = null;
+function truckHistory() {
+  if (_thRev === DB.rev && _th) return _th;
+  const byInv = DB.by('line', 'invoice'), H = new Map();
+  for (const i of DB.all('invoice')) { if (!i.f.truck || !i.f.date) continue; let m = H.get(i.f.truck); if (!m) H.set(i.f.truck, m = new Map()); for (const l of byInv.get(i.id) || []) { const k = normPn(l.f.pn); if (!k || k === 'CORE' || l.f.core || /[#*]$/.test(String(l.f.pn).trim())) continue; let e = m.get(k); if (!e) m.set(k, e = { pn: l.f.pn, desc: l.f.desc || '', dates: [] }); const d = i.f.date.slice(0, 10); if (!e.dates.includes(d)) e.dates.push(d); } }
+  for (const m of H.values()) for (const e of m.values()) e.dates.sort();
+  _thRev = DB.rev; _th = H; return H;
+}
+const gapsOf = (dates) => { const g = []; for (let i = 1; i < dates.length; i++) { const n = daysBetween(dates[i - 1], dates[i]); if (n >= 14) g.push(n); } return g; };
+const medianNum = (a) => { if (!a.length) return 0; const s = a.slice().sort((x, y) => x - y), m = s.length >> 1; return s.length % 2 ? s[m] : (s[m - 1] + s[m]) / 2; };
+function truckDue(truckId) {
+  const H = truckHistory(), t = DB.get(truckId), mine = H.get(truckId) || new Map(); if (!t) return { due: [], never: [] };
+  const modelOf = (x) => [x.f.make, x.f.model].filter(Boolean).join(' ').toLowerCase(), model = modelOf(t), same = [], all = [];
+  for (const [id, m] of H) { if (id === truckId) continue; const o = DB.get(id); if (!o) continue; all.push(m); if (model && modelOf(o) === model) same.push(m); }
+  const pool = (maps, k) => { const g = []; for (const m of maps) { const e = m.get(k); if (e) g.push(...gapsOf(e.dates)); } return g; };
+  const due = [], t0 = today();
+  for (const [k, e] of mine) {
+    const own = gapsOf(e.dates); let every = 0, basis = '', n = 0;
+    if (own.length) { every = medianNum(own); basis = 'this truck'; n = own.length; }
+    else { const s = pool(same, k); if (s.length >= 2) { every = medianNum(s); basis = 'other ' + [t.f.make, t.f.model].filter(Boolean).join(' ') + ' trucks'; n = s.length; } else { const a = pool(all, k); if (a.length >= 2) { every = medianNum(a); basis = 'all trucks'; n = a.length; } } }
+    if (!every) continue;
+    const last = e.dates[e.dates.length - 1], dueOn = shiftDate(last, Math.round(every));
+    due.push({ pn: e.pn, desc: e.desc, last, every: Math.round(every), dueOn, dueIn: daysBetween(t0, dueOn), basis, n });
+  }
+  // parts most trucks of this model have had and this one never has
+  const never = [];
+  if (same.length >= 2) { const count = new Map(); for (const m of same) for (const [k, e] of m) { const c = count.get(k) || { pn: e.pn, desc: e.desc, n: 0 }; c.n++; count.set(k, c); } for (const [k, c] of count) if (!mine.has(k) && c.n >= Math.max(2, Math.ceil(same.length / 2))) never.push({ pn: c.pn, desc: c.desc, n: c.n, of: same.length }); never.sort((a, b) => b.n - a.n); }
+  return { due: due.sort((a, b) => a.dueIn - b.dueIn), never: never.slice(0, 6) };
+}

@@ -23,10 +23,11 @@ ipcMain.handle('http', async (e, url, opts) => {
 });
 // Price checks and competitor specials: fetch a public page the way a browser would. Reading only, https only, never a local address.
 const WEB_UA = 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/130.0 Safari/537.36';
-ipcMain.handle('web', async (e, url) => {
+ipcMain.handle('web', async (e, url, bytes) => {
   try {
     const u = new URL(String(url)); if (u.protocol !== 'https:' || /^(localhost|\d+\.\d+\.\d+\.\d+|\[.*\])$/.test(u.hostname) || !u.hostname.includes('.')) return { status: 0, text: '' };
-    const res = await fetch(u, { headers: { 'User-Agent': WEB_UA, 'Accept-Language': 'en-US,en;q=0.9', Accept: 'text/html,application/xhtml+xml,*/*;q=0.8' }, redirect: 'follow', signal: AbortSignal.timeout(25000) });
+    const res = await fetch(u, { headers: { 'User-Agent': WEB_UA, 'Accept-Language': 'en-US,en;q=0.9', Accept: bytes ? 'application/pdf,*/*;q=0.8' : 'text/html,application/xhtml+xml,*/*;q=0.8' }, redirect: 'follow', signal: AbortSignal.timeout(25000) });
+    if (bytes) { const buf = Buffer.from(await res.arrayBuffer()); return buf.length > 15000000 ? { status: 0, text: '' } : { status: res.status, text: buf.toString('base64') }; }
     const text = (await res.text()).slice(0, 3000000); return { status: res.status, text };
   } catch (err) { return { status: 0, text: '' }; }
 });

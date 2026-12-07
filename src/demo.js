@@ -49,7 +49,7 @@ function loadDemo() {
     if (!cycle) return;
     const quiet = ci === 5 ? 130 : ci === 9 ? 70 : ci === 3 ? 52 : Math.floor(rnd() * cycle * 0.8);   // a few gone quiet on purpose
     for (let d = quiet; d < 300; d += Math.max(4, Math.round(cycle * (0.7 + rnd() * 0.6)))) {
-      const date = shiftDate(t0, -d), id = add('invoice', invN, { number: 'P' + (718400 - invN * 13), company: ids[ci], date, total: 0 });
+      const date = shiftDate(t0, -d), id = add('invoice', invN, { number: 'P' + (718400 - invN * 13), company: ids[ci], date, total: 0, truck: ci === 0 ? 'demo-truck-' + (invN % 2) : '' });
       let total = 0; const nl = 1 + Math.floor(rnd() * 4);
       for (let k = 0; k < nl; k++) {
         const p = parts[(ci * 3 + Math.floor(rnd() * 7) + k) % parts.length], qty = 1 + Math.floor(rnd() * (p[4] < 60 ? 6 : 2));

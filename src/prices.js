@@ -148,8 +148,22 @@ function findDeals(html, who, url) {
   }
   return out;
 }
+// PDF flyers linked from a specials page (at most three per competitor)
+function flyerLinks(html, pageUrl) {
+  const out = [], a = /<a\b[^>]*href\s*=\s*["']([^"'#]+)["'][^>]*>([\s\S]{0,300}?)<\/a>/gi; let m, base; try { base = new URL(pageUrl); } catch (_) { return out; }
+  while ((m = a.exec(html)) && out.length < 3) { let u; try { u = new URL(m[1].replace(/&amp;/g, '&'), base); } catch (_) { continue; } if (u.protocol !== 'https:' || !/\.pdf$/i.test(u.pathname)) continue; const s = u.toString(); if (!out.includes(s)) out.push(s); }
+  return out;
+}
+async function flyerDeals(who, link) {
+  const host = new URL(link).host, wait = 1300 - (Date.now() - (_lastHit.get(host) || 0)); if (wait > 0) await new Promise((r) => setTimeout(r, wait)); _lastHit.set(host, Date.now());
+  const r = await HOST.webBytes(link); if (!r || r.status !== 200 || !r.text) return null;
+  const buf = b64buf(r.text); let text = await pdfToText(buf.slice(0)); if (text.replace(/\s/g, '').length < 40) text = await pdfOcrText(buf.slice(0));     // a flyer that is only a picture: the phone can still read the print
+  return findDeals(text, who, link).map((d) => Object.assign(d, { flyer: true }));
+}
 const dealKey = (who, title, pn, price) => [who, title, normPn(pn), num(price) || ''].join('|').toLowerCase();
-async function refreshBoard(onStep) { const items = [], states = []; let n = 0; for (const [who, url] of RIVALS) { if (onStep) onStep(++n, RIVALS.length, who); const r = await politeGet(url); const blocked = r.status !== 200 || looksBlocked(r.status, r.text); const found = blocked ? [] : findDeals(r.text, who, url); states.push({ who, url, state: blocked ? (r.status === 0 ? 'no answer' : 'blocked') : found.length ? 'found' : 'nothing advertised', n: found.length }); items.push(...found); } DB.put('board', 'board', { at: Date.now(), items, states }); return items.length; }
+async function refreshBoard(onStep) { const items = [], states = []; let n = 0; for (const [who, url] of RIVALS) { if (onStep) onStep(++n, RIVALS.length, who); const r = await politeGet(url); const blocked = r.status !== 200 || looksBlocked(r.status, r.text); const found = blocked ? [] : findDeals(r.text, who, url); let flyers = 0;
+    if (!blocked && HOST.webBytes) for (const link of flyerLinks(r.text, url)) { try { const more = await flyerDeals(who, link); if (more) { flyers++; for (const d of more) if (!found.some((x) => x.title === d.title && x.pn === d.pn)) found.push(d); } } catch (e) { /* one unreadable flyer does not stop the rest */ } }
+    states.push({ who, url, state: blocked ? (r.status === 0 ? 'no answer' : 'blocked') : found.length ? 'found' : 'nothing advertised', n: found.length, flyers }); items.push(...found); } DB.put('board', 'board', { at: Date.now(), items, states }); return items.length; }
 function saveBoardDeal(it) { const have = new Set(miscIn(/deal/i).map((m) => { const d = dealOf(m); return dealKey(d.who, m.f.name, d.pn, d.price); })); if (have.has(dealKey(it.who, it.title, it.pn, it.price))) return false; DB.put('misc', null, { db: dbNameFor(/deal/i, 'Competitor Deals'), name: it.title, x: { Competitor: it.who, 'Part Number': it.pn, Price: it.price, Expires: it.ends, Link: it.url } }); return true; }
 const _dealsScreen = SCREENS.deals;
 SCREENS.deals = () => {
@@ -157,7 +171,7 @@ SCREENS.deals = () => {
   if (S.f.dtab !== 'board') return seg + _dealsScreen();
   const b = DB.get('board'), items = b ? b.f.items || [] : [], mine = items.filter((x) => x.mine);
   return seg + '<div class="bar"><div class="grow muted small">' + (b ? 'Read ' + ago(num(b.f.at)) + '. ' + items.length + ' offers, ' + mine.length + ' on parts you sell.' : 'What competitors are advertising on their specials pages.') + '</div>' + (canFetch() ? '<button class="btn ink" data-a="board-refresh">' + (b ? 'Read again' : 'Read their pages') + '</button>' : '') + (mine.length ? '<button class="btn" data-a="board-save-mine">Save the ' + mine.length + ' on my parts</button>' : '') + '</div>' + (canFetch() ? '' : '<div class="banner">Reading competitor pages runs in the installed phone and PC apps. What they find syncs here.</div>') +
-    (b ? '<div class="list">' + (b.f.states || []).map((s) => '<div class="group"><span>' + esc(s.who.toUpperCase()) + '</span><span>' + esc(s.state === 'found' ? s.n + ' offers' : s.state) + '</span></div>' + items.map((it, i) => [it, i]).filter(([it]) => it.who === s.who).map(([it, i]) => '<div class="row"><span class="tone ' + (it.mine ? 'bad' : '') + '"></span><span class="grow"><div class="t wrap" style="font-weight:500">' + linkify(it.title) + '</div><div class="s">' + esc([it.offer, it.pn, it.ends ? 'until ' + niceDate(it.ends) : ''].filter(Boolean).join('  •  ')) + '</div></span>' + (it.mine ? pill('you sell this', 'bad') : '') + '<button class="btn sm" data-a="board-save" data-i="' + i + '">Save</button>' + ext(it.url, ic('next'), 'icon-btn') + '</div>').join('')).join('') + '</div>' : '');
+    (b ? '<div class="list">' + (b.f.states || []).map((s) => '<div class="group"><span>' + esc(s.who.toUpperCase()) + '</span><span>' + esc((s.state === 'found' ? s.n + ' offers' : s.state) + (s.flyers ? ', ' + s.flyers + (s.flyers === 1 ? ' flyer read' : ' flyers read') : '')) + '</span></div>' + items.map((it, i) => [it, i]).filter(([it]) => it.who === s.who).map(([it, i]) => '<div class="row"><span class="tone ' + (it.mine ? 'bad' : '') + '"></span><span class="grow"><div class="t wrap" style="font-weight:500">' + linkify(it.title) + '</div><div class="s">' + esc([it.flyer ? 'from a flyer' : '', it.offer, it.pn, it.ends ? 'until ' + niceDate(it.ends) : ''].filter(Boolean).join('  •  ')) + '</div></span>' + (it.mine ? pill('you sell this', 'bad') : '') + '<button class="btn sm" data-a="board-save" data-i="' + i + '">Save</button>' + ext(it.url, ic('next'), 'icon-btn') + '</div>').join('')).join('') + '</div>' : '');
 };
 Object.assign(ACT, {
   'board-refresh': async (el) => { el.disabled = true; try { const n = await refreshBoard((d, t, who) => { el.textContent = d + ' of ' + t; }); toast(n + ' offers found'); } catch (e) { oops(e, 'Reading competitor pages'); } renderMain(); },
