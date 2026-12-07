@@ -267,3 +267,21 @@ tr.total td { font-weight: 700; border-top: 2px solid var(--ink); }
 .stage { background: var(--surface); border: 1px solid var(--line); border-top: 4px solid var(--k, var(--line)); border-radius: var(--r); min-width: 0; }
 .stage h3 { padding: 10px 12px; display: flex; justify-content: space-between; color: var(--ink); }
 .stage .row { min-height: 44px; padding: 6px 12px; }
+
+/* ---------- camera and photos ---------- */
+#cam { position: fixed; inset: 0; z-index: 50; background: #000; color: #fff; display: flex; flex-direction: column; }
+#cam video { flex: 1; min-height: 0; width: 100%; object-fit: cover; }
+.cam-top { display: flex; align-items: center; gap: 8px; padding: calc(8px + env(safe-area-inset-top, 0px)) 8px 8px 16px; }
+.cam-top b { flex: 1; font: 600 20px var(--display); }
+.cam-bottom { padding: 12px 12px calc(16px + env(safe-area-inset-bottom, 0px)); display: grid; gap: 8px; justify-items: stretch; max-height: 46%; overflow-y: auto; color: var(--ink); }
+.cam-hint { color: #fff; text-align: center; padding: 8px; }
+.shutter { width: 72px; height: 72px; border-radius: 50%; background: #fff; border: 5px solid #000; outline: 3px solid #fff; justify-self: center; }
+.thumbs { display: flex; gap: 8px; overflow-x: auto; padding-bottom: 4px; }
+.thumbs button { flex: none; width: 96px; height: 96px; border-radius: var(--r); overflow: hidden; border: 1px solid var(--line); background: var(--sunk); }
+.thumbs img, .grid-photos img { width: 100%; height: 100%; object-fit: cover; display: block; }
+img.thumb { width: 44px; height: 44px; border-radius: 6px; object-fit: cover; flex: none; background: var(--sunk); }
+.grid-photos { display: grid; grid-template-columns: repeat(auto-fill, minmax(140px, 1fr)); gap: 10px; }
+.grid-photos button { display: grid; gap: 2px; background: var(--surface); border: 1px solid var(--line); border-radius: var(--r); overflow: hidden; padding-bottom: 8px; }
+.grid-photos img { aspect-ratio: 1; height: auto; }
+.grid-photos span { padding: 0 8px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.grid-photos .s { font-size: 13px; color: var(--muted); }

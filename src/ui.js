@@ -11,6 +11,7 @@ const IC = {
   grip: '<path d="M9 6h.01M15 6h.01M9 12h.01M15 12h.01M9 18h.01M15 18h.01" stroke-width="2.6"/>', map: '<path d="M9 4L3 6v14l6-2 6 2 6-2V4l-6 2zM9 4v14M15 6v14"/>', list: '<path d="M8 6h12M8 12h12M8 18h12M4 6h.01M4 12h.01M4 18h.01"/>',
   gear: '<circle cx="12" cy="12" r="3"/><path d="M12 2.5v3M12 18.5v3M2.5 12h3M18.5 12h3M5.3 5.3l2.1 2.1M16.6 16.6l2.1 2.1M5.3 18.7l2.1-2.1M16.6 7.4l2.1-2.1"/>', core: '<path d="M4 12a8 8 0 0113.7-5.7L20 8.5M20 4v4.5h-4.5M20 12a8 8 0 01-13.7 5.7L4 15.5M4 20v-4.5h4.5"/>',
   chart: '<path d="M4 20V4M4 20h16M8 16v-5M12 16V8M16 16v-3"/>', call: '<path d="M6 3h4l1.5 5-2.5 1.5a11 11 0 005.5 5.5L16 12.5l5 1.5v4a2 2 0 01-2 2A16 16 0 014 5a2 2 0 012-2z"/>',
+  cam: '<path d="M4 8h3l2-3h6l2 3h3v11H4z"/><circle cx="12" cy="13" r="3.5"/>', image: '<rect x="3.5" y="5" width="17" height="14" rx="1.5"/><path d="M4 16l5-5 4 4 3-3 4 4"/><circle cx="15.5" cy="9.5" r="1.2"/>',
   key: '<circle cx="8" cy="15" r="4"/><path d="M11 12l9-9M16 7l3 3"/>', trash: '<path d="M4 7h16M9 7V4h6v3M6 7l1 13h10l1-13"/>', copy: '<rect x="8" y="8" width="12" height="12" rx="1.5"/><path d="M16 8V4H4v12h4"/>', log: '<path d="M4 5h16v11H9l-5 4z"/>',
 };
 const ic = (n) => '<svg class="i" viewBox="0 0 24 24" aria-hidden="true">' + (IC[n] || '') + '</svg>';
@@ -32,7 +33,7 @@ const isWide = () => window.matchMedia('(min-width: 900px)').matches;
 // ---------- navigation ----------
 function go(tab) { S.tool = ''; S.tab = tab; S.sel = null; S.stack = []; S.q = ''; S.limit = 120; pushHist(); render(); const m = $('main'); if (m) m.scrollTop = 0; }
 function openRec(t, id, keep) { if (S.sel && keep !== false) S.stack.push(S.sel); if (!S.sel || S.sel.id !== id) { S.rtab = 'overview'; S.f.hist = ''; } S.sel = { t, id }; pushHist(); render(); const d = $('detail'); if (d) d.scrollTop = 0; }
-function back() { if (SHEET) return closeSheet(); if (S.sel) { S.sel = S.stack.pop() || null; render(); return true; } if (S.q) { S.q = ''; render(); return true; } if (S.tool) { S.tool = ''; render(); return true; } if (S.tab !== 'today') { go('today'); return true; } return false; }
+function back() { if (CAM) { closeCamera(); return true; } if (SHEET) return closeSheet(); if (S.sel) { S.sel = S.stack.pop() || null; render(); return true; } if (S.q) { S.q = ''; render(); return true; } if (S.tool) { S.tool = ''; render(); return true; } if (S.tab !== 'today') { go('today'); return true; } return false; }
 function saveText(name, text) { if (HOST && HOST.saveFile) { Promise.resolve(HOST.saveFile(name, text)).then((ok) => { if (ok !== undefined) toast(ok ? 'Saved ' + name : 'Not saved'); }); return true; } return false; }
 function pushHist() { try { history.pushState({ n: Date.now() }, ''); } catch (_) {} }
 window.addEventListener('popstate', () => { if (!back()) { try { history.back(); } catch (_) {} } else pushHist(); });
@@ -40,7 +41,7 @@ window.addEventListener('popstate', () => { if (!back()) { try { history.back();
 // ---------- frame ----------
 function counts() { const due = followUps().filter((x) => x.late >= 0).length; return { follow: due, stops: stopsOn(today()).filter((s) => !s.f.status).length }; }
 function syncChip() {
-  const n = DB.pending();
+  const n = DB.pending() + (SY ? SY.blobOut.length : 0);
   if (SY && SY.busy) return ['busy', syncNote || 'Syncing'];
   if (!SY) return ['', n ? 'This device only' : 'Sync is off'];
   if (SY.error) return ['bad', n ? n + ' waiting to send' : 'Sync problem'];
@@ -61,6 +62,7 @@ function render() {
       '<h1 class="narrow-only grow">' + esc(S.sel && !isWide() ? TYPE_LABEL[S.sel.t] || '' : titleFor()) + '</h1>' +
       '<div class="search">' + ic('search') + '<input id="q" type="search" placeholder="Search customers, part numbers, invoices, VINs" value="' + esc(S.q) + '" data-i="q" autocomplete="off"></div>' +
       '<button class="icon-btn narrow-only" data-a="search" aria-label="Search">' + ic(S.searching ? 'x' : 'search') + '</button>' +
+      '<button class="icon-btn" data-a="scan" aria-label="Scan with the camera" title="Scan a label, barcode or VIN">' + ic('cam') + '</button>' +
       '<span class="grow wide-only"></span><button class="btn go wide-only" data-a="add">' + ic('plus') + 'Add</button>' +
       '<button class="sync ' + sc + '" data-a="sync" title="Sync now">' + esc(st) + '</button></header>' +
     '<div id="work" class="' + (solo && !S.sel ? 'solo' : '') + (S.sel ? ' has-detail' : '') + '"><main id="main" data-key="' + esc(S.tab + '|' + S.q) + '"></main>' + (solo && !S.sel ? '' : '<aside id="detail"></aside>') + '</div>' +
@@ -211,7 +213,7 @@ function invoiceSheet(id, preset) {
 function addSheet() {
   const co = S.sel && S.sel.t === 'company' ? S.sel.id : '';
   const T = [['log', 'Visit or call', 'log'], ['stop', 'Stop', 'truck'], ['noteq', 'Note', 'note'], ['quote', 'Quote', 'quote'], ['invoice', 'Invoice', 'invoice'], ['company', 'Customer', 'people'], ['part', 'Part', 'part'], ['contact', 'Contact', 'phone'], ['truck', 'Truck', 'truck']];
-  sheet('Add', '<div class="tiles">' + T.map(([k, l, i]) => '<button class="tile" data-a="new" data-k="' + k + '" data-co="' + esc(co) + '">' + ic(i) + l + '</button>').join('') + pdfPick('tile', ic('invoice') + 'Invoice PDFs') + '</div>');
+  sheet('Add', '<div class="tiles">' + T.map(([k, l, i]) => '<button class="tile" data-a="new" data-k="' + k + '" data-co="' + esc(co) + '">' + ic(i) + l + '</button>').join('') + pdfPick('tile', ic('invoice') + 'Invoice PDFs') + '<button class="tile" data-a="scan">' + ic('cam') + 'Scan</button></div>');
 }
 function stopSheet(co, date) {
   sheet('Add a stop', coField(co) + field({ k: 'date', label: 'Day', type: 'date' }, date || S.date || today()) + field({ k: 'note', label: 'Note', ph: 'What is going, pallets, who signs' }, ''), { saveLabel: 'Add stop', onSave: (v) => { if (!v.companyName.trim()) return 'Pick a customer'; const id = resolveCompany(v); addStop(v.date, id, { note: v.note }); closeSheet(); render(); toast('Stop added for ' + relDay(v.date)); } });
@@ -221,7 +223,7 @@ async function copyText(text, okMsg) { if (HOST && HOST.copy && HOST.copy(text))
 // ---------- sync wiring ----------
 async function setupSync() {
   SYNC_CFG = (await DISK.kvGet('syncCfg')) || null; SY = null;
-  if (SYNC_CFG && SYNC_CFG.repo && SYNC_CFG.token) { SY = new Sync(DB, new GitHubTransport(SYNC_CFG.repo, SYNC_CFG.token), DISK); await SY.init(); }
+  if (SYNC_CFG && SYNC_CFG.repo && SYNC_CFG.token) { SY = new Sync(DB, new GitHubTransport(SYNC_CFG.repo, SYNC_CFG.token), DISK); await SY.init(); await flushBlobWait(); }
 }
 let _syncT = 0;
 function syncSoon(ms) { if (!SY) return; clearTimeout(_syncT); _syncT = setTimeout(syncNow, ms == null ? 3000 : ms); }

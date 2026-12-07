@@ -189,6 +189,10 @@ class MemDisk {
   async kvSet(k, v) { this.k.set(k, JSON.stringify(v)); }
   async delRecs(ids) { for (const id of ids) this.r.delete(id); }
   wantsPack() { return false; }
+  async blobPut(id, data) { (this.b = this.b || new Map()).set(id, data); }
+  async blobGet(id) { return (this.b && this.b.get(id)) || null; }
+  async blobDel(id) { if (this.b) this.b.delete(id); }
+  async blobKeys() { return this.b ? [...this.b.keys()] : []; }
 }
 // Records are kept two ways: a packed copy of everything (a few big blocks, quick to read at
 // start-up) plus a small pile of the records changed since. When the pile grows, both are
@@ -197,8 +201,8 @@ class IdbDisk {
   constructor(name) { this.name = name; this.db = null; this.loose = 0; }
   open() {
     return new Promise((res, rej) => {
-      const q = indexedDB.open(this.name, 2);
-      q.onupgradeneeded = () => { const d = q.result; for (const n of ['recs', 'kv', 'pack']) if (!d.objectStoreNames.contains(n)) d.createObjectStore(n, n === 'recs' ? { keyPath: 'id' } : undefined); };
+      const q = indexedDB.open(this.name, 3);
+      q.onupgradeneeded = () => { const d = q.result; for (const n of ['recs', 'kv', 'pack', 'blobs']) if (!d.objectStoreNames.contains(n)) d.createObjectStore(n, n === 'recs' ? { keyPath: 'id' } : undefined); };
       q.onsuccess = () => { this.db = q.result; res(this); }; q.onerror = () => rej(q.error);
     });
   }
@@ -223,6 +227,11 @@ class IdbDisk {
   }
   async kvGet(k) { const v = await this.tx('kv', 'readonly', (s) => s.get(k)); return v === undefined ? null : v; }
   kvSet(k, v) { return this.tx('kv', 'readwrite', (s) => { s.put(v, k); }); }
+  // full-size photos live here, one per key, and are only read when one is opened
+  blobPut(id, data) { return this.tx('blobs', 'readwrite', (s) => { s.put(data, id); }); }
+  async blobGet(id) { const v = await this.tx('blobs', 'readonly', (s) => s.get(id)); return v === undefined ? null : v; }
+  blobDel(id) { return this.tx('blobs', 'readwrite', (s) => { s.delete(id); }); }
+  blobKeys() { return this.tx('blobs', 'readonly', (s) => s.getAllKeys()); }
 }
 
 // ---------- Sync ----------
@@ -231,17 +240,18 @@ class IdbDisk {
 // device's files and merging per field always ends in the same result on
 // every device, whatever order the files arrive in. Nothing "needs a
 // decision" and a half-finished sync is safe to simply run again.
-const SYNC_CHUNK = 1500, SYNC_COMPACT_AT = 30;
+const SYNC_CHUNK = 1500, SYNC_BYTES = 700000, SYNC_COMPACT_AT = 30;
+function syncChunks(recs) { const out = []; let cur = [], size = 0; for (const r of recs) { const n = JSON.stringify(r).length; if (cur.length && (cur.length >= SYNC_CHUNK || size + n > SYNC_BYTES)) { out.push(cur); cur = []; size = 0; } cur.push(r); size += n; } if (cur.length) out.push(cur); return out; }
 class Sync {
   constructor(store, transport, kv) {
     this.store = store; this.t = transport; this.kv = kv;
-    this.seen = new Set(); this.seq = 0; this.lastOk = 0; this.busy = null; this.error = ''; this.seeded = false;
+    this.seen = new Set(); this.seq = 0; this.lastOk = 0; this.busy = null; this.error = ''; this.seeded = false; this.blobOut = [];
   }
   async init() {
     const s = (await this.kv.kvGet('sync')) || {};
-    this.seen = new Set(s.seen || []); this.seq = s.seq || 0; this.lastOk = s.lastOk || 0; this.seeded = !!s.seeded;
+    this.seen = new Set(s.seen || []); this.seq = s.seq || 0; this.lastOk = s.lastOk || 0; this.seeded = !!s.seeded; this.blobOut = s.blobOut || [];
   }
-  save() { return this.kv.kvSet('sync', { seen: [...this.seen], seq: this.seq, lastOk: this.lastOk, seeded: this.seeded }); }
+  save() { return this.kv.kvSet('sync', { seen: [...this.seen], seq: this.seq, lastOk: this.lastOk, seeded: this.seeded, blobOut: this.blobOut }); }
   run(onProgress) {
     if (!this.busy) this.busy = this._run(onProgress || (() => {})).finally(() => { this.busy = null; });
     return this.busy;
@@ -265,21 +275,21 @@ class Sync {
       const own = files.filter((f) => f.path.startsWith(mine));
       for (const f of own) this.seq = Math.max(this.seq, parseInt(f.path.slice(mine.length), 10) || 0);
       // The first sync from this device sends everything it already holds, not only what changes from now on.
-      if (!this.seeded) await this.store.queueAll();
-      const parts = this.store.takeOutbox();
+      if (!this.seeded) { await this.store.queueAll(); for (const id of await this.kv.blobKeys()) if (!this.blobOut.includes(id)) this.blobOut.push(id); }
+      const parts = this.store.takeOutbox(), chunks = syncChunks(parts);
       let sent = 0;
-      for (let i = 0; i < parts.length; i += SYNC_CHUNK) {
-        const chunk = parts.slice(i, i + SYNC_CHUNK);
-        prog('Uploading ' + Math.min(i + SYNC_CHUNK, parts.length) + ' of ' + parts.length);
+      for (const chunk of chunks) {
+        prog('Uploading ' + Math.min(sent + chunk.length, parts.length) + ' of ' + parts.length);
         await this.t.put(mine + String(++this.seq).padStart(6, '0') + '.json', { v: 1, dev: this.store.dev, recs: chunk });
         this.store.sent(chunk); sent += chunk.length; await this.save();
       }
       this.seeded = true;
+      // full-size photos: one file each, uploaded once
+      while (this.blobOut.length) { const id = this.blobOut[0], data = await this.kv.blobGet(id); prog('Uploading photos, ' + this.blobOut.length + ' to go'); if (data) await this.t.put('photos/' + id + '.json', { data }); this.blobOut.shift(); await this.save(); }
       // 3. tidy: fold many small files into one full copy
-      if (own.length + Math.ceil(parts.length / SYNC_CHUNK) > SYNC_COMPACT_AT) {
+      if (own.length + chunks.length > SYNC_COMPACT_AT) {
         prog('Tidying up');
-        const all = this.store.realSnapshot();
-        for (let i = 0; i < all.length; i += SYNC_CHUNK) await this.t.put(mine + String(++this.seq).padStart(6, '0') + '.json', { v: 1, dev: this.store.dev, full: true, recs: all.slice(i, i + SYNC_CHUNK) });
+        for (const chunk of syncChunks(this.store.realSnapshot())) await this.t.put(mine + String(++this.seq).padStart(6, '0') + '.json', { v: 1, dev: this.store.dev, full: true, recs: chunk });
         for (const f of own) await this.t.del(f);
       }
       await this.store.flush();
@@ -291,6 +301,9 @@ class Sync {
     }
   }
 }
+// a photo taken on the other device: fetched the first time it is opened here, then kept
+Sync.prototype.queueBlob = function (id) { if (!this.blobOut.includes(id)) { this.blobOut.push(id); return this.save(); } };
+Sync.prototype.fetchBlob = async function (id) { try { const j = await this.t.get('photos/' + id + '.json'); return (j && j.data) || null; } catch (e) { return null; } };
 function plainSyncError(e) {
   const s = (e && e.status) || 0, m = String((e && e.message) || e);
   if (s === 401) return 'The sync key was not accepted. Check it in Settings.';

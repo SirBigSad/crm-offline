@@ -102,3 +102,26 @@ const tick = () => new Promise((r) => setTimeout(r, 2));
   X.clearDemo(); assert.equal(d2.all('company').length, 0); ok('sample data, needs-you list, stops, search');
   console.log('all ' + n + ' passed');
 })().catch((e) => { console.error('FAILED', e); process.exit(1); });
+// ---- scanning and photos (appended) ----
+(async () => {
+  const assert = require('assert'); const { Store, MemDisk, Sync, MemTransport } = X;
+  await new Promise((r) => setTimeout(r, 1500));
+  const db = new Store('pc', new MemDisk()); X.setDB(db); X.loadDemo();
+  const m = (codes, text) => X.scanMatches(codes, text).hits.map((h) => (h.r.f.pn || h.r.f.vin || h.r.f.number) + ':' + h.how);
+  assert.deepEqual(m(['K093-1215'], ''), ['K093-1215:barcode']);
+  assert.deepEqual(m([], 'PACCAR\nPART NO. Q21-1077-3-103 QTY 1'), ['Q21-1077-3-103:label']);
+  assert.deepEqual(m([], 'P/N  K093 1215  MADE IN USA'), ['K093-1215:label'], 'a number the label printed in two pieces');
+  assert.deepEqual(m([], 'VIN 1XKYD49X5NJ481207 GVWR 52000'), ['1XKYD49X5NJ481207:VIN']);
+  assert.deepEqual(m(['481207'], ''), ['1XKYD49X5NJ481207:end of VIN']);
+  assert.deepEqual(m([], 'MADE IN USA 2024 LOT 7'), []); assert.deepEqual(X.scanMatches(['012345678905'], '').unknown, ['012345678905']);
+  console.log('  ok scan: barcode, label text, split number, VIN, end of VIN, and no false hits');
+  // uploads are cut by size, and a full-size photo travels as its own file, fetched only when asked for
+  const big = Array.from({ length: 40 }, (_, i) => ({ id: 'p' + i, t: 'photo', f: { thumb: 'x'.repeat(60000) }, m: { thumb: 'a' } }));
+  const ch = X.syncChunks(big); assert.ok(ch.length >= 4 && ch.every((c) => JSON.stringify(c).length < 800000)); assert.equal(ch.reduce((s, c) => s + c.length, 0), 40);
+  const files = new Map(), A = new Store('a', new MemDisk()), ya = new Sync(A, new MemTransport(files), A.disk); await ya.init();
+  const ph = A.put('photo', null, { owner: 'part1', thumb: 'tiny' }); await A.disk.blobPut(ph.id, 'FULL-PICTURE'); await ya.queueBlob(ph.id); const r = await ya.run(); assert.equal(r.ok, true); assert.equal(ya.blobOut.length, 0);
+  assert.ok(files.has('photos/' + ph.id + '.json'));
+  const B = new Store('b', new MemDisk()), yb = new Sync(B, new MemTransport(files), B.disk); await yb.init(); await yb.run();
+  assert.equal(B.get(ph.id).f.thumb, 'tiny'); assert.equal(await B.disk.blobGet(ph.id), null); assert.equal(await yb.fetchBlob(ph.id), 'FULL-PICTURE'); assert.equal(await yb.fetchBlob('nope'), null);
+  console.log('  ok photos: thumbnail syncs with the record, the full picture is uploaded once and fetched on demand');
+})().catch((e) => { console.error('FAILED', e); process.exit(1); });

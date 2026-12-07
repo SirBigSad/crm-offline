@@ -90,11 +90,13 @@ function parseInvoiceText(text) {
 // ---------- PDF -> lines of text ----------
 // Text pieces are grouped into rows by height on the page, then laid out left to right by
 // position, so columns that are far apart on paper stay far apart in the text.
-function layoutText(items) {
-  const its = items.filter((i) => i.s && i.s.trim()).sort((a, b) => Math.abs(b.y - a.y) > 2 ? b.y - a.y : a.x - b.x);
+function layoutText(items, tol) {
+  tol = tol || 2;
+  const its = items.filter((i) => i.s && i.s.trim()).sort((a, b) => Math.abs(b.y - a.y) > tol ? b.y - a.y : a.x - b.x);
   const ws = its.filter((i) => i.w > 0 && i.s.length > 1).map((i) => i.w / i.s.length).sort((a, b) => a - b), cw = ws.length ? ws[ws.length >> 1] : 5;
   const rows = []; let cur = null, y = 0;
-  for (const it of its) { if (!cur || Math.abs(it.y - y) > 2) { cur = []; rows.push(cur); y = it.y; } cur.push(it); }
+  for (const it of its) { if (!cur || Math.abs(it.y - y) > tol) { cur = []; rows.push(cur); y = it.y; } cur.push(it); }
+  for (const r of rows) r.sort((a, b) => a.x - b.x);
   return rows.map((r) => { let s = ''; for (const it of r) { const col = Math.round(it.x / cw); s += s ? ' '.repeat(Math.max(1, col - s.length)) : ' '.repeat(Math.max(0, col)); s += it.s.replace(/\s+$/, ''); } return s.replace(/\s+$/, ''); }).join('\n');
 }
 const PDFLIB = '__PDFLIB__';
@@ -108,7 +110,7 @@ function pdfLib() {
   return _pdfLib;
 }
 async function pdfToText(buf) {
-  const lib = await pdfLib(), doc = await lib.getDocument({ data: new Uint8Array(buf) }).promise, pages = [];
+  const lib = await pdfLib(), doc = await lib.getDocument({ data: new Uint8Array(buf.slice(0)) }).promise, pages = [];
   for (let p = 1; p <= doc.numPages; p++) { const tc = await (await doc.getPage(p)).getTextContent(); pages.push(layoutText(tc.items.filter((i) => i.str !== undefined).map((i) => ({ s: i.str, x: i.transform[4], y: i.transform[5], w: i.width || 0 })))); }
   return pages.join('\n');
 }
@@ -183,7 +185,12 @@ async function importPdfs(files) {
   if (!files.length) return; closeSheet(); PDF_PLANS = []; PDF_STOPS = '';
   for (let i = 0; i < files.length; i++) {
     toast('Reading ' + (i + 1) + ' of ' + files.length);
-    try { const text = await pdfToText(files[i].buf); PDF_PLANS.push(text.replace(/\s/g, '').length < 40 ? { file: files[i].name, error: 'This PDF is a scanned picture with no text in it, so it cannot be read yet.' } : planPdf(parseInvoiceText(text), files[i].name)); }
+    try {
+      let text = await pdfToText(files[i].buf), scanned = false;
+      if (text.replace(/\s/g, '').length < 40) { scanned = true; toast('Reading the print off ' + files[i].name); text = await pdfOcrText(files[i].buf.slice(0)); }
+      if (text.replace(/\s/g, '').length < 40) PDF_PLANS.push({ file: files[i].name, error: 'This PDF is a scanned picture with no text in it. ' + (HOST && HOST.scan ? 'The print on it could not be read.' : 'The phone app can read those; this device cannot.') });
+      else { const plan = planPdf(parseInvoiceText(text), files[i].name); if (scanned) plan.problems.unshift('Read from a scanned picture, so check every number against the paper'); PDF_PLANS.push(plan); }
+    }
     catch (e) { PDF_PLANS.push({ file: files[i].name, error: String((e && e.message) || e) }); }
   }
   // two copies of the same invoice in one pick: keep the first ticked

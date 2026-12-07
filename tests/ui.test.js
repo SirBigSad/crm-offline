@@ -2,9 +2,9 @@
 const { chromium } = require('playwright'); const path = require('path'), assert = require('assert');
 const url = 'file://' + path.join(__dirname, '../dist/index.html'), shots = process.env.SHOTS || '';
 (async () => {
-  const b = await chromium.launch(); const errs = [];
+  const b = await chromium.launch({ args: ['--use-fake-device-for-media-stream', '--use-fake-ui-for-media-stream'] }); const errs = [];
   for (const [name, vp] of [['pc', { width: 1360, height: 860 }], ['phone', { width: 400, height: 820 }]]) {
-    const ctx = await b.newContext({ viewport: vp, deviceScaleFactor: 1 }); const p = await ctx.newPage();
+    const ctx = await b.newContext({ viewport: vp, deviceScaleFactor: 1, permissions: ['camera'] }); const p = await ctx.newPage();
     p.on('pageerror', (e) => errs.push(name + ': ' + e.message)); p.on('console', (m) => { if (m.type() === 'error' && !/fonts|ERR_|Failed to load/.test(m.text())) errs.push(name + ' console: ' + m.text()); });
     if (process.env.PDF_STUB) { const items = require(process.env.PDF_STUB); await p.route('**/pdf.worker.min.js', (r) => r.fulfill({ contentType: 'text/javascript', body: '' }));
       await p.route('**/pdf.min.js', (r) => r.fulfill({ contentType: 'text/javascript', body: 'window.pdfjsLib={GlobalWorkerOptions:{},getDocument:function(o){var it=' + JSON.stringify(items) + '[o.data.length];return{promise:Promise.resolve({numPages:1,getPage:function(){return Promise.resolve({getTextContent:function(){return Promise.resolve({items:it})}})}})}}};' })); }
@@ -36,6 +36,14 @@ const url = 'file://' + path.join(__dirname, '../dist/index.html'), shots = proc
     // parts and search
     if (name === 'phone') await p.click('[data-a=back]');
     await tab('parts'); await p.fill('#pq', '4720'); await p.click('#list .row'); await p.waitForSelector('#detail .banner'); assert.match(await p.textContent('#detail .banner'), /Replaced by 4720Q/); await shot('8-part');
+    // photos: choose a picture, take one with the camera, open it full size, and see the thumbnail in the list
+    await p.setInputFiles('#detail input[data-c=photo-file]', path.join(__dirname, 'fixtures/barcode-K093-1215.png')); await p.waitForSelector('#detail .thumbs img');
+    await p.click('#detail [data-a=photo-take]'); await p.waitForSelector('#cam video'); await p.waitForFunction(() => document.querySelector('#cam-v').videoWidth > 0); await shot('16-camera'); await p.click('[data-a=cam-shoot]');
+    await p.waitForFunction(() => document.querySelectorAll('#detail .thumbs img').length === 2); assert.equal(await p.$('#cam'), null);
+    await p.click('#detail .thumbs button'); await p.waitForFunction(() => document.querySelector('#photo-big') && document.querySelector('#photo-big').src.length > 3000); await p.click('[data-a=sheet-close]'); await shot('17-part-photos');
+    if (name === 'pc') assert.ok(await p.$('#list img.thumb'));
+    // the scanner opens the camera and closes again
+    await p.click('#top [data-a=scan]'); await p.waitForSelector('#cam video'); assert.match(await p.textContent('#cam'), /Scan a part label/); await p.keyboard.press('Escape'); assert.equal(await p.$('#cam'), null);
     if (name === 'phone') { await p.click('[data-a=back]'); await p.click('[data-a=search]'); }
     await p.fill('#q', 'k093'); await p.waitForSelector('#main .row'); assert.match(await p.textContent('#main .row .t'), /K093-1215/); await p.fill('#q', '');
     // follow-ups, invoices, notes, settings

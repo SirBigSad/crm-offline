@@ -4,10 +4,13 @@ if (typeof window !== 'undefined' && window.Android && !window.CRMHost) {
   const waiting = {}; let n = 0;
   window.__httpDone = (id, status, text) => { const done = waiting[id]; delete waiting[id]; if (!done) return; let json = null; try { json = JSON.parse(text); } catch (_) {} done({ status, json, text }); };
   window.__saveDone = (ok) => toast(ok ? 'Saved' : 'Not saved');
+  window.__scanDone = (id, res) => { const done = waiting['s' + id]; delete waiting['s' + id]; if (done) done(res || { codes: [], text: '', lines: [] }); };
   window.CRMHost = {
     // web requests the page itself is not allowed to make (Notion)
     http: (url, o) => new Promise((res) => { const id = String(++n); waiting[id] = res; window.Android.http(id, (o && o.method) || 'GET', url, JSON.stringify((o && o.headers) || {}), (o && o.body) || ''); }),
     saveFile: (name, text) => { window.Android.saveFile(name, /\.csv$/.test(name) ? 'text/csv' : 'application/json', text); },
     copy: (text) => { window.Android.copyText(text); return true; },
+    // the phone's own reader: barcodes, and printed text with where each line sits in the picture
+    scan: (jpegBase64, wantText) => new Promise((res) => { const id = String(++n); waiting['s' + id] = res; window.Android.scan(id, jpegBase64, !!wantText); }),
   };
 }

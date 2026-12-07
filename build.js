@@ -2,7 +2,7 @@
 const fs = require('fs'), path = require('path');
 const read = (f) => fs.readFileSync(path.join(__dirname, 'src', f), 'utf8');
 const build = process.env.GITHUB_RUN_NUMBER || 'dev';
-const js = ['core.js', 'model.js', 'import.js', 'demo.js', 'host.js', 'ui.js', 'screens.js', 'insights.js', 'pdfin.js'].map(read).join('\n') + '\nboot();\n'.replace('__BUILD__', build);
+const js = ['core.js', 'model.js', 'import.js', 'demo.js', 'host.js', 'ui.js', 'screens.js', 'insights.js', 'pdfin.js', 'photos.js'].map(read).join('\n') + '\nboot();\n'.replace('__BUILD__', build);
 if (js.includes('</script')) throw new Error('script would break out of its tag');
 const fonts = '<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Barlow:wght@400;500;600;700&family=Barlow+Condensed:wght@500;600;700&display=swap">';
 // The installed apps carry their own copy of the typefaces so they look right with no signal.
@@ -10,7 +10,7 @@ const faces = [['Barlow', 400, 'Barlow-Regular'], ['Barlow', 500, 'Barlow-Medium
 const localFonts = '<style>\n' + faces.map(([fam, w, file]) => "@font-face { font-family: '" + fam + "'; font-weight: " + w + "; font-display: swap; src: url('fonts/" + file + ".ttf') format('truetype'); }").join('\n') + '\n</style>';
 // The PDF reader (pdf.js) is a separate pair of files: the installed apps carry their own copy in lib/, the browser page fetches it.
 const PDF_CDN = 'https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/';
-const body = (fontTag, pdfBase) => '<title>CRM Offline</title>\n' + fontTag + '\n<style>\n' + read('styles.css') + '</style>\n<div id="app"></div>\n<script>\n(function () {\n"use strict";\n' + js.replace('__PDFLIB__', pdfBase) + '\n})();\n</script>\n';
+const body = (fontTag, pdfBase) => '<title>CRM Offline</title>\n' + fontTag + '\n<style>\n' + read('styles.css') + '</style>\n<div id="app"></div>\n<script>\n(function () {\n"use strict";\n' + js.replace('__PDFLIB__', pdfBase).replace('__SCANLIB__', pdfBase === 'lib/' ? 'lib/zxing.min.js' : 'https://unpkg.com/@zxing/library@0.21.3/umd/index.min.js') + '\n})();\n</script>\n';
 const inner = body(fonts, PDF_CDN);
 const page = (b) => '<!doctype html>\n<html lang="en">\n<head>\n<meta charset="utf-8">\n<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">\n</head>\n<body>\n' + b + '</body>\n</html>\n';
 fs.mkdirSync(path.join(__dirname, 'dist'), { recursive: true });

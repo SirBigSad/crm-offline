@@ -23,9 +23,10 @@ jobs:
           node tests/core.test.js
       - name: Fetch the PDF reader and check it against two sample invoices
         run: |
-          npm install --no-save --no-audit --no-fund pdfjs-dist@3.11.174
+          npm install --no-save --no-audit --no-fund pdfjs-dist@3.11.174 @zxing/library@0.21.3
           mkdir -p lib
           cp node_modules/pdfjs-dist/build/pdf.min.js node_modules/pdfjs-dist/build/pdf.worker.min.js lib/
+          cp node_modules/@zxing/library/umd/index.min.js lib/zxing.min.js
           node tests/pdf.test.js
       - name: Click through the real page at PC and phone size
         continue-on-error: true
@@ -76,6 +77,7 @@ jobs:
           EOF2
           cat > android/gradle.properties <<'EOF2'
           org.gradle.jvmargs=-Xmx2g
+          android.useAndroidX=true
           EOF2
           cat > android/app/build.gradle <<'EOF2'
           plugins { id 'com.android.application' }
@@ -103,6 +105,11 @@ jobs:
               }
               compileOptions { sourceCompatibility JavaVersion.VERSION_17; targetCompatibility JavaVersion.VERSION_17 }
           }
+          // the phone's own barcode and print reader; both carry their models inside the app, so they work with no signal
+          dependencies {
+              implementation 'com.google.mlkit:barcode-scanning:17.3.0'
+              implementation 'com.google.mlkit:text-recognition:16.0.1'
+          }
           EOF2
           cat > $P/res/values/styles.xml <<'EOF2'
           <?xml version="1.0" encoding="utf-8"?>
@@ -116,6 +123,8 @@ jobs:
           <?xml version="1.0" encoding="utf-8"?>
           <manifest xmlns:android="http://schemas.android.com/apk/res/android">
               <uses-permission android:name="android.permission.INTERNET"/>
+              <uses-permission android:name="android.permission.CAMERA"/>
+              <uses-feature android:name="android.hardware.camera" android:required="false"/>
               <application android:label="CRM Offline 2" android:icon="@mipmap/ic_launcher" android:allowBackup="false"
                   android:theme="@style/App" android:hardwareAccelerated="true">
                   <activity android:name=".MainActivity" android:exported="true" android:launchMode="singleTask"
@@ -148,19 +157,25 @@ jobs:
           cat > $J/MainActivity.java <<'EOF2'
           package com.sirbigsad.crmoffline;
 
+          import android.Manifest;
           import android.app.Activity;
           import android.content.ClipData;
           import android.content.ClipboardManager;
           import android.content.Context;
           import android.content.Intent;
+          import android.content.pm.PackageManager;
           import android.content.res.Configuration;
           import android.database.Cursor;
+          import android.graphics.Bitmap;
+          import android.graphics.BitmapFactory;
+          import android.graphics.Rect;
           import android.net.Uri;
           import android.os.Bundle;
           import android.provider.OpenableColumns;
           import android.util.Base64;
           import android.view.View;
           import android.webkit.JavascriptInterface;
+          import android.webkit.PermissionRequest;
           import android.webkit.ValueCallback;
           import android.webkit.WebChromeClient;
           import android.webkit.WebResourceRequest;
@@ -175,10 +190,22 @@ jobs:
           import java.nio.charset.StandardCharsets;
           import java.util.ArrayList;
           import java.util.Iterator;
+          import com.google.mlkit.vision.barcode.BarcodeScanner;
+          import com.google.mlkit.vision.barcode.BarcodeScanning;
+          import com.google.mlkit.vision.barcode.common.Barcode;
+          import com.google.mlkit.vision.common.InputImage;
+          import com.google.mlkit.vision.text.Text;
+          import com.google.mlkit.vision.text.TextRecognition;
+          import com.google.mlkit.vision.text.TextRecognizer;
+          import com.google.mlkit.vision.text.latin.TextRecognizerOptions;
+          import org.json.JSONArray;
           import org.json.JSONObject;
 
           public class MainActivity extends Activity {
-              private static final int SAVE_FILE = 8, PICK_FILE = 9;
+              private static final int SAVE_FILE = 8, PICK_FILE = 9, ASK_CAMERA = 7;
+              private PermissionRequest camAsk;
+              private BarcodeScanner barcodes;
+              private TextRecognizer print;
               private WebView web;
               private String pendingText;
               private ValueCallback<Uri[]> fileCb;
@@ -201,8 +228,17 @@ jobs:
                   s.setDatabaseEnabled(true);
                   s.setAllowFileAccess(true);
                   s.setTextZoom(100);
+                  s.setMediaPlaybackRequiresUserGesture(false);
                   // "Pick the old files" and "Restore a backup" open the phone's file picker; several files may be chosen
                   web.setWebChromeClient(new WebChromeClient() {
+                      // the page asks for the camera (scanning, photos): pass that on as the phone's own permission question
+                      @Override
+                      public void onPermissionRequest(final PermissionRequest request) {
+                          runOnUiThread(() -> {
+                              if (checkSelfPermission(Manifest.permission.CAMERA) == PackageManager.PERMISSION_GRANTED) request.grant(new String[]{ PermissionRequest.RESOURCE_VIDEO_CAPTURE });
+                              else { camAsk = request; requestPermissions(new String[]{ Manifest.permission.CAMERA }, ASK_CAMERA); }
+                          });
+                      }
                       @Override
                       public boolean onShowFileChooser(WebView v, ValueCallback<Uri[]> cb, FileChooserParams p) {
                           if (fileCb != null) fileCb.onReceiveValue(null);
@@ -250,6 +286,44 @@ jobs:
                               i.putExtra(Intent.EXTRA_TITLE, name);
                               try { startActivityForResult(i, SAVE_FILE); } catch (Exception e) { saveDone(false); }
                           });
+                      }
+                      // one camera frame (or one page of a scanned PDF) in, the barcodes and printed lines on it out
+                      @JavascriptInterface
+                      public void scan(final String id, final String jpegBase64, final boolean wantText) {
+                          new Thread(() -> {
+                              final JSONArray codes = new JSONArray();
+                              try {
+                                  byte[] d = Base64.decode(jpegBase64, Base64.DEFAULT);
+                                  Bitmap bmp = BitmapFactory.decodeByteArray(d, 0, d.length);
+                                  if (bmp == null) { scanDone(id, codes, "", new JSONArray()); return; }
+                                  final InputImage img = InputImage.fromBitmap(bmp, 0);
+                                  if (barcodes == null) barcodes = BarcodeScanning.getClient();
+                                  barcodes.process(img).addOnCompleteListener(t -> {
+                                      try {
+                                          if (t.isSuccessful() && t.getResult() != null) for (Barcode b : t.getResult()) if (b.getRawValue() != null) codes.put(b.getRawValue());
+                                      } catch (Exception e) {}
+                                      if (!wantText) { scanDone(id, codes, "", new JSONArray()); return; }
+                                      if (print == null) print = TextRecognition.getClient(TextRecognizerOptions.DEFAULT_OPTIONS);
+                                      print.process(img).addOnCompleteListener(t2 -> {
+                                          JSONArray lines = new JSONArray();
+                                          String text = "";
+                                          try {
+                                              if (t2.isSuccessful() && t2.getResult() != null) {
+                                                  text = t2.getResult().getText();
+                                                  for (Text.TextBlock blk : t2.getResult().getTextBlocks()) for (Text.Line ln : blk.getLines()) {
+                                                      Rect r = ln.getBoundingBox();
+                                                      if (r == null) continue;
+                                                      JSONObject o = new JSONObject();
+                                                      o.put("s", ln.getText()); o.put("x", r.left); o.put("y", r.top); o.put("w", r.width()); o.put("h", r.height());
+                                                      lines.put(o);
+                                                  }
+                                              }
+                                          } catch (Exception e) {}
+                                          scanDone(id, codes, text, lines);
+                                      });
+                                  });
+                              } catch (Exception e) { scanDone(id, codes, "", new JSONArray()); }
+                          }).start();
                       }
                       // the one-time read from Notion: the page is not allowed to ask Notion itself, so the phone asks for it
                       @JavascriptInterface
@@ -337,6 +411,24 @@ jobs:
                   try (InputStream i = in) { return new String(readBytes(i), StandardCharsets.UTF_8); }
               }
 
+              private void scanDone(String id, JSONArray codes, String text, JSONArray lines) {
+                  try {
+                      JSONObject o = new JSONObject();
+                      o.put("codes", codes); o.put("text", text); o.put("lines", lines);
+                      final String js = "window.__scanDone&&__scanDone(" + JSONObject.quote(id) + "," + o.toString() + ")";
+                      runOnUiThread(() -> web.evaluateJavascript(js, null));
+                  } catch (Exception e) {}
+              }
+
+              @Override
+              public void onRequestPermissionsResult(int code, String[] perms, int[] results) {
+                  super.onRequestPermissionsResult(code, perms, results);
+                  if (code != ASK_CAMERA || camAsk == null) return;
+                  if (results.length > 0 && results[0] == PackageManager.PERMISSION_GRANTED) camAsk.grant(new String[]{ PermissionRequest.RESOURCE_VIDEO_CAPTURE });
+                  else camAsk.deny();
+                  camAsk = null;
+              }
+
               private void saveDone(boolean ok) {
                   web.evaluateJavascript("window.__saveDone&&__saveDone(" + ok + ")", null);
               }
@@ -387,6 +479,8 @@ jobs:
           cmp apkcheck/assets/index.html dist/app.html && echo "the page inside the APK is the page that was tested"
           unzip -l CRMOffline2.apk | grep -E "assets/fonts|assets/lib|classes.dex" || true
           unzip -l CRMOffline2.apk | grep -q "assets/lib/pdf.worker.min.js"
+          unzip -l CRMOffline2.apk | grep -q "assets/lib/zxing.min.js"
+          ls -la CRMOffline2.apk
       - uses: actions/upload-artifact@v4
         with:
           name: CRMOffline2-apk

@@ -80,8 +80,11 @@ function smoke() {
       const pdf = fs.readFileSync(path.join(__dirname, '..', 'tests', 'fixtures', 'invoice-KP180001.pdf')).toString('base64');
       const read = await js('window.__pdfCheck("' + pdf + '").catch(function (e) { return "error: " + (e && e.message || e); })');
       if (read !== 'KP180001|LAKELAND AGGREGATES|4|2585.66') return fail('the PDF reader gave: ' + read);
+      const bar = fs.readFileSync(path.join(__dirname, '..', 'tests', 'fixtures', 'barcode-K093-1215.png')).toString('base64');
+      const code = await js('window.__scanCheck("' + bar + '").catch(function (e) { return "error: " + (e && e.message || e); })');
+      if (code !== 'K093-1215') return fail('the barcode reader gave: ' + code);
       const fam = await js('document.fonts.ready.then(function () { return document.fonts.check("600 20px \\"Barlow Condensed\\""); })');
-      console.log('SMOKE OK: ' + n + ' customers listed, a sample invoice PDF read correctly, own typeface loaded: ' + fam);
+      console.log('SMOKE OK: ' + n + ' customers listed, a sample invoice PDF and a sample barcode read correctly, own typeface loaded: ' + fam);
       if (errors.length) return fail('page errors: ' + errors.join(' | '));
       app.exit(0);
     } catch (err) { fail(String(err && err.message || err)); }
