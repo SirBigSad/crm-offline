@@ -50,7 +50,7 @@ ok('competitor specials: offers, part numbers you sell, prices and end dates'); 
   console.log('  ok flyer links and flyer text; truck due dates from its own rhythm and its model\'s');
 }
 // ---------- finding shops by search, research, and looking a part up end to end ----------
-(async () => {
+const firstBlock = (async () => {
   // search results: both engines wrap the real address; video and social sites are not shops; one result per shop
   const b64 = (u) => 'a1' + Buffer.from(u).toString('base64').replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
   const ddg = '<a rel="nofollow" class="result__a" href="//duckduckgo.com/l/?uddg=' + encodeURIComponent('https://www.partsbarn.example/p/zx-4410') + '&amp;rut=1">ZX-4410</a><a class="result__a" href="//duckduckgo.com/l/?uddg=' + encodeURIComponent('https://www.youtube.com/watch?v=1') + '">video</a><a href="//duckduckgo.com/l/?uddg=' + encodeURIComponent('https://www.partsbarn.example/other') + '" class="result__a">again</a><a class="result__a" href="https://duckduckgo.com/y.js?ad_domain=x">ad</a>';
@@ -85,7 +85,7 @@ ok('competitor specials: offers, part numbers you sell, prices and end dates'); 
 })().catch((e) => { console.error(e); process.exit(1); });
 // ---------- research: cross-references, fitment, specs, and common parts for a truck model ----------
 (async () => {
-  await new Promise((r) => setTimeout(r, 100));
+  await firstBlock;
   assert.equal(X.TYPE_LIST.length, 100);
   // trucks and engines: a bare "579" or "LT" is not a truck unless the make is in front of it
   assert.deepEqual(X.fitsOf('Fits Kenworth T680, T880 and Peterbilt 579, 389 with Paccar MX-13 or Cummins ISX15. Pack of 579.'), { models: ['Kenworth T680', 'Kenworth T880', 'Peterbilt 579', 'Peterbilt 389'], engines: ['MX-13', 'ISX15'] });
@@ -94,15 +94,15 @@ ok('competitor specials: offers, part numbers you sell, prices and end dates'); 
   assert.deepEqual(X.xrefsOf('Air dryer cartridge. Replaces: 5008414, R950068 and K093-1215. Fits 2019 trucks. Cross Reference Meritor R950011 16.5 in', 'K093-1215'), ['5008414', 'R950068', 'R950011']);
   assert.deepEqual(X.xrefsOf('Brake drum 3030Q weighs 112 lbs and is 16.5 x 7', '3030Q'), []);
   // specs: the page's structured facts plus a plain table, without prices, stock or the part number again
-  const page = '<script type="application/ld+json">' + JSON.stringify({ '@type': 'Product', name: 'Haldex ZX-4410 Slack Adjuster for Kenworth T680', mpn: 'ZX-4410', description: 'Replaces 40010211 and R801074. Fits Peterbilt 579.', weight: { value: 7.2, unitText: 'lb' }, additionalProperty: [{ name: 'Spline', value: '28' }, { name: 'Arm Length', value: 5.5, unitText: 'in' }], offers: { price: 88 } }) + '</script><table><tr><th>Spline Diameter</th><td>1.5 in</td></tr><tr><th>Price</th><td>$88</td></tr><tr><td>Part Number</td><td>ZX-4410</td></tr></table><nav>Shop by make: Volvo VNL, Mack Anthem, Freightliner Cascadia</nav>';
-  const R = X.researchOf(page, 'ZX-4410');
+  const page = '<script type="application/ld+json">' + JSON.stringify({ '@type': 'Product', name: 'Haldex ZY-5520 Slack Adjuster for Kenworth T680', mpn: 'ZY-5520', description: 'Replaces 40010211 and R801074. Fits Peterbilt 579.', weight: { value: 7.2, unitText: 'lb' }, additionalProperty: [{ name: 'Spline', value: '28' }, { name: 'Arm Length', value: 5.5, unitText: 'in' }], offers: { price: 88 } }) + '</script><table><tr><th>Spline Diameter</th><td>1.5 in</td></tr><tr><th>Price</th><td>$88</td></tr><tr><td>Part Number</td><td>ZY-5520</td></tr></table><nav>Shop by make: Volvo VNL, Mack Anthem, Freightliner Cascadia</nav>';
+  const R = X.researchOf(page, 'ZY-5520');
   assert.deepEqual(R.specs, [['Spline', '28'], ['Arm Length', '5.5 in'], ['Weight', '7.2 lb'], ['Spline Diameter', '1.5 in']]); assert.deepEqual(R.xrefs, ['40010211', 'R801074']);
   assert.deepEqual(R.fits.models, ['Kenworth T680', 'Peterbilt 579']);          // the shop's menu of every make is ignored
   ok('fitment, cross-references and specs read from a product page, without the usual false hits');
   // end to end: a lookup stores them, puts the other numbers where search finds them, and the part page data is there
-  const part = db.put('part', null, { pn: 'ZX-4410', desc: 'Slack adjuster' });
-  X.setHost({ web: async (u) => /duckduckgo|bing\.com/.test(u) ? { status: 200, text: '<a class="result__a" href="https://shop.example/zx4410">r</a>' + ' '.repeat(2000) } : { status: 200, text: page + ' '.repeat(2000) } });
-  await X.lookupPart('ZX-4410', false); const w = X.priceRec('ZX-4410').f.web, pf = db.get(part.id).f;
+  const part = db.put('part', null, { pn: 'ZY-5520', desc: 'Slack adjuster' });
+  X.setHost({ web: async (u) => /duckduckgo|bing\.com/.test(u) ? { status: 200, text: '<a class="result__a" href="https://shop.example/zy5520">r</a>' + ' '.repeat(2000) } : { status: 200, text: page + ' '.repeat(2000) } });
+  await X.lookupPart('ZY-5520', false); const w = X.priceRec('ZY-5520').f.web, pf = db.get(part.id).f;
   assert.equal(w.specs.length, 4); assert.deepEqual(w.xrefs, ['40010211', 'R801074']); assert.equal(pf.xref, '40010211, R801074'); assert.deepEqual(pf.fitsModels, ['Kenworth T680', 'Peterbilt 579']);
   assert.ok(X.searchAll('R801074').some((r) => r.id === part.id)); ok('a lookup keeps them with the part; searching a number it replaces finds your part');
   // common parts for a truck model: the product has to be that kind of part; a page naming the truck is trusted more
