@@ -2,7 +2,7 @@
 const fs = require('fs'), path = require('path');
 const read = (f) => fs.readFileSync(path.join(__dirname, 'src', f), 'utf8');
 const build = process.env.GITHUB_RUN_NUMBER || 'dev';
-const js = ['core.js', 'model.js', 'import.js', 'demo.js', 'host.js', 'ui.js', 'screens.js', 'insights.js', 'pdfin.js', 'photos.js'].map(read).join('\n') + '\nboot();\n'.replace('__BUILD__', build);
+const js = ['core.js', 'model.js', 'import.js', 'demo.js', 'host.js', 'ui.js', 'links.js', 'screens.js', 'insights.js', 'pdfin.js', 'photos.js', 'more.js'].map(read).join('\n') + '\nboot();\n'.replace('__BUILD__', build);
 if (js.includes('</script')) throw new Error('script would break out of its tag');
 const fonts = '<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Barlow:wght@400;500;600;700&family=Barlow+Condensed:wght@500;600;700&display=swap">';
 // The installed apps carry their own copy of the typefaces so they look right with no signal.

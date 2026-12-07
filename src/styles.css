@@ -289,3 +289,22 @@ img.thumb { width: 44px; height: 44px; border-radius: 6px; object-fit: cover; fl
 .grid-photos img { aspect-ratio: 1; height: auto; }
 .grid-photos span { padding: 0 8px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .grid-photos .s { font-size: 13px; color: var(--muted); }
+
+/* ---------- smart links, selection, printing ---------- */
+a.lnk { color: var(--k, var(--steel)); font-weight: 600; text-decoration: underline; text-decoration-color: color-mix(in srgb, var(--k, var(--steel)) 40%, transparent); text-underline-offset: 2px; cursor: pointer; overflow-wrap: anywhere; }
+.tap { cursor: pointer; min-width: 0; }
+.row.picked { background: var(--steel-bg); box-shadow: inset 5px 0 0 var(--steel); }
+.picked-bar { position: sticky; top: -12px; z-index: 3; background: var(--bg); padding: 6px 0; }
+.page { gap: 4px; overflow-wrap: anywhere; }
+#print { display: none; }
+@media print {
+  #app, #sheet, #toast, #cam { display: none !important; }
+  html, body { height: auto; background: #fff; color: #111; }
+  #print { display: block; padding: 28px; font: 13px/1.45 Arial, Helvetica, sans-serif; color: #111; }
+  .pd-head { display: flex; justify-content: space-between; background: #1c1c1f; color: #fff; padding: 16px 20px; -webkit-print-color-adjust: exact; print-color-adjust: exact; }
+  .pd-shop { font-size: 19px; font-weight: 700; letter-spacing: .3px; } .pd-right { text-align: right; } .pd-title { font-size: 19px; font-weight: 700; }
+  .pd-meta { display: flex; gap: 48px; margin: 22px 2px 8px; } .pd-meta span { display: block; font-size: 10.5px; color: #777; letter-spacing: .6px; } .pd-meta b { display: block; font-size: 14px; margin-top: 3px; }
+  .pd-table { width: 100%; border-collapse: collapse; margin-top: 12px; } .pd-table th { background: #1c1c1f; color: #fff; text-align: left; padding: 7px 9px; font: 700 11.5px Arial, sans-serif; letter-spacing: 0; -webkit-print-color-adjust: exact; print-color-adjust: exact; }
+  .pd-table td { padding: 7px 9px; border-top: 0; border-bottom: 1px solid #ddd; } .pd-table .n { text-align: right; } .pd-total td { font-weight: 700; border-top: 2px solid #1c1c1f; border-bottom: 0; }
+  .pd-foot { margin-top: 26px; font-size: 11.5px; color: #555; } .pd-h { font: 700 14px Arial, sans-serif; color: #111; margin: 18px 0 6px; } .pd-line { margin: 3px 0; }
+}

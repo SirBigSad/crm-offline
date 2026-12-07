@@ -125,3 +125,32 @@ const tick = () => new Promise((r) => setTimeout(r, 2));
   assert.equal(B.get(ph.id).f.thumb, 'tiny'); assert.equal(await B.disk.blobGet(ph.id), null); assert.equal(await yb.fetchBlob(ph.id), 'FULL-PICTURE'); assert.equal(await yb.fetchBlob('nope'), null);
   console.log('  ok photos: thumbnail syncs with the record, the full picture is uploaded once and fetched on demand');
 })().catch((e) => { console.error('FAILED', e); process.exit(1); });
+// ---- smart links (appended) ----
+(async () => {
+  const assert = require('assert'); const { Store, MemDisk } = X;
+  await new Promise((r) => setTimeout(r, 3000));
+  const db = new Store('pc', new MemDisk()); X.setDB(db); X.loadDemo();
+  const id = (name) => db.all('company').find((c) => c.f.name === name).id, part = (pn) => db.all('part').find((p) => p.f.pn === pn).id;
+  const m = (text) => X.findMentions(text).map((h) => h.t + ':' + text.slice(h.start, h.end) + (h.weak ? '?' : ''));
+  assert.deepEqual(m('Called Lakeland Aggregates about 3030Q and the K093-1215 dryer.'), ['company:Lakeland Aggregates', 'part:3030Q', 'part:K093-1215']);
+  assert.deepEqual(m('tri-state reefer service wants k093 1215, see P718400'), ['company:tri-state reefer service', 'part:k093 1215', 'invoice:P718400']);
+  assert.deepEqual(m('VIN 1XKYD49X5NJ481207 came in. Ask Sturgis about it.'), ['truck:1XKYD49X5NJ481207', 'company:Sturgis?']);
+  assert.deepEqual(m('The truck service call was for the new part, unit 7 on order 2024.'), [], 'everyday words and bare numbers are not links');
+  assert.equal(X.findMentions('Hartke Hauling')[0].id, id('Hartke Hauling'));
+  // a log with no customer that names exactly one gets filed there; one that names two, or only a first word, does not
+  const a1 = db.put('activity', null, { type: 'Call', text: 'Dekalb Grain Transport asked for DEF filters', date: X.today() });
+  const a2 = db.put('activity', null, { type: 'Call', text: 'Hartke Hauling and Lakeland Aggregates both want drums', date: X.today() });
+  const a3 = db.put('note', null, { text: 'Ask Sturgis about the tank job' });
+  assert.equal(X.autoLink(), 1); assert.equal(db.get(a1.id).f.company, id('Dekalb Grain Transport')); assert.equal(db.get(a1.id).f.autoCo, true); assert.ok(!db.get(a2.id).f.company); assert.ok(!db.get(a3.id).f.company);
+  assert.equal(X.autoLink(), 0, 'running it again changes nothing'); assert.equal(X.autoLinked().length, 1);
+  X.undoAutoLink(a1.id); assert.equal(db.get(a1.id).f.company, ''); assert.equal(X.autoLink(), 0, 'an undone link is not made again');
+  // an invoice whose PO names a unit number of that customer's truck links to the truck
+  const hartke = id('Hartke Hauling'), inv = db.put('invoice', null, { number: 'KP900001', company: hartke, date: X.today(), total: 50, po: 'UNIT 114 brakes' });
+  const inv2 = db.put('invoice', null, { number: 'KP900002', company: hartke, date: X.today(), total: 50, po: 'shop stock' });
+  assert.equal(X.autoLink(), 1); assert.equal(db.get(db.get(inv.id).f.truck).f.unit, '114'); assert.ok(!db.get(inv2.id).f.truck);
+  // "mentioned in": the part page learns about the note that names it
+  const n = db.put('note', null, { text: 'Check stock on K093-1215 before Friday' });
+  assert.ok((X.mentionIndex().get(part('K093-1215')) || []).some((r) => r.id === n.id)); assert.ok((X.mentionIndex().get(id('Hartke Hauling')) || []).some((r) => r.id === a2.id));
+  const bw = X.boughtWith('3030Q'); assert.ok(bw.length >= 1 && bw[0].n >= 2 && bw.every((b) => b.k !== '3030Q'));
+  console.log('  ok smart links: names, part numbers, invoices and VINs found; safe auto-filing with undo; mentioned-in; bought-with');
+})().catch((e) => { console.error('FAILED', e); process.exit(1); });

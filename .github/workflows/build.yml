@@ -173,6 +173,8 @@ jobs:
           import android.graphics.Rect;
           import android.net.Uri;
           import android.os.Bundle;
+          import android.print.PrintAttributes;
+          import android.print.PrintManager;
           import android.provider.OpenableColumns;
           import android.util.Base64;
           import android.view.View;
@@ -275,6 +277,17 @@ jobs:
                           runOnUiThread(() -> {
                               ClipboardManager cm = (ClipboardManager) getSystemService(Context.CLIPBOARD_SERVICE);
                               cm.setPrimaryClip(ClipData.newPlainText("CRM Offline", text));
+                          });
+                      }
+                      // "Print or PDF" on a quote or a customer brief: the phone's own print screen, which can also save a PDF
+                      @JavascriptInterface
+                      public void printPage(final String title) {
+                          runOnUiThread(() -> {
+                              try {
+                                  PrintManager pm = (PrintManager) getSystemService(Context.PRINT_SERVICE);
+                                  String name = title == null || title.isEmpty() ? "CRM Offline" : title;
+                                  pm.print(name, web.createPrintDocumentAdapter(name), new PrintAttributes.Builder().build());
+                              } catch (Exception e) {}
                           });
                       }
                       // "Save a backup file" and "Export" write a file wherever you pick

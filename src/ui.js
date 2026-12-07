@@ -12,26 +12,28 @@ const IC = {
   gear: '<circle cx="12" cy="12" r="3"/><path d="M12 2.5v3M12 18.5v3M2.5 12h3M18.5 12h3M5.3 5.3l2.1 2.1M16.6 16.6l2.1 2.1M5.3 18.7l2.1-2.1M16.6 7.4l2.1-2.1"/>', core: '<path d="M4 12a8 8 0 0113.7-5.7L20 8.5M20 4v4.5h-4.5M20 12a8 8 0 01-13.7 5.7L4 15.5M4 20v-4.5h4.5"/>',
   chart: '<path d="M4 20V4M4 20h16M8 16v-5M12 16V8M16 16v-3"/>', call: '<path d="M6 3h4l1.5 5-2.5 1.5a11 11 0 005.5 5.5L16 12.5l5 1.5v4a2 2 0 01-2 2A16 16 0 014 5a2 2 0 012-2z"/>',
   cam: '<path d="M4 8h3l2-3h6l2 3h3v11H4z"/><circle cx="12" cy="13" r="3.5"/>', image: '<rect x="3.5" y="5" width="17" height="14" rx="1.5"/><path d="M4 16l5-5 4 4 3-3 4 4"/><circle cx="15.5" cy="9.5" r="1.2"/>',
+  book: '<path d="M5 4h11a3 3 0 013 3v13H8a3 3 0 01-3-3zM5 17a3 3 0 013-3h11"/>', tag: '<path d="M4 4h8l8 8-8 8-8-8zM8.5 8.5h.01" /><circle cx="8.5" cy="8.5" r="1.2"/>',
   key: '<circle cx="8" cy="15" r="4"/><path d="M11 12l9-9M16 7l3 3"/>', trash: '<path d="M4 7h16M9 7V4h6v3M6 7l1 13h10l1-13"/>', copy: '<rect x="8" y="8" width="12" height="12" rx="1.5"/><path d="M16 8V4H4v12h4"/>', log: '<path d="M4 5h16v11H9l-5 4z"/>',
 };
 const ic = (n) => '<svg class="i" viewBox="0 0 24 24" aria-hidden="true">' + (IC[n] || '') + '</svg>';
 
-const TABS = [['today', 'Today', 'today'], ['stops', 'Stops', 'truck'], ['follow', 'Follow-ups', 'follow'], ['customers', 'Customers', 'people'], ['parts', 'Parts', 'part'], ['invoices', 'Invoices', 'invoice'], ['quotes', 'Quotes', 'quote'], ['notes', 'Notes', 'note'], ['insights', 'Insights', 'chart'], ['cores', 'Cores', 'core'], ['logins', 'Logins', 'key'], ['other', 'Other lists', 'list'], ['settings', 'Settings', 'gear']];
+const TABS = [['today', 'Today', 'today'], ['stops', 'Stops', 'truck'], ['follow', 'Follow-ups', 'follow'], ['customers', 'Customers', 'people'], ['parts', 'Parts', 'part'], ['invoices', 'Invoices', 'invoice'], ['quotes', 'Quotes', 'quote'], ['notes', 'Notes', 'note'], ['knowledge', 'Knowledge', 'book'], ['deals', 'Competitor deals', 'tag'], ['insights', 'Insights', 'chart'], ['cores', 'Cores', 'core'], ['logins', 'Logins', 'key'], ['other', 'Other lists', 'list'], ['settings', 'Settings', 'gear']];
 const PHONE_TABS = ['today', 'stops', 'customers', 'ADD', 'parts', 'more'];
 // one colour and one icon per kind of record, the same everywhere
 const KIND = { stop: ['k-stop', 'truck'], company: ['k-company', 'people'], contact: ['k-company', 'phone'], part: ['k-part', 'part'], invoice: ['k-invoice', 'invoice'], line: ['k-invoice', 'invoice'], quote: ['k-quote', 'quote'], activity: ['k-follow', 'log'], follow: ['k-follow', 'follow'], note: ['k-note', 'note'], core: ['k-core', 'core'], truck: ['k-core', 'truck'], login: ['k-ins', 'key'], misc: ['k-ins', 'list'], ins: ['k-ins', 'chart'] };
-const TAB_KIND = { stops: 'stop', follow: 'follow', customers: 'company', parts: 'part', invoices: 'invoice', quotes: 'quote', notes: 'note', cores: 'core', insights: 'ins' };
+const TAB_KIND = { stops: 'stop', follow: 'follow', customers: 'company', parts: 'part', invoices: 'invoice', quotes: 'quote', notes: 'note', knowledge: 'note', deals: 'quote', cores: 'core', insights: 'ins' };
 const kico = (kind, icon) => { const k = KIND[kind] || ['', 'list']; return '<span class="kico ' + k[0] + '">' + ic(icon || k[1]) + '</span>'; };
 const CAT_K = ['k-company', 'k-part', 'k-invoice', 'k-quote', 'k-follow', 'k-note', 'k-core', 'k-stop'];
 function catDot(name) { if (!name) return ''; let h = 0; for (const c of String(name).toLowerCase()) h = (h * 31 + c.charCodeAt(0)) >>> 0; return '<span class="cat"><span class="dot8 ' + CAT_K[h % CAT_K.length] + '"></span>' + esc(name) + '</span>'; }
 const TAB_TYPE = { customers: 'company', parts: 'part', invoices: 'invoice', quotes: 'quote' };
-const S = { tab: 'today', sel: null, stack: [], q: '', date: '', limit: 120, f: {}, stopsView: 'list', month: '', rtab: 'overview', tool: '', scm: '' };
+const S = { tab: 'today', sel: null, stack: [], q: '', date: '', limit: 120, f: {}, stopsView: 'list', month: '', rtab: 'overview', tool: '', scm: '', selMode: '', picked: new Set() };
+const SECTIONS = {}, AFTER_MAIN = [];   // extra blocks on record pages, and steps to run after a list is drawn
 let HOST = null, SY = null, DISK = null, SYNC_CFG = null, syncNote = '';
 const $ = (id) => document.getElementById(id);
 const isWide = () => window.matchMedia('(min-width: 900px)').matches;
 
 // ---------- navigation ----------
-function go(tab) { S.tool = ''; S.tab = tab; S.sel = null; S.stack = []; S.q = ''; S.limit = 120; pushHist(); render(); const m = $('main'); if (m) m.scrollTop = 0; }
+function go(tab) { S.tool = ''; S.selMode = ''; S.tab = tab; S.sel = null; S.stack = []; S.q = ''; S.limit = 120; pushHist(); render(); const m = $('main'); if (m) m.scrollTop = 0; }
 function openRec(t, id, keep) { if (S.sel && keep !== false) S.stack.push(S.sel); if (!S.sel || S.sel.id !== id) { S.rtab = 'overview'; S.f.hist = ''; } S.sel = { t, id }; pushHist(); render(); const d = $('detail'); if (d) d.scrollTop = 0; }
 function back() { if (CAM) { closeCamera(); return true; } if (SHEET) return closeSheet(); if (S.sel) { S.sel = S.stack.pop() || null; render(); return true; } if (S.q) { S.q = ''; render(); return true; } if (S.tool) { S.tool = ''; render(); return true; } if (S.tab !== 'today') { go('today'); return true; } return false; }
 function saveText(name, text) { if (HOST && HOST.saveFile) { Promise.resolve(HOST.saveFile(name, text)).then((ok) => { if (ok !== undefined) toast(ok ? 'Saved ' + name : 'Not saved'); }); return true; } return false; }
@@ -88,13 +90,13 @@ function render() {
   if (keep) $('main').scrollTop = keep;
   if (refocus) { const q = $('q'); q.focus(); q.setSelectionRange(q.value.length, q.value.length); }
 }
-function renderMain() { const el = $('main'); if (!el) return; el.innerHTML = '<div class="col">' + (hasDemo() && S.tab !== 'settings' ? '<div class="banner">These are made-up sample records.<button class="btn sm" data-a="go" data-tab="settings">Bring in my data</button></div>' : '') + (S.q ? screenSearch() : (SCREENS[S.tab] || SCREENS.more)()) + '</div>'; }
+function renderMain() { const el = $('main'); if (!el) return; el.innerHTML = '<div class="col">' + (hasDemo() && S.tab !== 'settings' ? '<div class="banner">These are made-up sample records.<button class="btn sm" data-a="go" data-tab="settings">Bring in my data</button></div>' : '') + (S.q ? screenSearch() : (SCREENS[S.tab] || SCREENS.more)()) + '</div>'; for (const fn of AFTER_MAIN) fn(); }
 function renderDetail() {
   const el = $('detail'); if (!el) return;
   const r = S.sel && (S.sel.t === 'day' ? true : DB.get(S.sel.id));
-  el.innerHTML = '<div class="col">' + (r && DETAIL[S.sel.t] ? DETAIL[S.sel.t](r) : '<div class="empty">' + (S.sel ? 'This record was deleted.' : 'Pick something from the list to see it here.') + '</div>') + '</div>';
+  el.innerHTML = '<div class="col">' + (r && DETAIL[S.sel.t] ? DETAIL[S.sel.t](r) + (SECTIONS[S.sel.t] || []).map((fn) => fn(r)).join('') : '<div class="empty">' + (S.sel ? 'This record was deleted.' : 'Pick something from the list to see it here.') + '</div>') + '</div>';
 }
-let _rq = 0; function renderSoon() { if (_rq) return; _rq = requestAnimationFrame(() => { _rq = 0; const a = document.activeElement; if (a && a.closest && a.closest('#main') && /INPUT|TEXTAREA/.test(a.tagName)) { renderDetail(); return; } render(); }); }
+let _rq = 0; function renderSoon() { if (_rq) return; _rq = requestAnimationFrame(() => { _rq = 0; const a = document.activeElement; if (a && a.closest && a.closest('#main') && /INPUT|TEXTAREA/.test(a.tagName)) { if (!a.value && a.id) { render(); const again = $(a.id); if (again) again.focus(); } else renderDetail(); return; } render(); }); }   // never redraw under someone who is typing
 
 // ---------- small builders ----------
 const pill = (text, tone) => '<span class="pill ' + (tone || '') + '">' + esc(text) + '</span>';
@@ -169,7 +171,8 @@ function logSheet(preset) {
     (r ? '<label class="bar"><input type="checkbox" name="done"' + (f.done ? ' checked' : '') + '> Follow-up is done</label>' : ''), {
     onSave: (v) => {
       if (!v.text.trim() && !v.companyName.trim()) return 'Write what happened, or pick a customer';
-      const out = { type: v.type, company: resolveCompany(v), text: v.text, followUp: v.followUp }; if (r) out.done = v.done; else { out.date = today(); out.done = false; }
+      const out = { type: v.type, company: resolveCompany(v), text: v.text, followUp: v.followUp }; if (r) out.done = v.done;
+      if (r && r.f.autoCo && out.company !== r.f.company) { out.autoCo = false; if (!out.company) out.noAuto = true; }   // you overruled an automatic link: it stays your way else { out.date = today(); out.done = false; }
       DB.put('activity', r ? r.id : null, out); closeSheet(); render(); toast(r ? 'Saved' : v.followUp ? 'Logged. Follow-up ' + relDay(v.followUp) : 'Logged');
     },
     onDelete: r ? () => { DB.del(r.id); closeSheet(); render(); toast('Deleted', () => { DB.restore(r.id); render(); }); } : null,
@@ -249,7 +252,7 @@ async function syncNow(loud) {
   if (typeof navigator !== 'undefined' && navigator.onLine === false) { if (loud) toast('No connection. Changes are saved here and will send later.'); return; }
   const p = SY.run((m) => { syncNote = m; paintChip(); }); paintChip();
   const r = await p; syncNote = ''; paintChip();
-  if (r.ok && r.got) { tidyDemo(); renderSoon(); }
+  if (r.ok && r.got) { tidyDemo(); autoLinkSoon(300); renderSoon(); }
   if (loud) toast(r.ok ? (r.got || r.sent ? 'Synced. ' + r.sent + ' sent, ' + r.got + ' received.' : 'Everything is up to date') : r.error);
   return r;
 }
