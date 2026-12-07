@@ -36,7 +36,7 @@ ok('competitor specials: offers, part numbers you sell, prices and end dates'); 
   const fl = X.findDeals('DECEMBER PARTS SPECIALS\nBRAKE DRUM 3030Q          Only $115.00 each\nOffer valid through 12/31/2026\nAIR DRYER CARTRIDGE K093-1215     $59.95 ea', 'Rival', 'https://rival.example/f.pdf');
   assert.deepEqual(fl.map((d) => [d.pn, d.price, d.mine]), [['3030Q', 115, true], ['K093-1215', 59.95, true]]); assert.equal(fl[0].ends, '2026-12-31');
   // trucks: own rhythm, the model's rhythm, and what the model usually gets
-  const co = db.put('company', null, { name: 'Due Test Fleet' }), T = (unit) => db.put('truck', null, { company: co.id, unit, make: 'Kenworth', model: 'T680', year: 2021 });
+  const co = db.put('company', null, { name: 'Due Test Fleet' }), T = (unit) => db.put('truck', null, { company: co.id, unit, make: 'Kenworth', model: 'T999', year: 2021 });
   const a = T('A1'), b = T('B2'), c = T('C3'); let k = 0;
   const bill = (truck, daysAgo, pns) => { const inv = db.put('invoice', null, { number: 'D' + (++k), company: co.id, truck: truck.id, date: X.shiftDate(X.today(), -daysAgo), total: 1 }); for (const pn of pns) db.put('line', null, { invoice: inv.id, pn, desc: 'x', qty: 1, price: 1 }); };
   bill(a, 400, ['PF7930']); bill(a, 300, ['PF7930']); bill(a, 200, ['PF7930']); bill(a, 195, ['PF7930']);      // every 100 days (the 5-day repeat is the same job), last 195 days ago
@@ -45,7 +45,7 @@ ok('competitor specials: offers, part numbers you sell, prices and end dates'); 
   bill(a, 150, ['LF14000NN']);
   const D = X.truckDue(a.id), pf = D.due.find((d) => d.pn === 'PF7930'), lf = D.due.find((d) => d.pn === 'LF14000NN');
   assert.equal(pf.every, 100); assert.equal(pf.basis, 'this truck'); assert.equal(pf.dueIn, -95);
-  assert.equal(lf.every, 180); assert.match(lf.basis, /other Kenworth T680 trucks/); assert.equal(lf.dueIn, 30); assert.equal(D.due[0].pn, 'PF7930');
+  assert.equal(lf.every, 180); assert.match(lf.basis, /other Kenworth T999 trucks/); assert.equal(lf.dueIn, 30); assert.equal(D.due[0].pn, 'PF7930');
   assert.deepEqual(D.never.map((x) => [x.pn, x.n, x.of]).sort(), [['K093-1215', 2, 2], ['P621730', 2, 2]]); assert.deepEqual(X.truckDue('nope'), { due: [], never: [] });
   console.log('  ok flyer links and flyer text; truck due dates from its own rhythm and its model\'s');
 }
