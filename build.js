@@ -2,8 +2,9 @@
 const fs = require('fs'), path = require('path');
 const read = (f) => fs.readFileSync(path.join(__dirname, 'src', f), 'utf8');
 const build = process.env.GITHUB_RUN_NUMBER || 'dev';
-const js = ['core.js', 'model.js', 'import.js', 'demo.js', 'host.js', 'ui.js', 'links.js', 'screens.js', 'insights.js', 'pdfin.js', 'photos.js', 'more.js'].map(read).join('\n') + '\nboot();\n'.replace('__BUILD__', build);
+const js = ['core.js', 'model.js', 'import.js', 'demo.js', 'host.js', 'ui.js', 'links.js', 'screens.js', 'insights.js', 'pdfin.js', 'photos.js', 'more.js', 'prices.js'].map(read).join('\n') + '\nboot();\n'.replace('__BUILD__', build);
 if (js.includes('</script')) throw new Error('script would break out of its tag');
+new (require('vm').Script)('(function () {"use strict";' + js + '\n})', { filename: 'app.js' });   // fails the build if two files declare the same name, or on any syntax error
 const fonts = '<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Barlow:wght@400;500;600;700&family=Barlow+Condensed:wght@500;600;700&display=swap">';
 // The installed apps carry their own copy of the typefaces so they look right with no signal.
 const faces = [['Barlow', 400, 'Barlow-Regular'], ['Barlow', 500, 'Barlow-Medium'], ['Barlow', 600, 'Barlow-SemiBold'], ['Barlow', 700, 'Barlow-Bold'], ['Barlow Condensed', 500, 'BarlowCondensed-Medium'], ['Barlow Condensed', 600, 'BarlowCondensed-SemiBold'], ['Barlow Condensed', 700, 'BarlowCondensed-Bold']];

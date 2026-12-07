@@ -21,6 +21,7 @@ jobs:
         run: |
           node build.js
           node tests/core.test.js
+          node tests/prices.test.js
       - name: Fetch the PDF reader and check it against two sample invoices
         run: |
           npm install --no-save --no-audit --no-fund pdfjs-dist@3.11.174 @zxing/library@0.21.3
@@ -338,6 +339,39 @@ jobs:
                                       });
                                   });
                               } catch (Exception e) { scanDone(id, codes, "", new JSONArray()); }
+                          }).start();
+                      }
+                      // price checks and competitor specials: read one public web page the way a browser would (https only, reading only)
+                      @JavascriptInterface
+                      public void fetchPage(final String id, final String url) {
+                          new Thread(() -> {
+                              int status = 0;
+                              String text = "";
+                              try {
+                                  URL u = new URL(url);
+                                  String host = u.getHost() == null ? "" : u.getHost();
+                                  if (!"https".equals(u.getProtocol()) || !host.contains(".") || host.matches("[0-9.]+") || host.equals("localhost")) throw new Exception("not allowed");
+                                  HttpURLConnection c = (HttpURLConnection) u.openConnection();
+                                  c.setInstanceFollowRedirects(true);
+                                  c.setConnectTimeout(20000);
+                                  c.setReadTimeout(25000);
+                                  c.setRequestProperty("User-Agent", "Mozilla/5.0 (Linux; Android 14; Pixel 8) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/130.0 Mobile Safari/537.36");
+                                  c.setRequestProperty("Accept-Language", "en-US,en;q=0.9");
+                                  c.setRequestProperty("Accept", "text/html,application/xhtml+xml,*/*;q=0.8");
+                                  status = c.getResponseCode();
+                                  InputStream in = status >= 400 ? c.getErrorStream() : c.getInputStream();
+                                  if (in != null) {
+                                      try (InputStream i = in) {
+                                          ByteArrayOutputStream b = new ByteArrayOutputStream();
+                                          byte[] buf = new byte[16384];
+                                          int n;
+                                          while ((n = i.read(buf)) > 0 && b.size() < 3000000) b.write(buf, 0, n);
+                                          text = new String(b.toByteArray(), StandardCharsets.UTF_8);
+                                      }
+                                  }
+                              } catch (Exception e) { status = 0; text = ""; }
+                              final String js = "window.__httpDone&&__httpDone(" + JSONObject.quote(id) + "," + status + "," + JSONObject.quote(text) + ")";
+                              runOnUiThread(() -> web.evaluateJavascript(js, null));
                           }).start();
                       }
                       // the one-time read from Notion: the page is not allowed to ask Notion itself, so the phone asks for it

@@ -21,6 +21,15 @@ ipcMain.handle('http', async (e, url, opts) => {
     return { status: res.status, json, text };
   } catch (err) { return { status: 0, json: null, text: String(err && err.message || err) }; }
 });
+// Price checks and competitor specials: fetch a public page the way a browser would. Reading only, https only, never a local address.
+const WEB_UA = 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/130.0 Safari/537.36';
+ipcMain.handle('web', async (e, url) => {
+  try {
+    const u = new URL(String(url)); if (u.protocol !== 'https:' || /^(localhost|\d+\.\d+\.\d+\.\d+|\[.*\])$/.test(u.hostname) || !u.hostname.includes('.')) return { status: 0, text: '' };
+    const res = await fetch(u, { headers: { 'User-Agent': WEB_UA, 'Accept-Language': 'en-US,en;q=0.9', Accept: 'text/html,application/xhtml+xml,*/*;q=0.8' }, redirect: 'follow', signal: AbortSignal.timeout(25000) });
+    const text = (await res.text()).slice(0, 3000000); return { status: res.status, text };
+  } catch (err) { return { status: 0, text: '' }; }
+});
 ipcMain.handle('save-file', async (e, name, text) => {
   const ext = (path.extname(name) || '.json').slice(1);
   const r = await dialog.showSaveDialog(win, { title: 'Save', defaultPath: path.join(cfg.saveDir || app.getPath('documents'), name), filters: [{ name: ext.toUpperCase(), extensions: [ext] }] });

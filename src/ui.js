@@ -195,6 +195,7 @@ function fillLine(i) {
   if (lp.mine) { if (l.price === '' || l.price == null) l.price = lp.mine.price; hints.push('They paid ' + money(lp.mine.price) + ' on ' + niceDate(lp.mine.date)); }
   else if (lp.any) { if (l.price === '' || l.price == null) l.price = lp.any.price; hints.push('Last sold at ' + money(lp.any.price) + ' to ' + (coName(lp.any.company) || 'another customer')); }
   else if (p && p.f.price && (l.price === '' || l.price == null)) { l.price = p.f.price; hints.push('List price'); }
+  const online = priceRec(l.pn); if (online && online.f.n) hints.push('Online about ' + money(online.f.med));
   l.hint = hints.join('. ');
 }
 function resolveQuiet() { const v = vals(); const cur = v.company && DB.get(v.company); if (cur) return cur.id; const hit = DB.all('company').find((c) => (c.f.name || '').toLowerCase() === (v.companyName || '').trim().toLowerCase()); return hit ? hit.id : ''; }

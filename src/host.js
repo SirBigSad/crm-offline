@@ -11,6 +11,8 @@ if (typeof window !== 'undefined' && window.Android && !window.CRMHost) {
     saveFile: (name, text) => { window.Android.saveFile(name, /\.csv$/.test(name) ? 'text/csv' : 'application/json', text); },
     copy: (text) => { window.Android.copyText(text); return true; },
     print: (title) => { window.Android.printPage(title); },
+    // read a public web page (price checks, competitor specials); only https, only reading
+    web: (url) => new Promise((res) => { const id = String(++n); waiting[id] = res; window.Android.fetchPage(id, url); }),
     // the phone's own reader: barcodes, and printed text with where each line sits in the picture
     scan: (jpegBase64, wantText) => new Promise((res) => { const id = String(++n); waiting['s' + id] = res; window.Android.scan(id, jpegBase64, !!wantText); }),
   };
