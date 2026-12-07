@@ -1,0 +1,18 @@
+// Puts the whole app into one file. No dependencies: node build.js
+const fs = require('fs'), path = require('path');
+const read = (f) => fs.readFileSync(path.join(__dirname, 'src', f), 'utf8');
+const build = process.env.GITHUB_RUN_NUMBER || 'dev';
+const js = ['core.js', 'model.js', 'import.js', 'demo.js', 'host.js', 'ui.js', 'screens.js', 'insights.js'].map(read).join('\n') + '\nboot();\n'.replace('__BUILD__', build);
+if (js.includes('</script')) throw new Error('script would break out of its tag');
+const fonts = '<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Barlow:wght@400;500;600;700&family=Barlow+Condensed:wght@500;600;700&display=swap">';
+// The installed apps carry their own copy of the typefaces so they look right with no signal.
+const faces = [['Barlow', 400, 'Barlow-Regular'], ['Barlow', 500, 'Barlow-Medium'], ['Barlow', 600, 'Barlow-SemiBold'], ['Barlow', 700, 'Barlow-Bold'], ['Barlow Condensed', 500, 'BarlowCondensed-Medium'], ['Barlow Condensed', 600, 'BarlowCondensed-SemiBold'], ['Barlow Condensed', 700, 'BarlowCondensed-Bold']];
+const localFonts = '<style>\n' + faces.map(([fam, w, file]) => "@font-face { font-family: '" + fam + "'; font-weight: " + w + "; font-display: swap; src: url('fonts/" + file + ".ttf') format('truetype'); }").join('\n') + '\n</style>';
+const body = (fontTag) => '<title>CRM Offline</title>\n' + fontTag + '\n<style>\n' + read('styles.css') + '</style>\n<div id="app"></div>\n<script>\n(function () {\n"use strict";\n' + js + '\n})();\n</script>\n';
+const inner = body(fonts);
+const page = (b) => '<!doctype html>\n<html lang="en">\n<head>\n<meta charset="utf-8">\n<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">\n</head>\n<body>\n' + b + '</body>\n</html>\n';
+fs.mkdirSync(path.join(__dirname, 'dist'), { recursive: true });
+fs.writeFileSync(path.join(__dirname, 'dist', 'index.html'), page(inner));       // opens in any browser
+fs.writeFileSync(path.join(__dirname, 'dist', 'app.html'), page(body(localFonts)));   // goes inside the phone and PC apps
+fs.writeFileSync(path.join(__dirname, 'dist', 'preview.html'), inner);
+console.log('built dist/index.html', Math.round(inner.length / 1024) + ' KB');

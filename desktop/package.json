@@ -1,0 +1,21 @@
+{
+  "name": "crm-offline",
+  "productName": "CRM Offline 2",
+  "version": "2.0.0",
+  "description": "Field CRM for parts sales: stops, customers, parts, invoices and quotes, on phone and PC.",
+  "author": "SirBigSad",
+  "license": "UNLICENSED",
+  "private": true,
+  "main": "main.js",
+  "scripts": { "start": "electron .", "smoke": "electron . --smoke", "dist": "electron-builder --win portable nsis --publish never" },
+  "devDependencies": { "electron": "^33.2.0", "electron-builder": "^25.1.8" },
+  "build": {
+    "appId": "com.sirbigsad.crmoffline",
+    "productName": "CRM Offline 2",
+    "files": ["main.js", "preload.js", "icon.png", "app/**"],
+    "directories": { "output": "dist" },
+    "win": { "icon": "icon.png", "target": ["portable", "nsis"] },
+    "portable": { "artifactName": "CRMOffline2.exe" },
+    "nsis": { "artifactName": "CRMOffline2-Setup.exe", "oneClick": true, "perMachine": false, "shortcutName": "CRM Offline 2" }
+  }
+}

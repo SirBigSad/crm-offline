@@ -1,0 +1,88 @@
+// CRM Offline for PC: one window showing the same page as the phone app.
+const { app, BrowserWindow, ipcMain, dialog, shell, Menu } = require('electron');
+const fs = require('fs'), path = require('path');
+const SMOKE = process.argv.includes('--smoke');
+const cfgFile = () => path.join(app.getPath('userData'), 'window.json');
+const readCfg = () => { try { return JSON.parse(fs.readFileSync(cfgFile(), 'utf8')); } catch (e) { return {}; } };
+const writeCfg = (c) => { try { fs.writeFileSync(cfgFile(), JSON.stringify(c)); } catch (e) {} };
+let win = null, cfg = {};
+
+if (SMOKE) app.setPath('userData', path.join(app.getPath('temp'), 'crm-offline-smoke-' + Date.now()));
+else if (!app.requestSingleInstanceLock()) app.quit();
+app.on('second-instance', () => { if (win) { if (win.isMinimized()) win.restore(); win.focus(); } });
+
+// Only these two services are reachable through the PC side; everything else the page does itself.
+const ALLOWED = ['https://api.notion.com/'];
+ipcMain.handle('http', async (e, url, opts) => {
+  if (!ALLOWED.some((a) => String(url).startsWith(a))) return { status: 0, json: null, text: 'That address is not allowed.' };
+  try {
+    const res = await fetch(url, { method: opts.method || 'GET', headers: opts.headers || {}, body: opts.body || undefined, signal: AbortSignal.timeout(30000) });
+    const text = await res.text(); let json = null; try { json = JSON.parse(text); } catch (err) {}
+    return { status: res.status, json, text };
+  } catch (err) { return { status: 0, json: null, text: String(err && err.message || err) }; }
+});
+ipcMain.handle('save-file', async (e, name, text) => {
+  const ext = (path.extname(name) || '.json').slice(1);
+  const r = await dialog.showSaveDialog(win, { title: 'Save', defaultPath: path.join(cfg.saveDir || app.getPath('documents'), name), filters: [{ name: ext.toUpperCase(), extensions: [ext] }] });
+  if (r.canceled || !r.filePath) return false;
+  try { fs.writeFileSync(r.filePath, text, 'utf8'); cfg.saveDir = path.dirname(r.filePath); writeCfg(cfg); return true; } catch (err) { return false; }
+});
+
+const back = () => { if (win) win.webContents.executeJavaScript('window.__back&&window.__back()', true).catch(() => {}); };
+function create() {
+  cfg = readCfg(); const b = cfg.bounds || {};
+  win = new BrowserWindow({ width: b.width || 1360, height: b.height || 880, x: b.x, y: b.y, minWidth: 380, minHeight: 560, show: false, title: 'CRM Offline', autoHideMenuBar: true, icon: path.join(__dirname, 'icon.png'),
+    webPreferences: { preload: path.join(__dirname, 'preload.js'), contextIsolation: false, sandbox: false, nodeIntegration: false, spellcheck: true } });
+  Menu.setApplicationMenu(null);
+  if (!SMOKE) win.once('ready-to-show', () => { if (cfg.maximized) win.maximize(); win.show(); });
+  win.webContents.on('context-menu', (e, p) => {
+    const items = [];
+    (p.dictionarySuggestions || []).slice(0, 5).forEach((w) => items.push({ label: w, click: () => win.webContents.replaceMisspelling(w) }));
+    if (p.misspelledWord) items.push({ type: 'separator' });
+    if (p.isEditable) items.push({ role: 'undo' }, { role: 'redo' }, { type: 'separator' }, { role: 'cut' }, { role: 'copy' }, { role: 'paste' }, { role: 'selectAll' });
+    else if (p.selectionText && p.selectionText.trim()) items.push({ role: 'copy' }, { role: 'selectAll' });
+    if (items.length) Menu.buildFromTemplate(items).popup({ window: win });
+  });
+  // links that leave the app (Google Maps, phone numbers) open in the PC's own browser or phone app
+  const outside = (url) => { if (/^(https?|tel|mailto):/i.test(url)) shell.openExternal(url); };
+  win.webContents.setWindowOpenHandler(({ url }) => { outside(url); return { action: 'deny' }; });
+  win.webContents.on('will-navigate', (e, url) => { if (!/^file:/i.test(url)) { e.preventDefault(); outside(url); } });
+  win.on('app-command', (e, cmd) => { if (cmd === 'browser-backward') back(); });
+  win.webContents.on('before-input-event', (e, k) => {
+    if (k.type !== 'keyDown') return; const c = k.control || k.meta, wc = win.webContents;
+    if (k.alt && k.key === 'ArrowLeft') { e.preventDefault(); back(); }
+    else if (c && (k.key === '=' || k.key === '+')) { e.preventDefault(); wc.setZoomLevel(Math.min(4, wc.getZoomLevel() + 0.5)); }
+    else if (c && k.key === '-') { e.preventDefault(); wc.setZoomLevel(Math.max(-2, wc.getZoomLevel() - 0.5)); }
+    else if (c && k.key === '0') { e.preventDefault(); wc.setZoomLevel(0); }
+    else if (k.key === 'F11') { e.preventDefault(); win.setFullScreen(!win.isFullScreen()); }
+    else if (c && k.shift && k.key.toLowerCase() === 'i' && !app.isPackaged) wc.toggleDevTools();
+  });
+  win.on('close', () => { if (SMOKE) return; cfg.maximized = win.isMaximized(); if (!win.isMaximized() && !win.isFullScreen()) cfg.bounds = win.getBounds(); writeCfg(cfg); });
+  win.loadFile(path.join(__dirname, 'app', 'index.html'));
+  if (SMOKE) smoke();
+}
+// --smoke: open the real window, use it a little, and exit 0 only if it all worked. The build runs this.
+function smoke() {
+  const errors = []; const fail = (m) => { console.error('SMOKE FAILED: ' + m); app.exit(1); };
+  win.webContents.on('console-message', (e, level, msg) => { if (level >= 3) errors.push(msg); });
+  setTimeout(() => fail('timed out'), 60000);
+  win.webContents.once('did-finish-load', async () => {
+    try {
+      const js = (code) => win.webContents.executeJavaScript(code, true), wait = (ms) => new Promise((r) => setTimeout(r, ms));
+      for (let i = 0; i < 50 && !(await js('!!document.querySelector(".ticket")')); i++) await wait(200);
+      if (!(await js('!!document.querySelector(".ticket")'))) return fail('the Today screen never appeared');
+      if (!(await js('typeof window.CRMHost.http === "function" && typeof window.CRMHost.saveFile === "function"'))) return fail('the PC bridge is missing');
+      await js('document.querySelector("#rail [data-tab=customers]").click()'); await wait(200);
+      const n = await js('document.querySelectorAll("#list .row").length'); if (n < 5) return fail('customers list shows ' + n + ' rows');
+      await js('document.querySelector("#list .row").click()'); await wait(200);
+      if (!(await js('!!document.querySelector("#detail .rtabs")'))) return fail('customer page did not open');
+      const blocked = await js('window.CRMHost.http("https://example.com/").then(function (r) { return r.status; })'); if (blocked !== 0) return fail('an address outside the allowed list was fetched');
+      const fam = await js('document.fonts.ready.then(function () { return document.fonts.check("600 20px \\"Barlow Condensed\\""); })');
+      console.log('SMOKE OK: ' + n + ' customers listed, own typeface loaded: ' + fam);
+      if (errors.length) return fail('page errors: ' + errors.join(' | '));
+      app.exit(0);
+    } catch (err) { fail(String(err && err.message || err)); }
+  });
+}
+app.whenReady().then(create);
+app.on('window-all-closed', () => app.quit());

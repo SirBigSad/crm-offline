@@ -1,0 +1,9 @@
+// What the page may ask the PC to do. Kept small on purpose.
+const { ipcRenderer, clipboard } = require('electron');
+window.CRMHost = {
+  // web requests the page itself is not allowed to make (Notion)
+  http: (url, opts) => ipcRenderer.invoke('http', url, opts || {}),
+  // asks where to save, then writes the file; true if it was written
+  saveFile: (name, text) => ipcRenderer.invoke('save-file', name, text),
+  copy: (text) => { clipboard.writeText(String(text)); return true; },
+};

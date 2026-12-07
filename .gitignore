@@ -1,0 +1,10 @@
+dist/
+node_modules/
+desktop/app/
+desktop/dist/
+android/app/
+android/.gradle/
+android/build/
+android/settings.gradle
+android/build.gradle
+android/gradle.properties

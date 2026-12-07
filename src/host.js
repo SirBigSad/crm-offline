@@ -1,0 +1,13 @@
+// ===== host.js — the few things only the installed app can do (the page asks, the phone or PC answers) =====
+// On the PC the app's own preload script provides window.CRMHost. On the phone this wraps the Android side.
+if (typeof window !== 'undefined' && window.Android && !window.CRMHost) {
+  const waiting = {}; let n = 0;
+  window.__httpDone = (id, status, text) => { const done = waiting[id]; delete waiting[id]; if (!done) return; let json = null; try { json = JSON.parse(text); } catch (_) {} done({ status, json, text }); };
+  window.__saveDone = (ok) => toast(ok ? 'Saved' : 'Not saved');
+  window.CRMHost = {
+    // web requests the page itself is not allowed to make (Notion)
+    http: (url, o) => new Promise((res) => { const id = String(++n); waiting[id] = res; window.Android.http(id, (o && o.method) || 'GET', url, JSON.stringify((o && o.headers) || {}), (o && o.body) || ''); }),
+    saveFile: (name, text) => { window.Android.saveFile(name, /\.csv$/.test(name) ? 'text/csv' : 'application/json', text); },
+    copy: (text) => { window.Android.copyText(text); return true; },
+  };
+}

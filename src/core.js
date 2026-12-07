@@ -1,0 +1,335 @@
+// ===== core.js — dates, money, the record store, and sync =====
+// Runs the same in the browser, the phone app, the PC app and in Node tests.
+
+const pad2 = (n) => String(n).padStart(2, '0');
+function dstr(d) { return d.getFullYear() + '-' + pad2(d.getMonth() + 1) + '-' + pad2(d.getDate()); }
+let NOW = () => new Date();              // tests can replace this
+function today() { return dstr(NOW()); }
+function shiftDate(s, days) { const d = new Date(s + 'T12:00:00'); d.setDate(d.getDate() + days); return dstr(d); }
+function daysBetween(a, b) { if (!a || !b) return 0; return Math.round((new Date(b + 'T12:00:00') - new Date(a + 'T12:00:00')) / 86400000); }
+function ymOf(s) { return String(s || '').slice(0, 7); }
+function shiftMonth(ym, n) { const d = new Date(ym + '-15T12:00:00'); d.setMonth(d.getMonth() + n); return dstr(d).slice(0, 7); }
+function money(n) { n = Number(n) || 0; return (n < 0 ? '−$' : '$') + Math.abs(n).toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 }); }
+function moneyShort(n) { n = Number(n) || 0; const a = Math.abs(n); const s = a >= 1e6 ? (a / 1e6).toFixed(1) + 'M' : a >= 1e4 ? Math.round(a / 1e3) + 'k' : a >= 1e3 ? (a / 1e3).toFixed(1) + 'k' : String(Math.round(a)); return (n < 0 ? '−$' : '$') + s; }
+function num(v) { if (typeof v === 'number') return isFinite(v) ? v : 0; const n = parseFloat(String(v == null ? '' : v).replace(/[^0-9.\-]/g, '')); return isFinite(n) ? n : 0; }
+function niceDate(s, opts) {
+  if (!s) return '';
+  const d = new Date(s.slice(0, 10) + 'T12:00:00'); if (isNaN(d)) return s;
+  return d.toLocaleDateString('en-US', opts || { month: 'short', day: 'numeric', year: d.getFullYear() === NOW().getFullYear() ? undefined : 'numeric' });
+}
+function relDay(s) {
+  if (!s) return '';
+  const n = daysBetween(today(), s.slice(0, 10));
+  if (n === 0) return 'today'; if (n === 1) return 'tomorrow'; if (n === -1) return 'yesterday';
+  if (n < 0) return (-n) + ' days ago'; if (n < 7) return 'in ' + n + ' days';
+  return niceDate(s);
+}
+function ago(ms) {
+  if (!ms) return 'never';
+  const m = Math.max(0, Math.round((Date.now() - ms) / 60000));
+  if (m < 1) return 'just now'; if (m < 60) return m + ' min ago';
+  const h = Math.floor(m / 60); if (h < 24) return h + ' hr ago';
+  return Math.floor(h / 24) + ' d ago';
+}
+function uid() {
+  const a = new Uint8Array(12);
+  (globalThis.crypto || require('crypto').webcrypto).getRandomValues(a);
+  return Array.from(a, (b) => b.toString(16).padStart(2, '0')).join('');
+}
+function normPn(s) { return String(s || '').toUpperCase().replace(/[^A-Z0-9]/g, ''); }
+function same(a, b) { return a === b || JSON.stringify(a) === JSON.stringify(b); }
+
+// ---------- Hybrid logical clock ----------
+// Every field edit gets a stamp "time.counter.device". Stamps sort as plain
+// strings, never repeat, and never go backwards even if a device's clock does.
+class Clock {
+  constructor(dev) { this.dev = dev; this.l = 0; this.c = 0; }
+  now() {
+    const p = Date.now();
+    if (p > this.l) { this.l = p; this.c = 0; } else this.c++;
+    return Clock.fmt(this.l, this.c, this.dev);
+  }
+  see(stamp) {
+    if (!stamp) return;
+    const l = parseInt(stamp.slice(0, 9), 36), c = parseInt(stamp.slice(10, 13), 36);
+    // ignore stamps from a device whose clock is wildly ahead (over a day)
+    if (l > Date.now() + 86400000) return;
+    if (l > this.l || (l === this.l && c > this.c)) { this.l = l; this.c = c; }
+  }
+  static fmt(l, c, dev) { return l.toString(36).padStart(9, '0') + '.' + c.toString(36).padStart(3, '0') + '.' + dev; }
+  static at(ms, dev) { return Clock.fmt(Math.max(0, ms), 0, dev); }
+}
+
+// ---------- Store ----------
+// A record: { id, t: type, f: {field: value}, m: {field: stamp} }.
+// Deleting sets the field _del, so a delete syncs and merges like any edit.
+// Everything lives in memory (reads are instant) and is written to disk in
+// the background. Merging is per field, newest stamp wins, so two devices
+// editing different fields of one record both keep their edit.
+class Store {
+  constructor(dev, disk) {
+    this.dev = dev; this.disk = disk || null;
+    this.clock = new Clock(dev);
+    this.recs = new Map(); this.lists = new Map(); this.idx = new Map();
+    this.outbox = new Map();          // id -> Set(fields) changed here, not yet uploaded
+    this.toDisk = new Set(); this.timer = null; this.rev = 0;
+    this.onChange = null;
+  }
+  async load() {
+    if (!this.disk) return;
+    for (const r of await this.disk.loadAll()) { this.recs.set(r.id, r); for (const k in r.m) this.clock.see(r.m[k]); }
+    const ob = await this.disk.kvGet('outbox');
+    if (ob) for (const [id, fs] of ob) this.outbox.set(id, new Set(fs));
+  }
+  // Deleted means: marked deleted, and nothing was edited after that mark. So an edit
+  // made on another device after a delete brings the record back instead of being lost.
+  gone(r) { if (!r.f._del) return false; const d = r.m._del; for (const k in r.m) if (r.m[k] > d) return false; return true; }
+  get(id) { const r = this.recs.get(id); return r && !this.gone(r) ? r : null; }
+  raw(id) { return this.recs.get(id) || null; }
+  all(t) {
+    let l = this.lists.get(t);
+    if (!l) { l = []; for (const r of this.recs.values()) if (r.t === t && !this.gone(r)) l.push(r); this.lists.set(t, l); }
+    return l;
+  }
+  // records of type t grouped by the value of one field (cached until the next change)
+  by(t, field) {
+    const key = t + '|' + field; let m = this.idx.get(key);
+    if (!m) { m = new Map(); for (const r of this.all(t)) { const v = r.f[field]; if (v == null || v === '') continue; let a = m.get(v); if (!a) m.set(v, a = []); a.push(r); } this.idx.set(key, m); }
+    return m;
+  }
+  touch(r, local, fields) {
+    this.lists.delete(r.t); for (const k of this.idx.keys()) if (k.startsWith(r.t + '|')) this.idx.delete(k);
+    this.rev++; this.toDisk.add(r.id);
+    if (local) { let s = this.outbox.get(r.id); if (!s) this.outbox.set(r.id, s = new Set()); for (const k of fields) s.add(k); }
+    if (!this.timer && this.disk) this.timer = setTimeout(() => { this.timer = null; this.flush(); }, 250);
+    if (this.onChange) this.onChange(r, local);
+  }
+  put(t, id, fields) {
+    let r = id ? this.recs.get(id) : null;
+    if (!r) { r = { id: id || uid(), t, f: {}, m: {} }; this.recs.set(r.id, r); }
+    const changed = [];
+    for (const k in fields) {
+      let v = fields[k]; if (v === undefined) continue;
+      if (typeof v === 'string') v = v.trim();
+      if (same(r.f[k], v) && r.m[k]) continue;
+      r.f[k] = v; r.m[k] = this.clock.now(); changed.push(k);
+    }
+    if (changed.length) this.touch(r, true, changed);
+    return r;
+  }
+  del(id) { const r = this.recs.get(id); if (r && !this.gone(r)) { r.f._del = true; r.m._del = this.clock.now(); this.touch(r, true, ['_del']); } }
+  restore(id) { const r = this.recs.get(id); if (r && this.gone(r)) { r.f._del = false; r.m._del = this.clock.now(); this.touch(r, true, ['_del']); } }
+  // Merge a record (or part of one) that came from another device or an import.
+  merge(inc) {
+    let r = this.recs.get(inc.id), changed = false;
+    if (!r) { r = { id: inc.id, t: inc.t, f: {}, m: {} }; this.recs.set(r.id, r); }
+    for (const k in inc.m) {
+      const st = inc.m[k]; this.clock.see(st);
+      if (!r.m[k] || st > r.m[k]) { r.f[k] = inc.f[k]; r.m[k] = st; changed = true; }
+    }
+    if (changed) this.touch(r, false);
+    return changed;
+  }
+  pending() { return this.outbox.size; }
+  // the changed fields of every record waiting to upload
+  takeOutbox() {
+    const out = [];
+    for (const [id, fs] of this.outbox) {
+      const r = this.recs.get(id); if (!r) continue;
+      const p = { id, t: r.t, f: {}, m: {} };
+      for (const k of fs) { p.f[k] = r.f[k]; p.m[k] = r.m[k]; }
+      out.push(p);
+    }
+    return out;
+  }
+  // forget what was uploaded, unless it changed again while uploading
+  sent(parts) {
+    for (const p of parts) {
+      const s = this.outbox.get(p.id), r = this.recs.get(p.id); if (!s || !r) continue;
+      for (const k in p.m) if (r.m[k] === p.m[k]) s.delete(k);
+      if (!s.size) this.outbox.delete(p.id);
+    }
+    this.saveOutbox();
+  }
+  saveOutbox() { if (this.disk) return this.disk.kvSet('outbox', [...this.outbox].map(([id, s]) => [id, [...s]])); }
+  async flush() {
+    if (this.flushing) { await this.flushing; }
+    return (this.flushing = this._flush().finally(() => { this.flushing = null; }));
+  }
+  async _flush() {
+    if (!this.disk || !this.toDisk.size) return;
+    const ids = [...this.toDisk]; this.toDisk.clear();
+    try { await this.disk.saveRecs(ids.map((id) => this.recs.get(id)).filter(Boolean)); await this.saveOutbox(); if (this.disk.wantsPack()) await this.disk.pack(this.snapshot()); }
+    catch (e) { for (const id of ids) this.toDisk.add(id); throw e; }
+  }
+  snapshot() { return [...this.recs.values()]; }
+  // remove records outright (sample data only: these never synced, so no delete needs to travel)
+  purge(test) {
+    const ids = []; for (const r of this.recs.values()) if (test(r)) ids.push(r.id);
+    for (const id of ids) { this.recs.delete(id); this.outbox.delete(id); this.toDisk.delete(id); }
+    this.lists.clear(); this.idx.clear(); this.rev++;
+    if (this.disk) { this.disk.delRecs(ids); this.saveOutbox(); }
+    return ids.length;
+  }
+  wipe() { this.recs.clear(); this.lists.clear(); this.idx.clear(); this.outbox.clear(); this.rev++; }
+}
+
+// ---------- Disk: IndexedDB, with an in-memory stand-in ----------
+class MemDisk {
+  constructor() { this.r = new Map(); this.k = new Map(); }
+  async loadAll() { return [...this.r.values()].map((x) => JSON.parse(x)); }
+  async saveRecs(rs) { for (const r of rs) this.r.set(r.id, JSON.stringify(r)); }
+  async kvGet(k) { const v = this.k.get(k); return v === undefined ? null : JSON.parse(v); }
+  async kvSet(k, v) { this.k.set(k, JSON.stringify(v)); }
+  async delRecs(ids) { for (const id of ids) this.r.delete(id); }
+  wantsPack() { return false; }
+}
+// Records are kept two ways: a packed copy of everything (a few big blocks, quick to read at
+// start-up) plus a small pile of the records changed since. When the pile grows, both are
+// rewritten together in one all-or-nothing step.
+class IdbDisk {
+  constructor(name) { this.name = name; this.db = null; this.loose = 0; }
+  open() {
+    return new Promise((res, rej) => {
+      const q = indexedDB.open(this.name, 2);
+      q.onupgradeneeded = () => { const d = q.result; for (const n of ['recs', 'kv', 'pack']) if (!d.objectStoreNames.contains(n)) d.createObjectStore(n, n === 'recs' ? { keyPath: 'id' } : undefined); };
+      q.onsuccess = () => { this.db = q.result; res(this); }; q.onerror = () => rej(q.error);
+    });
+  }
+  tx(stores, mode, fn) {
+    return new Promise((res, rej) => {
+      const t = this.db.transaction(stores, mode); const out = fn(typeof stores === 'string' ? t.objectStore(stores) : t);
+      t.oncomplete = () => res(out && out.result); t.onerror = () => rej(t.error); t.onabort = () => rej(t.error);
+    });
+  }
+  async loadAll() {
+    const packs = await this.tx('pack', 'readonly', (s) => s.getAll()), loose = await this.tx('recs', 'readonly', (s) => s.getAll());
+    const m = new Map(); for (const p of packs || []) for (const r of JSON.parse(p)) m.set(r.id, r);
+    for (const r of loose) { if (r.gone) m.delete(r.id); else m.set(r.id, r); }
+    this.loose = loose.length; return [...m.values()];
+  }
+  saveRecs(rs) { this.loose += rs.length; return this.tx('recs', 'readwrite', (s) => { for (const r of rs) s.put(r); }); }
+  delRecs(ids) { this.loose += ids.length; return this.tx('recs', 'readwrite', (s) => { for (const id of ids) s.put({ id, gone: true }); }); }
+  wantsPack() { return this.loose > 2500; }
+  pack(all) {
+    this.loose = 0;
+    return this.tx(['pack', 'recs'], 'readwrite', (t) => { const p = t.objectStore('pack'); p.clear(); t.objectStore('recs').clear(); for (let i = 0, n = 0; i < all.length; i += 4000) p.put(JSON.stringify(all.slice(i, i + 4000)), n++); });
+  }
+  async kvGet(k) { const v = await this.tx('kv', 'readonly', (s) => s.get(k)); return v === undefined ? null : v; }
+  kvSet(k, v) { return this.tx('kv', 'readwrite', (s) => { s.put(v, k); }); }
+}
+
+// ---------- Sync ----------
+// Each device only ever ADDS small change files under its own folder, so two
+// devices can never overwrite each other's upload. Reading every other
+// device's files and merging per field always ends in the same result on
+// every device, whatever order the files arrive in. Nothing "needs a
+// decision" and a half-finished sync is safe to simply run again.
+const SYNC_CHUNK = 1500, SYNC_COMPACT_AT = 30;
+class Sync {
+  constructor(store, transport, kv) {
+    this.store = store; this.t = transport; this.kv = kv;
+    this.seen = new Set(); this.seq = 0; this.lastOk = 0; this.busy = null; this.error = '';
+  }
+  async init() {
+    const s = (await this.kv.kvGet('sync')) || {};
+    this.seen = new Set(s.seen || []); this.seq = s.seq || 0; this.lastOk = s.lastOk || 0;
+  }
+  save() { return this.kv.kvSet('sync', { seen: [...this.seen], seq: this.seq, lastOk: this.lastOk }); }
+  run(onProgress) {
+    if (!this.busy) this.busy = this._run(onProgress || (() => {})).finally(() => { this.busy = null; });
+    return this.busy;
+  }
+  async _run(prog) {
+    try {
+      const mine = 'changes/' + this.store.dev + '/';
+      const files = (await this.t.list()).filter((f) => /^changes\/[^/]+\/\d+\.json$/.test(f.path)).sort((a, b) => a.path < b.path ? -1 : 1);
+      // 1. pull
+      const todo = files.filter((f) => !f.path.startsWith(mine) && !this.seen.has(f.path));
+      let got = 0, n = 0;
+      for (const f of todo) {
+        prog('Downloading ' + (++n) + ' of ' + todo.length);
+        const data = await this.t.get(f.path);
+        for (const r of (data && data.recs) || []) if (this.store.merge(r)) got++;
+        this.seen.add(f.path);
+      }
+      const live = new Set(files.map((f) => f.path));
+      for (const p of [...this.seen]) if (!live.has(p)) this.seen.delete(p);
+      // 2. push (own seq continues past anything already on the server)
+      const own = files.filter((f) => f.path.startsWith(mine));
+      for (const f of own) this.seq = Math.max(this.seq, parseInt(f.path.slice(mine.length), 10) || 0);
+      const parts = this.store.takeOutbox();
+      let sent = 0;
+      for (let i = 0; i < parts.length; i += SYNC_CHUNK) {
+        const chunk = parts.slice(i, i + SYNC_CHUNK);
+        prog('Uploading ' + Math.min(i + SYNC_CHUNK, parts.length) + ' of ' + parts.length);
+        await this.t.put(mine + String(++this.seq).padStart(6, '0') + '.json', { v: 1, dev: this.store.dev, recs: chunk });
+        this.store.sent(chunk); sent += chunk.length; await this.save();
+      }
+      // 3. tidy: fold many small files into one full copy
+      if (own.length + Math.ceil(parts.length / SYNC_CHUNK) > SYNC_COMPACT_AT) {
+        prog('Tidying up');
+        const all = this.store.snapshot();
+        for (let i = 0; i < all.length; i += SYNC_CHUNK) await this.t.put(mine + String(++this.seq).padStart(6, '0') + '.json', { v: 1, dev: this.store.dev, full: true, recs: all.slice(i, i + SYNC_CHUNK) });
+        for (const f of own) await this.t.del(f);
+      }
+      await this.store.flush();
+      this.lastOk = Date.now(); this.error = ''; await this.save();
+      return { ok: true, got, sent };
+    } catch (e) {
+      this.error = plainSyncError(e); await this.save().catch(() => {});
+      return { ok: false, error: this.error };
+    }
+  }
+}
+function plainSyncError(e) {
+  const s = (e && e.status) || 0, m = String((e && e.message) || e);
+  if (s === 401) return 'The sync key was not accepted. Check it in Settings.';
+  if (s === 403) return 'The sync key is not allowed to write to that storage. It needs read and write access to Contents.';
+  if (s === 404) return 'Sync storage not found. Check the name in Settings and that the key can see it.';
+  if (/Failed to fetch|NetworkError|network|ENOTFOUND|timeout/i.test(m)) return 'No connection. Your changes are saved here and will upload when you are back online.';
+  return m;
+}
+
+// In-memory transport: used by tests and by "two devices" simulations.
+class MemTransport {
+  constructor(shared) { this.files = shared || new Map(); this.fail = null; }
+  async list() { if (this.fail) throw this.fail(); return [...this.files.keys()].map((path) => ({ path })); }
+  async get(path) { if (this.fail) throw this.fail(); return JSON.parse(this.files.get(path)); }
+  async put(path, data) { if (this.fail) throw this.fail(); this.files.set(path, JSON.stringify(data)); }
+  async del(f) { this.files.delete(f.path); }
+}
+
+// A private GitHub repository as the meeting point between phone and PC.
+class GitHubTransport {
+  constructor(repo, token, fetchFn) { this.repo = repo.trim().replace(/^https?:\/\/github\.com\//, '').replace(/\.git$/, '').replace(/\/$/, ''); this.token = token.trim(); this.fetch = fetchFn || ((u, o) => fetch(u, o)); this.branch = null; }
+  async api(path, opts, raw) {
+    const res = await this.fetch('https://api.github.com/repos/' + this.repo + path, Object.assign({}, opts, {
+      headers: Object.assign({ Authorization: 'Bearer ' + this.token, Accept: raw ? 'application/vnd.github.raw+json' : 'application/vnd.github+json', 'X-GitHub-Api-Version': '2022-11-28' }, opts && opts.body ? { 'Content-Type': 'application/json' } : {})
+    }));
+    if (!res.ok) { let msg = 'GitHub ' + res.status; try { msg += ': ' + (await res.json()).message; } catch (_) {} const e = new Error(msg); e.status = res.status; throw e; }
+    return res;
+  }
+  async list() {
+    if (!this.branch) this.branch = (await (await this.api('')).json()).default_branch || 'main';
+    try {
+      const j = await (await this.api('/git/trees/' + encodeURIComponent(this.branch) + '?recursive=1')).json();
+      return (j.tree || []).filter((e) => e.type === 'blob').map((e) => ({ path: e.path, sha: e.sha }));
+    } catch (e) { if (e.status === 409 || e.status === 404) return []; throw e; }   // brand-new empty repo
+  }
+  async get(path) { return (await this.api('/contents/' + path, {}, true)).json(); }
+  async put(path, data) {
+    const bytes = new TextEncoder().encode(JSON.stringify(data)); let bin = '';
+    for (let i = 0; i < bytes.length; i += 0x8000) bin += String.fromCharCode.apply(null, bytes.subarray(i, i + 0x8000));
+    const body = JSON.stringify({ message: 'sync ' + path, content: btoa(bin) });
+    for (let tries = 0; ; tries++) {
+      try { await this.api('/contents/' + path, { method: 'PUT', body }); return; }
+      catch (e) {
+        if (e.status === 422) return;                      // this exact file is already there (a retry after a dropped reply)
+        if (e.status === 409 && tries < 4) { await new Promise((r) => setTimeout(r, 400 * (tries + 1))); continue; }   // the other device committed at the same moment
+        throw e;
+      }
+    }
+  }
+  async del(f) { try { await this.api('/contents/' + f.path, { method: 'DELETE', body: JSON.stringify({ message: 'tidy ' + f.path, sha: f.sha }) }); } catch (e) { if (e.status !== 404 && e.status !== 409) throw e; } }
+}

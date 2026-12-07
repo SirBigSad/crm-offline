@@ -1,0 +1,92 @@
+const assert = require('assert'); const X = require('./load')();
+const { Store, MemDisk, Sync, MemTransport, Clock } = X;
+let n = 0; const ok = (name) => console.log('  ok ' + (++n) + ' ' + name);
+const view = (s) => JSON.stringify([...s.recs.values()].map((r) => [r.id, r.t, Object.entries(r.f).sort(), Object.entries(r.m).sort()]).sort());
+async function dev(name, files) { const d = new MemDisk(), s = new Store(name, d); await s.load(); const t = new MemTransport(files), y = new Sync(s, t, d); await y.init(); return { s, y, t, d }; }
+const tick = () => new Promise((r) => setTimeout(r, 2));
+(async () => {
+  // 1 different fields of one record, edited on two devices, both survive
+  let files = new Map(), A = await dev('pc', files), B = await dev('phone', files);
+  const c = A.s.put('company', null, { name: 'Hartke', phone: '1' }); await A.y.run(); await B.y.run();
+  assert.equal(B.s.get(c.id).f.name, 'Hartke');
+  A.s.put('company', c.id, { phone: '260-555' }); B.s.put('company', c.id, { city: 'Fremont' });
+  await A.y.run(); await B.y.run(); await A.y.run();
+  assert.equal(A.s.get(c.id).f.city, 'Fremont'); assert.equal(B.s.get(c.id).f.phone, '260-555'); assert.equal(view(A.s), view(B.s)); ok('edits to different fields both kept');
+  // 2 same field: the later edit wins everywhere
+  A.s.put('company', c.id, { phone: 'old' }); await tick(); B.s.put('company', c.id, { phone: 'new' });
+  await B.y.run(); await A.y.run(); await B.y.run();
+  assert.equal(A.s.get(c.id).f.phone, 'new'); assert.equal(view(A.s), view(B.s)); ok('same field: later edit wins on both');
+  // 3 delete on one, edit on the other afterwards brings it back; delete last keeps it deleted
+  A.s.del(c.id); await tick(); B.s.put('company', c.id, { notes: 'still here' }); await A.y.run(); await B.y.run(); await A.y.run();
+  assert.ok(A.s.get(c.id) && B.s.get(c.id)); B.s.del(c.id); await B.y.run(); await A.y.run(); assert.equal(A.s.get(c.id), null); ok('delete and edit merge the same way on both');
+  // 4 connection drops in the middle of an upload: nothing lost, nothing doubled
+  const p = A.s.put('part', null, { pn: 'K093-1215' });
+  let calls = 0; A.t.put = async function (path, data) { if (++calls === 1) { this.files.set(path, JSON.stringify(data)); throw new Error('Failed to fetch'); } this.files.set(path, JSON.stringify(data)); };
+  let r = await A.y.run(); assert.equal(r.ok, false); assert.equal(A.s.pending(), 1); assert.match(r.error, /No connection/);
+  r = await A.y.run(); assert.equal(r.ok, true); assert.equal(A.s.pending(), 0); await B.y.run();
+  assert.equal(B.s.all('part').length, 1); assert.equal(B.s.get(p.id).f.pn, 'K093-1215'); ok('dropped connection mid-upload is safe to retry');
+  // 5 restart: outbox and sync position survive
+  B.s.put('note', null, { text: 'written offline' }); await B.s.flush();
+  const s2 = new Store('phone', B.d); await s2.load(); assert.equal(s2.pending(), 1);
+  const y2 = new Sync(s2, new MemTransport(files), B.d); await y2.init(); r = await y2.run(); assert.equal(r.sent, 1); assert.equal(r.got, 0); await A.y.run();
+  assert.equal(A.s.all('note').length, 1); ok('changes made offline upload after a restart');
+  // 6 fuzz: three devices, random edits, random sync order, must all end identical
+  for (let round = 0; round < 25; round++) {
+    files = new Map(); const D = [await dev('a', files), await dev('b', files), await dev('c', files)]; const ids = [];
+    let seed = round * 7919 + 1; const rnd = () => { seed = (seed * 1103515245 + 12345) & 0x7fffffff; return seed / 0x7fffffff; };
+    for (let i = 0; i < 120; i++) {
+      const d = D[Math.floor(rnd() * 3)], x = rnd();
+      if (x < 0.25 || !ids.length) ids.push(d.s.put('company', null, { name: 'c' + i }).id);
+      else if (x < 0.7) { const id = ids[Math.floor(rnd() * ids.length)]; if (d.s.raw(id)) d.s.put('company', id, { [['name', 'phone', 'city'][Math.floor(rnd() * 3)]]: 'v' + i }); }
+      else if (x < 0.8) { const id = ids[Math.floor(rnd() * ids.length)]; if (d.s.raw(id)) d.s.del(id); }
+      else await d.y.run();
+      if (i % 9 === 0) await tick();
+    }
+    for (let k = 0; k < 2; k++) for (const d of D) await d.y.run();
+    assert.equal(view(D[0].s), view(D[1].s)); assert.equal(view(D[1].s), view(D[2].s));
+    for (const d of D) assert.equal(d.s.pending(), 0);
+  }
+  ok('25 random three-device runs all end identical');
+  // 7 many syncs fold into a full copy; a brand-new device still gets everything
+  files = new Map(); A = await dev('pc', files);
+  for (let i = 0; i < 40; i++) { A.s.put('part', null, { pn: 'PN' + i }); await A.y.run(); }
+  assert.ok(files.size < 15, 'folded, files=' + files.size);
+  const N = await dev('newphone', files); await N.y.run(); assert.equal(N.s.all('part').length, 40);
+  B = await dev('late', files); await B.y.run(); assert.equal(view(B.s), view(N.s)); ok('tidy-up keeps everything for a new device');
+  // 8 import from the old app, twice, with a local edit in between
+  const s = new Store('pc', new MemDisk()); X.setDB(s);
+  const page = (id, title, props, edited) => ({ id, title, raw: { id, last_edited_time: edited, properties: Object.assign({ Name: { type: 'title', title: [{ plain_text: title }] } }, props) } });
+  const co = page('aaaa-1111', 'Damiron', { Address: { type: 'rich_text', rich_text: [{ plain_text: '401 S Main St' }] }, City: { type: 'select', select: { name: 'Fremont' } }, Phone: { type: 'phone_number', phone_number: '260-555-0100' }, Territory: { type: 'select', select: { name: 'North' } } }, '2026-11-01T10:00:00.000Z');
+  const inv = page('bbbb-2222', 'P718400', { Issued: { type: 'date', date: { start: '2026-11-14' } }, Total: { type: 'number', number: 500 }, Company: { type: 'relation', relation: [{ id: 'aaaa-1111' }] } }, '2026-11-14T10:00:00.000Z');
+  const line = page('cccc-3333', 'Air dryer', { 'Part Number': { type: 'rich_text', rich_text: [{ plain_text: 'K093-1215' }] }, Qty: { type: 'number', number: 2 }, 'Unit Price': { type: 'number', number: 64.5 }, Invoice: { type: 'relation', relation: [{ id: 'bbbb-2222' }] } }, '2026-11-14T10:00:00.000Z');
+  const act = page('dddd-4444', 'Visit — Damiron', { 'Follow-up Date': { type: 'date', date: { start: '2026-11-20T09:00:00.000-05:00' } }, Done: { type: 'checkbox', checkbox: false }, Company: { type: 'relation', relation: [{ id: 'aaaa-1111' }] } }, '2026-11-14T10:00:00.000Z');
+  const meta = { entries: { deliveries: { v: JSON.stringify([{ id: 's1', driver: 'Pedro', customer: 'aaaa-1111', customerName: 'Damiron', date: '2026-11-16', note: 'dock 4', delivered: true }]), ts: 5 }, logins: { v: JSON.stringify([{ id: 'l1', name: 'Paccar portal', username: 'p', password: 'x' }]), ts: 5 } } };
+  const filesIn = [{ name: 'Companies.json', text: JSON.stringify({ title: 'Companies', pages: [co] }) }, { name: 'Invoices.json', text: JSON.stringify({ title: 'Invoices', pages: [inv] }) }, { name: 'lines.json', text: JSON.stringify({ title: 'Invoice Line Items', pages: [line] }) }, { name: 'act.json', text: JSON.stringify({ title: 'Activities', pages: [act] }) }, { name: 'deals.json', text: JSON.stringify({ title: '🏷️ Competitor Deals', pages: [page('eeee', 'FleetPride flyer', {}, '2026-11-01T10:00:00.000Z')] }) }, { name: 'linkmeta.json', text: JSON.stringify(meta) }, { name: 'junk.json', text: '{oops' }];
+  let rep = X.importFiles(filesIn);
+  assert.deepEqual(rep.map((x) => x.kind || x.error || x.what), ['company', 'invoice', 'line', 'activity', 'misc', 'Stops, notes and logins', 'Not a data file this app can read']);
+  const C = s.get('aaaa1111'); assert.equal(C.f.name, 'Damiron'); assert.equal(C.f.city, 'Fremont'); assert.equal(C.f.x.Territory, 'North');
+  assert.equal(s.get('bbbb2222').f.company, 'aaaa1111'); assert.equal(s.get('bbbb2222').f.total, 500); assert.equal(s.get('dddd4444').f.followUp, '2026-11-20');
+  assert.equal(X.lastPrice('k0931215', 'aaaa1111').mine.price, 64.5); assert.equal(X.stopsOn('2026-11-16')[0].f.status, 'done'); assert.equal(s.all('login').length, 1);
+  assert.equal(s.pending(), 0, 'imports are not queued as local edits');
+  s.put('company', 'aaaa1111', { phone: '260-555-9999' }); const before = s.recs.size; rep = X.importFiles(filesIn);
+  assert.equal(s.recs.size, before); assert.equal(s.get('aaaa1111').f.phone, '260-555-9999'); ok('old data imports, re-import makes no duplicates and keeps local edits');
+  // 9 route order beats the order stops were typed in
+  const pts = [[41.72, -84.93], [41.35, -85.05], [41.67, -85.04], [41.93, -85.0], [41.63, -85.02], [41.51, -84.31], [41.67, -84.33]].map(([lat, lng]) => ({ lat, lng })), home = { lat: 41.7306, lng: -84.9327 };
+  const o = X.bestOrder(pts, home, home), naive = X.pathMiles([home, ...pts, home]), best = X.pathMiles([home, ...o.map((i) => pts[i]), home]);
+  assert.equal(new Set(o).size, pts.length); assert.ok(best < naive * 0.8, best + ' vs ' + naive); ok('route order: ' + Math.round(naive) + ' mi typed order -> ' + Math.round(best) + ' mi');
+  // 10 sample data, the needs-you list, moving a stop, search, clearing samples
+  const d2 = new Store('pc', new MemDisk()); X.setDB(d2); X.loadDemo();
+  assert.ok(d2.all('company').length === 14 && d2.all('invoice').length > 80 && d2.pending() === 0);
+  const needs = X.needsYou(); assert.ok(needs.length >= 5); assert.ok(needs[0].pri >= needs[needs.length - 1].pri); assert.ok(needs.some((x) => x.kind === 'winback') && needs.some((x) => x.kind === 'follow'));
+  const day = X.stopsOn(X.today()); X.moveStop(X.today(), day[4].id, 2); assert.equal(X.stopsOn(X.today())[2].id, day[4].id); assert.equal(d2.pending(), 1);
+  assert.equal(X.searchAll('k093 1215')[0].f.pn, 'K093-1215'); assert.equal(X.searchAll('lakeland')[0].f.name, 'Lakeland Aggregates'); assert.equal(X.followSuper('4720').f.pn, '4720Q');
+  const res = X.optimizeDay(X.today()); assert.equal(res.missing, 0);
+  // merge a duplicate customer: its invoices and logs move, missing fields fill in, the copy goes away
+  const keepId = d2.all('company').find((c) => c.f.name === 'Hartke Hauling').id, invBefore = (d2.by('invoice', 'company').get(keepId) || []).length;
+  const dup = d2.put('company', null, { name: 'Hartke Hauling Inc', email: 'parts@hartke.example' }); d2.put('invoice', null, { number: 'X1', company: dup.id, date: X.today(), total: 10 }); d2.put('activity', null, { company: dup.id, text: 'call', date: X.today() });
+  assert.ok(X.dupGroups().some((g) => g.list.length === 2 && g.why === 'same name')); X.mergeCompanies(keepId, dup.id);
+  assert.equal(d2.get(dup.id), null); assert.equal(d2.by('invoice', 'company').get(keepId).length, invBefore + 1); assert.equal(d2.get(keepId).f.email, 'parts@hartke.example'); assert.equal(X.dupGroups().length, 0);
+  assert.match(X.csvOf('company').split('\n')[0], /^name,type,address/); assert.equal(X.csvOf('invoice').split('\n').length, d2.all('invoice').length + 1); ok('merge duplicates, export');
+  X.clearDemo(); assert.equal(d2.all('company').length, 0); ok('sample data, needs-you list, stops, search');
+  console.log('all ' + n + ' passed');
+})().catch((e) => { console.error('FAILED', e); process.exit(1); });

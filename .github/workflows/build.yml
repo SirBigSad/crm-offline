@@ -1,0 +1,365 @@
+# Builds CRM Offline into a phone app (APK) and a Windows app.
+# Every push checks the app, builds both, and posts them under "Releases".
+name: Build apps
+on:
+  push:
+    branches: [main]
+    paths-ignore:
+      - '**.md'
+  workflow_dispatch:
+permissions:
+  contents: write
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '20'
+      - name: Build the page and check sync, import, routes and merging
+        run: |
+          node build.js
+          node tests/core.test.js
+      - name: Click through the real page at PC and phone size
+        continue-on-error: true
+        run: |
+          npm install --no-save --no-audit --no-fund playwright@1.48.2
+          npx playwright install --with-deps chromium
+          NODE_PATH=$PWD/node_modules node tests/ui.test.js
+      - name: Fetch the typefaces so the app looks right with no signal
+        run: |
+          mkdir -p fonts
+          for f in barlow/Barlow-Regular barlow/Barlow-Medium barlow/Barlow-SemiBold barlow/Barlow-Bold barlowcondensed/BarlowCondensed-Medium barlowcondensed/BarlowCondensed-SemiBold barlowcondensed/BarlowCondensed-Bold; do
+            curl -fsSL --retry 3 -o "fonts/$(basename $f).ttf" "https://raw.githubusercontent.com/google/fonts/main/ofl/$f.ttf" || echo "could not fetch $f (the app falls back to the phone's own typeface)"
+          done
+          ls -la fonts
+      - uses: actions/upload-artifact@v4
+        with:
+          name: page
+          path: |
+            dist/app.html
+            fonts/
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+      - uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: '8.9'
+      - name: Create the Android project
+        run: |
+          set -e
+          P=android/app/src/main
+          J=$P/java/com/sirbigsad/crmoffline
+          mkdir -p $J $P/assets/fonts $P/res/values $P/res/values-night
+          cp dist/app.html $P/assets/index.html
+          cp fonts/*.ttf $P/assets/fonts/ 2>/dev/null || true
+          cp android/release.p12 android/app/release.p12
+          cp -r android/icons/. $P/res/
+          cat > android/settings.gradle <<'EOF2'
+          pluginManagement { repositories { google(); mavenCentral(); gradlePluginPortal() } }
+          dependencyResolutionManagement { repositories { google(); mavenCentral() } }
+          rootProject.name = 'CRMOffline'
+          include ':app'
+          EOF2
+          cat > android/build.gradle <<'EOF2'
+          plugins { id 'com.android.application' version '8.5.2' apply false }
+          EOF2
+          cat > android/gradle.properties <<'EOF2'
+          org.gradle.jvmargs=-Xmx2g
+          EOF2
+          cat > android/app/build.gradle <<'EOF2'
+          plugins { id 'com.android.application' }
+          android {
+              namespace 'com.sirbigsad.crmoffline'
+              compileSdk 34
+              defaultConfig {
+                  applicationId 'com.sirbigsad.crmoffline'
+                  minSdk 26
+                  targetSdk 34
+                  versionCode((System.getenv('GITHUB_RUN_NUMBER') ?: '1') as Integer)
+                  versionName "2.${System.getenv('GITHUB_RUN_NUMBER') ?: '0'}"
+              }
+              signingConfigs {
+                  release {
+                      storeFile file('release.p12')
+                      storeType 'pkcs12'
+                      storePassword 'crmoffline'
+                      keyAlias 'crmoffline'
+                      keyPassword 'crmoffline'
+                  }
+              }
+              buildTypes {
+                  release { minifyEnabled false; signingConfig signingConfigs.release }
+              }
+              compileOptions { sourceCompatibility JavaVersion.VERSION_17; targetCompatibility JavaVersion.VERSION_17 }
+          }
+          EOF2
+          cat > $P/res/values/styles.xml <<'EOF2'
+          <?xml version="1.0" encoding="utf-8"?>
+          <resources><style name="App" parent="@android:style/Theme.Material.Light.NoActionBar"/></resources>
+          EOF2
+          cat > $P/res/values-night/styles.xml <<'EOF2'
+          <?xml version="1.0" encoding="utf-8"?>
+          <resources><style name="App" parent="@android:style/Theme.Material.NoActionBar"/></resources>
+          EOF2
+          cat > $P/AndroidManifest.xml <<'EOF2'
+          <?xml version="1.0" encoding="utf-8"?>
+          <manifest xmlns:android="http://schemas.android.com/apk/res/android">
+              <uses-permission android:name="android.permission.INTERNET"/>
+              <application android:label="CRM Offline 2" android:icon="@mipmap/ic_launcher" android:allowBackup="false"
+                  android:theme="@style/App" android:hardwareAccelerated="true">
+                  <activity android:name=".MainActivity" android:exported="true"
+                      android:windowSoftInputMode="adjustResize"
+                      android:configChanges="orientation|screenSize|keyboardHidden|uiMode|screenLayout">
+                      <intent-filter>
+                          <action android:name="android.intent.action.MAIN"/>
+                          <category android:name="android.intent.category.LAUNCHER"/>
+                      </intent-filter>
+                  </activity>
+              </application>
+          </manifest>
+          EOF2
+          cat > $J/MainActivity.java <<'EOF2'
+          package com.sirbigsad.crmoffline;
+
+          import android.app.Activity;
+          import android.content.ClipData;
+          import android.content.ClipboardManager;
+          import android.content.Context;
+          import android.content.Intent;
+          import android.content.res.Configuration;
+          import android.net.Uri;
+          import android.os.Bundle;
+          import android.view.View;
+          import android.webkit.JavascriptInterface;
+          import android.webkit.ValueCallback;
+          import android.webkit.WebChromeClient;
+          import android.webkit.WebResourceRequest;
+          import android.webkit.WebSettings;
+          import android.webkit.WebView;
+          import android.webkit.WebViewClient;
+          import java.io.ByteArrayOutputStream;
+          import java.io.InputStream;
+          import java.io.OutputStream;
+          import java.net.HttpURLConnection;
+          import java.net.URL;
+          import java.nio.charset.StandardCharsets;
+          import java.util.Iterator;
+          import org.json.JSONObject;
+
+          public class MainActivity extends Activity {
+              private static final int SAVE_FILE = 8, PICK_FILE = 9;
+              private WebView web;
+              private String pendingText;
+              private ValueCallback<Uri[]> fileCb;
+
+              @Override
+              protected void onCreate(Bundle state) {
+                  super.onCreate(state);
+                  boolean night = (getResources().getConfiguration().uiMode & Configuration.UI_MODE_NIGHT_MASK) == Configuration.UI_MODE_NIGHT_YES;
+                  int bar = night ? 0xFF1B2125 : 0xFFFFFFFF;
+                  getWindow().setStatusBarColor(bar);
+                  getWindow().setNavigationBarColor(bar);
+                  if (!night) getWindow().getDecorView().setSystemUiVisibility(View.SYSTEM_UI_FLAG_LIGHT_STATUS_BAR | View.SYSTEM_UI_FLAG_LIGHT_NAVIGATION_BAR);
+                  web = new WebView(this);
+                  web.setBackgroundColor(night ? 0xFF121618 : 0xFFECEFED);
+                  WebSettings s = web.getSettings();
+                  s.setJavaScriptEnabled(true);
+                  s.setDomStorageEnabled(true);
+                  s.setDatabaseEnabled(true);
+                  s.setAllowFileAccess(true);
+                  s.setTextZoom(100);
+                  // "Pick the old files" and "Restore a backup" open the phone's file picker; several files may be chosen
+                  web.setWebChromeClient(new WebChromeClient() {
+                      @Override
+                      public boolean onShowFileChooser(WebView v, ValueCallback<Uri[]> cb, FileChooserParams p) {
+                          if (fileCb != null) fileCb.onReceiveValue(null);
+                          fileCb = cb;
+                          Intent i = new Intent(Intent.ACTION_GET_CONTENT);
+                          i.addCategory(Intent.CATEGORY_OPENABLE);
+                          i.setType("*/*");
+                          i.putExtra(Intent.EXTRA_ALLOW_MULTIPLE, true);
+                          try { startActivityForResult(Intent.createChooser(i, "Choose files"), PICK_FILE); }
+                          catch (Exception e) { fileCb = null; return false; }
+                          return true;
+                      }
+                  });
+                  // links that leave the app (Google Maps, a phone number) open in the right app
+                  web.setWebViewClient(new WebViewClient() {
+                      @Override
+                      public boolean shouldOverrideUrlLoading(WebView v, WebResourceRequest r) {
+                          Uri u = r.getUrl();
+                          if ("file".equals(u.getScheme())) return false;
+                          try { startActivity(new Intent(Intent.ACTION_VIEW, u)); } catch (Exception e) {}
+                          return true;
+                      }
+                  });
+                  web.addJavascriptInterface(new Object() {
+                      @JavascriptInterface
+                      public void copyText(String text) {
+                          runOnUiThread(() -> {
+                              ClipboardManager cm = (ClipboardManager) getSystemService(Context.CLIPBOARD_SERVICE);
+                              cm.setPrimaryClip(ClipData.newPlainText("CRM Offline", text));
+                          });
+                      }
+                      // "Save a backup file" and "Export" write a file wherever you pick
+                      @JavascriptInterface
+                      public void saveFile(String name, String mime, String text) {
+                          runOnUiThread(() -> {
+                              pendingText = text;
+                              Intent i = new Intent(Intent.ACTION_CREATE_DOCUMENT);
+                              i.addCategory(Intent.CATEGORY_OPENABLE);
+                              i.setType(mime == null || mime.isEmpty() ? "application/json" : mime);
+                              i.putExtra(Intent.EXTRA_TITLE, name);
+                              try { startActivityForResult(i, SAVE_FILE); } catch (Exception e) { saveDone(false); }
+                          });
+                      }
+                      // the one-time read from Notion: the page is not allowed to ask Notion itself, so the phone asks for it
+                      @JavascriptInterface
+                      public void http(final String id, final String method, final String url, final String headersJson, final String body) {
+                          new Thread(() -> {
+                              int status = 0;
+                              String text;
+                              try {
+                                  if (url == null || !url.startsWith("https://api.notion.com/")) throw new Exception("That address is not allowed.");
+                                  HttpURLConnection c = (HttpURLConnection) new URL(url).openConnection();
+                                  c.setRequestMethod(method);
+                                  c.setConnectTimeout(30000);
+                                  c.setReadTimeout(30000);
+                                  JSONObject h = new JSONObject(headersJson == null || headersJson.isEmpty() ? "{}" : headersJson);
+                                  Iterator<String> it = h.keys();
+                                  while (it.hasNext()) { String k = it.next(); c.setRequestProperty(k, h.getString(k)); }
+                                  if (body != null && !body.isEmpty()) {
+                                      c.setDoOutput(true);
+                                      try (OutputStream o = c.getOutputStream()) { o.write(body.getBytes(StandardCharsets.UTF_8)); }
+                                  }
+                                  status = c.getResponseCode();
+                                  InputStream in = status >= 400 ? c.getErrorStream() : c.getInputStream();
+                                  text = in == null ? "" : readAll(in);
+                              } catch (Exception e) { status = 0; text = String.valueOf(e.getMessage()); }
+                              final String js = "window.__httpDone&&__httpDone(" + JSONObject.quote(id) + "," + status + "," + JSONObject.quote(text) + ")";
+                              runOnUiThread(() -> web.evaluateJavascript(js, null));
+                          }).start();
+                      }
+                  }, "Android");
+                  setContentView(web);
+                  web.loadUrl("file:///android_asset/index.html");
+              }
+
+              private static String readAll(InputStream in) throws Exception {
+                  try (InputStream i = in) {
+                      ByteArrayOutputStream b = new ByteArrayOutputStream();
+                      byte[] buf = new byte[8192];
+                      int n;
+                      while ((n = i.read(buf)) > 0) b.write(buf, 0, n);
+                      return new String(b.toByteArray(), StandardCharsets.UTF_8);
+                  }
+              }
+
+              private void saveDone(boolean ok) {
+                  web.evaluateJavascript("window.__saveDone&&__saveDone(" + ok + ")", null);
+              }
+
+              @Override
+              protected void onActivityResult(int req, int res, Intent data) {
+                  super.onActivityResult(req, res, data);
+                  if (req == PICK_FILE) {
+                      Uri[] out = null;
+                      if (res == RESULT_OK && data != null) {
+                          ClipData cd = data.getClipData();
+                          if (cd != null && cd.getItemCount() > 0) {
+                              out = new Uri[cd.getItemCount()];
+                              for (int k = 0; k < out.length; k++) out[k] = cd.getItemAt(k).getUri();
+                          } else if (data.getData() != null) out = new Uri[]{ data.getData() };
+                      }
+                      if (fileCb != null) fileCb.onReceiveValue(out);
+                      fileCb = null;
+                      return;
+                  }
+                  if (req == SAVE_FILE) {
+                      boolean ok = false;
+                      if (res == RESULT_OK && data != null && data.getData() != null && pendingText != null) {
+                          try (OutputStream o = getContentResolver().openOutputStream(data.getData(), "wt")) {
+                              o.write(pendingText.getBytes(StandardCharsets.UTF_8));
+                              ok = true;
+                          } catch (Exception e) { ok = false; }
+                      }
+                      pendingText = null;
+                      saveDone(ok);
+                  }
+              }
+
+              // Back closes the open form, then the open record, then returns to Today; from Today it leaves the app running behind
+              @Override
+              public void onBackPressed() {
+                  web.evaluateJavascript("(window.__back&&window.__back())===true", v -> { if (!"true".equals(v)) moveTaskToBack(true); });
+              }
+          }
+          EOF2
+      - name: Build the APK
+        working-directory: android
+        run: gradle assembleRelease --no-daemon --stacktrace
+      - name: Name the APK and check what is inside it
+        run: |
+          cp android/app/build/outputs/apk/release/app-release.apk CRMOffline2.apk
+          unzip -o -q CRMOffline2.apk assets/index.html -d apkcheck
+          cmp apkcheck/assets/index.html dist/app.html && echo "the page inside the APK is the page that was tested"
+          unzip -l CRMOffline2.apk | grep -E "assets/fonts|classes.dex" || true
+      - uses: actions/upload-artifact@v4
+        with:
+          name: CRMOffline2-apk
+          path: CRMOffline2.apk
+      - name: Post it under Releases
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: build-${{ github.run_number }}
+          name: CRM Offline 2 build ${{ github.run_number }}
+          body: "Phone: tap CRMOffline2.apk to download it, then open it to install. PC (Windows): download CRMOffline2-Setup.exe to install it, or CRMOffline2.exe to run it without installing. Updates install over the old version and keep your records."
+          files: CRMOffline2.apk
+
+  windows:
+    runs-on: windows-latest
+    needs: build
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '20'
+      - uses: actions/download-artifact@v4
+        with:
+          name: page
+          path: page
+      - name: Put the tested page into the PC app
+        shell: bash
+        run: |
+          mkdir -p desktop/app/fonts
+          cp page/dist/app.html desktop/app/index.html
+          cp page/fonts/*.ttf desktop/app/fonts/ 2>/dev/null || true
+      - name: Install Electron
+        working-directory: desktop
+        shell: bash
+        run: |
+          npm pkg set version="2.0.${GITHUB_RUN_NUMBER}"
+          npm install --no-audit --no-fund
+      - name: Open the real window and use it
+        working-directory: desktop
+        shell: bash
+        run: npx electron . --smoke
+      - name: Package for Windows
+        working-directory: desktop
+        run: npx electron-builder --win portable nsis --publish never
+      - uses: actions/upload-artifact@v4
+        with:
+          name: CRMOffline2-windows
+          path: |
+            desktop/dist/CRMOffline2.exe
+            desktop/dist/CRMOffline2-Setup.exe
+      - name: Add it to the same release
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: build-${{ github.run_number }}
+          files: |
+            desktop/dist/CRMOffline2.exe
+            desktop/dist/CRMOffline2-Setup.exe

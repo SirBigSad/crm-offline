@@ -1,0 +1,57 @@
+// Opens the real page in a browser at PC and phone size and uses it.
+const { chromium } = require('playwright'); const path = require('path'), assert = require('assert');
+const url = 'file://' + path.join(__dirname, '../dist/index.html'), shots = process.env.SHOTS || '';
+(async () => {
+  const b = await chromium.launch(); const errs = [];
+  for (const [name, vp] of [['pc', { width: 1360, height: 860 }], ['phone', { width: 400, height: 820 }]]) {
+    const ctx = await b.newContext({ viewport: vp, deviceScaleFactor: 1 }); const p = await ctx.newPage();
+    p.on('pageerror', (e) => errs.push(name + ': ' + e.message)); p.on('console', (m) => { if (m.type() === 'error' && !/fonts|ERR_|Failed to load/.test(m.text())) errs.push(name + ' console: ' + m.text()); });
+    await p.goto(url); await p.waitForSelector('.ticket');
+    const shot = async (n) => { if (shots) await p.screenshot({ path: path.join(shots, name + '-' + n + '.png') }); };
+    const tab = async (id) => { if (name === 'phone' && !['today', 'stops', 'customers', 'parts'].includes(id)) { await p.click('#tabs [data-tab=more]'); await p.click('#main [data-tab=' + id + ']'); } else await p.click((name === 'pc' ? '#rail' : '#tabs') + ' [data-tab=' + id + ']'); };
+    const noSideScroll = async (where) => { const w = await p.evaluate(() => document.documentElement.scrollWidth - window.innerWidth); assert.ok(w <= 0, name + ' ' + where + ' scrolls sideways by ' + w); };
+    await shot('1-today'); await noSideScroll('today');
+    // deliver the next stop, undo, deliver again
+    const first = await p.textContent('.ticket .where'); await p.click('.ticket [data-a=stop-done]'); assert.notEqual(await p.textContent('.ticket .where'), first);
+    await p.click('#toast [data-a=undo]'); assert.equal(await p.textContent('.ticket .where'), first);
+    // stops: reorder by dragging, shortest order, map
+    await tab('stops'); await p.waitForSelector('.stop'); const before = await p.$$eval('.stop .t', (e) => e.map((x) => x.textContent));
+    const g = await p.$('.stop:nth-child(5) .grip'), box = await g.boundingBox(); await p.mouse.move(box.x + 10, box.y + 10); await p.mouse.down(); await p.mouse.move(box.x + 10, box.y - 120, { steps: 6 }); await p.mouse.up();
+    const after = await p.$$eval('.stop .t', (e) => e.map((x) => x.textContent)); assert.notDeepEqual(after, before); assert.equal(after[2], before[4]);
+    await shot('2-stops'); await p.click('[data-a=optimize]'); await p.click('[data-a=stops-view][data-v=map]'); await p.waitForSelector('svg.map'); await shot('3-map'); await noSideScroll('stops');
+    // customers: filter, open, log a call with a follow-up
+    await tab('customers'); await p.fill('#cq', 'lakel'); assert.equal(await p.$$eval('#list .row', (e) => e.length), 1); assert.equal(await p.evaluate(() => document.activeElement.id), 'cq');
+    await p.click('#list .row'); await p.waitForSelector('#detail .rec-head'); await shot('4-customer'); await noSideScroll('customer');
+    await p.click('#detail [data-k=log]'); await p.click('#sheet [data-a=seg][data-v=Call]'); await p.fill('#sheet textarea', 'Wants brake drums quoted'); await p.click('#sheet [data-a=fu][data-n="1"]'); await shot('5-log'); await p.click('[data-a=sheet-save]');
+    assert.match(await p.textContent('#detail'), /Wants brake drums quoted/);
+    // the customer page tabs
+    for (const v of ['history', 'parts', 'people', 'overview']) { await p.click('#detail [data-a=rtab][data-v=' + v + ']'); assert.ok(await p.$('#detail .rtabs button.on[data-v=' + v + ']')); if (v === 'history') { await shot('5b-history'); assert.ok((await p.$$('#detail .tl .row')).length > 5); } }
+    // quote: part number fills description and last price paid by this customer
+    await p.click('#detail [data-k=quote]'); await p.fill('#ql [data-k=pn]', '3030q'); await p.press('#ql [data-k=pn]', 'Tab');
+    assert.match(await p.inputValue('#ql [data-k=desc]'), /Brake drum/); assert.ok(parseFloat(await p.inputValue('#ql [data-k=price]')) > 100); await shot('6-quote');
+    await p.click('[data-a=sheet-save]'); await p.waitForSelector('#detail table'); assert.match(await p.textContent('#detail h1'), /Q-\d{6} Lakeland/); await shot('7-quote-saved');
+    await p.click('#detail [data-a=q-status][data-v=Won]'); assert.match(await p.textContent('#detail .pill'), /Won/);
+    // parts and search
+    if (name === 'phone') await p.click('[data-a=back]');
+    await tab('parts'); await p.fill('#pq', '4720'); await p.click('#list .row'); await p.waitForSelector('#detail .banner'); assert.match(await p.textContent('#detail .banner'), /Replaced by 4720Q/); await shot('8-part');
+    if (name === 'phone') { await p.click('[data-a=back]'); await p.click('[data-a=search]'); }
+    await p.fill('#q', 'k093'); await p.waitForSelector('#main .row'); assert.match(await p.textContent('#main .row .t'), /K093-1215/); await p.fill('#q', '');
+    // follow-ups, invoices, notes, settings
+    await tab('follow'); assert.match(await p.textContent('#main'), /Wants brake drums quoted/); await shot('9-follow');
+    await tab('invoices'); await p.waitForSelector('#list .row'); await p.click('#list .row'); await p.waitForSelector('#detail table'); await shot('10-invoice'); if (name === 'phone') await p.click('[data-a=back]');
+    await tab('notes'); await p.fill('#note-new', 'Check the DEF pump core'); await p.press('#note-new', 'Enter'); assert.match(await p.textContent('#main .list'), /Check the DEF pump core/);
+    // every insight opens and shows something
+    await tab('insights'); await shot('12-insights'); const tools = await p.$$eval('#main [data-a=tool]', (e) => e.map((x) => x.dataset.v)); assert.ok(tools.length >= 20);
+    for (const t of tools) { await p.click('#main [data-a=tool][data-v=' + t + ']'); await p.waitForSelector('#main [data-a=tool-back]'); assert.ok((await p.textContent('#main')).length > 80, t); await noSideScroll('insight ' + t); if (['scorecard', 'pace', 'pipeline', 'reorder'].includes(t)) await shot('13-' + t); if (t === 'promo') { await p.fill('#promo-in', 'k093-1215 pf7930 nothere'); assert.match(await p.textContent('#tool-out'), /2 of 3 part numbers/); } if (t === 'vin') { await p.fill('#vin-in', '481207'); assert.match(await p.textContent('#tool-out'), /T680/); } await p.click('#main [data-a=tool-back]'); }
+    await tab('settings'); await shot('11-settings'); await noSideScroll('settings');
+    // everything typed is still there after closing and reopening
+    await p.evaluate(() => new Promise((r) => setTimeout(r, 600))); await p.reload(); await p.waitForSelector('.ticket'); await tab('notes'); assert.match(await p.textContent('#main .list'), /Check the DEF pump core/);
+    // import a file of old data: samples go away, real records appear
+    await tab('settings');
+    const pg = { id: 'aaaa-1111', title: 'Damiron', raw: { id: 'aaaa-1111', last_edited_time: '2026-11-01T10:00:00.000Z', properties: { Name: { type: 'title', title: [{ plain_text: 'Damiron' }] }, City: { type: 'rich_text', rich_text: [{ plain_text: 'Fremont' }] } } } };
+    await p.setInputFiles('input[data-c=import]', { name: 'Companies.json', mimeType: 'application/json', buffer: Buffer.from(JSON.stringify({ title: 'Companies', pages: [pg] })) });
+    await p.waitForSelector('#sheet'); assert.match(await p.textContent('#sheet'), /Customers/); await p.click('[data-a=sheet-close]'); await tab('customers'); assert.deepEqual(await p.$$eval('#list .row .t', (e) => e.map((x) => x.textContent)), ['Damiron']);
+    await ctx.close(); console.log('  ok ' + name);
+  }
+  await b.close(); if (errs.length) { console.error(errs.join('\n')); process.exit(1); } console.log('ui passed');
+})().catch((e) => { console.error('FAILED', e); process.exit(1); });

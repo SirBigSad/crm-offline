@@ -1,0 +1,237 @@
+// ===== ui.js — the frame around every screen: navigation, search, forms, sync status =====
+
+const esc = (s) => String(s == null ? '' : s).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+const IC = {
+  today: '<path d="M4 20V5m0 0h11l-2 4 2 4H4"/>', truck: '<path d="M2 7h11v9H2zM13 10h4l3 3v3h-7"/><circle cx="6.5" cy="17.5" r="1.8"/><circle cx="16.5" cy="17.5" r="1.8"/>',
+  follow: '<circle cx="12" cy="12" r="8.5"/><path d="M12 7.5V12l3 2"/>', people: '<path d="M4 20v-9l8-6 8 6v9M9 20v-6h6v6"/>', part: '<path d="M12 3l8 4.5v9L12 21l-8-4.5v-9zM4 7.5l8 4.5 8-4.5M12 12v9"/>',
+  invoice: '<path d="M6 3h12v18l-3-2-3 2-3-2-3 2zM9 8h6M9 12h6"/>', quote: '<path d="M6 3h9l4 4v14H6zM14 3v5h5M9 13h7M9 17h5"/>', note: '<path d="M5 4h14v11l-5 5H5zM14 20v-5h5"/>',
+  more: '<circle cx="5" cy="12" r="1.3"/><circle cx="12" cy="12" r="1.3"/><circle cx="19" cy="12" r="1.3"/>', plus: '<path d="M12 5v14M5 12h14"/>', search: '<circle cx="11" cy="11" r="6.5"/><path d="M16 16l4.5 4.5"/>',
+  back: '<path d="M14 6l-6 6 6 6"/>', next: '<path d="M10 6l6 6-6 6"/>', x: '<path d="M6 6l12 12M18 6L6 18"/>', check: '<path d="M5 12.5l4.5 4.5L19 7.5"/>', edit: '<path d="M4 20h4L19 9l-4-4L4 16zM13.5 6.5l4 4"/>',
+  nav: '<path d="M12 3l7 18-7-4-7 4z"/>', phone: '<path d="M6 3h4l1.5 5-2.5 1.5a11 11 0 005.5 5.5L16 12.5l5 1.5v4a2 2 0 01-2 2A16 16 0 014 5a2 2 0 012-2z"/>', pin: '<path d="M9 3h6l-1 6 3 3H7l3-3zM12 12v9"/>',
+  grip: '<path d="M9 6h.01M15 6h.01M9 12h.01M15 12h.01M9 18h.01M15 18h.01" stroke-width="2.6"/>', map: '<path d="M9 4L3 6v14l6-2 6 2 6-2V4l-6 2zM9 4v14M15 6v14"/>', list: '<path d="M8 6h12M8 12h12M8 18h12M4 6h.01M4 12h.01M4 18h.01"/>',
+  gear: '<circle cx="12" cy="12" r="3"/><path d="M12 2.5v3M12 18.5v3M2.5 12h3M18.5 12h3M5.3 5.3l2.1 2.1M16.6 16.6l2.1 2.1M5.3 18.7l2.1-2.1M16.6 7.4l2.1-2.1"/>', core: '<path d="M4 12a8 8 0 0113.7-5.7L20 8.5M20 4v4.5h-4.5M20 12a8 8 0 01-13.7 5.7L4 15.5M4 20v-4.5h4.5"/>',
+  chart: '<path d="M4 20V4M4 20h16M8 16v-5M12 16V8M16 16v-3"/>', call: '<path d="M6 3h4l1.5 5-2.5 1.5a11 11 0 005.5 5.5L16 12.5l5 1.5v4a2 2 0 01-2 2A16 16 0 014 5a2 2 0 012-2z"/>',
+  key: '<circle cx="8" cy="15" r="4"/><path d="M11 12l9-9M16 7l3 3"/>', trash: '<path d="M4 7h16M9 7V4h6v3M6 7l1 13h10l1-13"/>', copy: '<rect x="8" y="8" width="12" height="12" rx="1.5"/><path d="M16 8V4H4v12h4"/>', log: '<path d="M4 5h16v11H9l-5 4z"/>',
+};
+const ic = (n) => '<svg class="i" viewBox="0 0 24 24" aria-hidden="true">' + (IC[n] || '') + '</svg>';
+
+const TABS = [['today', 'Today', 'today'], ['stops', 'Stops', 'truck'], ['follow', 'Follow-ups', 'follow'], ['customers', 'Customers', 'people'], ['parts', 'Parts', 'part'], ['invoices', 'Invoices', 'invoice'], ['quotes', 'Quotes', 'quote'], ['notes', 'Notes', 'note'], ['insights', 'Insights', 'chart'], ['cores', 'Cores', 'core'], ['logins', 'Logins', 'key'], ['other', 'Other lists', 'list'], ['settings', 'Settings', 'gear']];
+const PHONE_TABS = ['today', 'stops', 'customers', 'ADD', 'parts', 'more'];
+// one colour and one icon per kind of record, the same everywhere
+const KIND = { stop: ['k-stop', 'truck'], company: ['k-company', 'people'], contact: ['k-company', 'phone'], part: ['k-part', 'part'], invoice: ['k-invoice', 'invoice'], line: ['k-invoice', 'invoice'], quote: ['k-quote', 'quote'], activity: ['k-follow', 'log'], follow: ['k-follow', 'follow'], note: ['k-note', 'note'], core: ['k-core', 'core'], truck: ['k-core', 'truck'], login: ['k-ins', 'key'], misc: ['k-ins', 'list'], ins: ['k-ins', 'chart'] };
+const TAB_KIND = { stops: 'stop', follow: 'follow', customers: 'company', parts: 'part', invoices: 'invoice', quotes: 'quote', notes: 'note', cores: 'core', insights: 'ins' };
+const kico = (kind, icon) => { const k = KIND[kind] || ['', 'list']; return '<span class="kico ' + k[0] + '">' + ic(icon || k[1]) + '</span>'; };
+const CAT_K = ['k-company', 'k-part', 'k-invoice', 'k-quote', 'k-follow', 'k-note', 'k-core', 'k-stop'];
+function catDot(name) { if (!name) return ''; let h = 0; for (const c of String(name).toLowerCase()) h = (h * 31 + c.charCodeAt(0)) >>> 0; return '<span class="cat"><span class="dot8 ' + CAT_K[h % CAT_K.length] + '"></span>' + esc(name) + '</span>'; }
+const TAB_TYPE = { customers: 'company', parts: 'part', invoices: 'invoice', quotes: 'quote' };
+const S = { tab: 'today', sel: null, stack: [], q: '', date: '', limit: 120, f: {}, stopsView: 'list', month: '', rtab: 'overview', tool: '', scm: '' };
+let HOST = null, SY = null, DISK = null, SYNC_CFG = null, syncNote = '';
+const $ = (id) => document.getElementById(id);
+const isWide = () => window.matchMedia('(min-width: 900px)').matches;
+
+// ---------- navigation ----------
+function go(tab) { if (tab === S.tab) S.tool = ''; S.tab = tab; S.sel = null; S.stack = []; S.q = ''; S.limit = 120; pushHist(); render(); const m = $('main'); if (m) m.scrollTop = 0; }
+function openRec(t, id, keep) { if (S.sel && keep !== false) S.stack.push(S.sel); if (!S.sel || S.sel.id !== id) { S.rtab = 'overview'; S.f.hist = ''; } S.sel = { t, id }; pushHist(); render(); const d = $('detail'); if (d) d.scrollTop = 0; }
+function back() { if (SHEET) return closeSheet(); if (S.sel) { S.sel = S.stack.pop() || null; render(); return true; } if (S.q) { S.q = ''; render(); return true; } if (S.tool) { S.tool = ''; render(); return true; } if (S.tab !== 'today') { go('today'); return true; } return false; }
+function saveText(name, text) { if (HOST && HOST.saveFile) { Promise.resolve(HOST.saveFile(name, text)).then((ok) => { if (ok !== undefined) toast(ok ? 'Saved ' + name : 'Not saved'); }); return true; } return false; }
+function pushHist() { try { history.pushState({ n: Date.now() }, ''); } catch (_) {} }
+window.addEventListener('popstate', () => { if (!back()) { try { history.back(); } catch (_) {} } else pushHist(); });
+
+// ---------- frame ----------
+function counts() { const due = followUps().filter((x) => x.late >= 0).length; return { follow: due, stops: stopsOn(today()).filter((s) => !s.f.status).length }; }
+function syncChip() {
+  const n = DB.pending();
+  if (SY && SY.busy) return ['busy', syncNote || 'Syncing'];
+  if (!SY) return ['', n ? 'This device only' : 'Sync is off'];
+  if (SY.error) return ['bad', n ? n + ' waiting to send' : 'Sync problem'];
+  if (n) return ['wait', n + ' to send'];
+  return ['ok', 'Synced ' + ago(SY.lastOk)];
+}
+function titleFor() { if (S.q) return 'Search'; const t = TABS.find((x) => x[0] === S.tab); return t ? t[1] : 'More'; }
+function render() {
+  const c = counts(), [sc, st] = syncChip(), solo = !TAB_TYPE[S.tab] || !!S.q;
+  const main = $('main'), keep = main && main.dataset.key === S.tab + '|' + S.q ? main.scrollTop : 0;
+  const act = document.activeElement, refocus = act && act.id === 'q';
+  const navBtn = ([id, label, icon]) => '<button class="nav ' + ((KIND[TAB_KIND[id]] || [''])[0]) + (S.tab === id && !S.q ? ' on' : '') + '" data-a="go" data-tab="' + id + '">' + ic(icon) + '<span>' + label + '</span>' + (c[id] ? '<span class="count">' + c[id] + '</span>' : '') + '</button>';
+  const s = settings();
+  $('app').innerHTML =
+    '<nav id="rail"><div class="brand"><i></i><div>CRM OFFLINE<small>' + esc(s.shop) + '</small></div></div>' + TABS.slice(0, -1).map(navBtn).join('') + '<div class="rail-gap"></div>' + navBtn(TABS[TABS.length - 1]) + '</nav>' +
+    '<header id="top" class="' + (S.searching ? 'searching' : '') + '">' +
+      (S.sel && !isWide() ? '<button class="icon-btn back" data-a="back" aria-label="Back">' + ic('back') + '</button>' : '') +
+      '<h1 class="narrow-only grow">' + esc(S.sel && !isWide() ? TYPE_LABEL[S.sel.t] || '' : titleFor()) + '</h1>' +
+      '<div class="search">' + ic('search') + '<input id="q" type="search" placeholder="Search customers, part numbers, invoices, VINs" value="' + esc(S.q) + '" data-i="q" autocomplete="off"></div>' +
+      '<button class="icon-btn narrow-only" data-a="search" aria-label="Search">' + ic(S.searching ? 'x' : 'search') + '</button>' +
+      '<span class="grow wide-only"></span><button class="btn go wide-only" data-a="add">' + ic('plus') + 'Add</button>' +
+      '<button class="sync ' + sc + '" data-a="sync" title="Sync now">' + esc(st) + '</button></header>' +
+    '<div id="work" class="' + (solo && !S.sel ? 'solo' : '') + (S.sel ? ' has-detail' : '') + '"><main id="main" data-key="' + esc(S.tab + '|' + S.q) + '"></main>' + (solo && !S.sel ? '' : '<aside id="detail"></aside>') + '</div>' +
+    '<nav id="tabs">' + PHONE_TABS.map((id) => { if (id === 'ADD') return '<button class="tab add" data-a="add" aria-label="Add"><span>' + ic('plus') + '</span></button>'; const t = id === 'more' ? ['more', 'More', 'more'] : TABS.find((x) => x[0] === id); const on = id === 'more' ? !PHONE_TABS.includes(S.tab) : S.tab === id; return '<button class="tab' + (on ? ' on' : '') + '" data-a="go" data-tab="' + id + '">' + ic(t[2]) + t[1] + (c[id] ? '<span class="count">' + c[id] + '</span>' : '') + '</button>'; }).join('') + '</nav>';
+  renderMain(); renderDetail();
+  if (keep) $('main').scrollTop = keep;
+  if (refocus) { const q = $('q'); q.focus(); q.setSelectionRange(q.value.length, q.value.length); }
+}
+function renderMain() { const el = $('main'); if (!el) return; el.innerHTML = '<div class="col">' + (hasDemo() && S.tab !== 'settings' ? '<div class="banner">These are made-up sample records.<button class="btn sm" data-a="go" data-tab="settings">Bring in my data</button></div>' : '') + (S.q ? screenSearch() : (SCREENS[S.tab] || SCREENS.more)()) + '</div>'; }
+function renderDetail() {
+  const el = $('detail'); if (!el) return;
+  const r = S.sel && (S.sel.t === 'day' ? true : DB.get(S.sel.id));
+  el.innerHTML = '<div class="col">' + (r && DETAIL[S.sel.t] ? DETAIL[S.sel.t](r) : '<div class="empty">' + (S.sel ? 'This record was deleted.' : 'Pick something from the list to see it here.') + '</div>') + '</div>';
+}
+let _rq = 0; function renderSoon() { if (_rq) return; _rq = requestAnimationFrame(() => { _rq = 0; const a = document.activeElement; if (a && a.closest && a.closest('#main') && /INPUT|TEXTAREA/.test(a.tagName)) { renderDetail(); return; } render(); }); }
+
+// ---------- small builders ----------
+const pill = (text, tone) => '<span class="pill ' + (tone || '') + '">' + esc(text) + '</span>';
+function row(t, id, title, sub, right, extra) { if (extra === true) extra = kico(t); return '<button class="row' + (S.sel && S.sel.id === id ? ' on' : '') + '" data-a="open" data-t="' + t + '" data-id="' + esc(id) + '">' + (extra || '') + '<span class="grow"><div class="t">' + esc(title) + '</div>' + (sub ? '<div class="s">' + esc(sub) + '</div>' : '') + '</span>' + (right ? '<span class="r">' + right + '</span>' : '') + '</button>'; }
+function listOf(rows, emptyText, total) { if (!rows.length) return '<div class="list"><div class="empty">' + emptyText + '</div></div>'; return '<div class="list">' + rows.join('') + (total > rows.length ? '<button class="more-btn" data-a="more">Show more (' + (total - rows.length) + ' left)</button>' : '') + '</div>'; }
+const chip = (key, val, label) => '<button class="chip' + ((S.f[key] || '') === val ? ' on' : '') + '" data-a="filter" data-k="' + key + '" data-v="' + esc(val) + '">' + esc(label) + '</button>';
+const kv = (pairs) => { const p = pairs.filter(([, v]) => v !== '' && v != null && !(Array.isArray(v) && !v.length)); return p.length ? '<dl class="kv">' + p.map(([k, v, html]) => '<dt>' + esc(k) + '</dt><dd>' + (html ? v : esc(Array.isArray(v) ? v.join(', ') : v)) + '</dd>').join('') + '</dl>' : ''; };
+const fact = (big, label, a, tone) => '<' + (a ? 'button data-a="' + a + '"' : 'div') + ' class="fact"><b class="' + (tone || '') + '">' + esc(big) + '</b><span>' + esc(label) + '</span></' + (a ? 'button' : 'div') + '>';
+const ext = (url, html, cls) => '<a class="' + (cls || 'btn') + '" target="_blank" rel="noopener" href="' + esc(url) + '">' + html + '</a>';
+
+// ---------- toast with undo ----------
+let _toastT = 0, _undo = null;
+function toast(msg, undo) { let el = $('toast'); if (!el) { el = document.createElement('div'); el.id = 'toast'; el.setAttribute('role', 'status'); document.body.appendChild(el); } _undo = undo || null; el.innerHTML = '<span>' + esc(msg) + '</span>' + (undo ? '<button data-a="undo">Undo</button>' : ''); el.hidden = false; clearTimeout(_toastT); _toastT = setTimeout(() => { el.hidden = true; }, undo ? 7000 : 3500); }
+
+// ---------- sheets (forms) ----------
+let SHEET = null;
+function sheet(title, body, o) {
+  o = o || {}; SHEET = o; let el = $('sheet'); if (!el) { el = document.createElement('div'); el.id = 'sheet'; document.body.appendChild(el); }
+  el.hidden = false;
+  el.innerHTML = '<div class="sheet' + (o.big ? ' big' : '') + '" role="dialog" aria-label="' + esc(title) + '"><header><h2>' + esc(title) + '</h2><button class="icon-btn" data-a="sheet-close" aria-label="Close">' + ic('x') + '</button></header><div class="body"><div class="form" id="sheet-body">' + body + '</div></div>' +
+    (o.onSave || o.onDelete ? '<footer>' + (o.onDelete ? '<button class="btn quiet" style="margin-right:auto;color:var(--bad)" data-a="sheet-delete">Delete</button>' : '') + '<button class="btn" data-a="sheet-close">Cancel</button>' + (o.onSave ? '<button class="btn go" data-a="sheet-save">' + esc(o.saveLabel || 'Save') + '</button>' : '') + '</footer>' : '') + '</div>';
+  const first = el.querySelector('[autofocus], .body input:not([type=hidden]), .body textarea'); if (first && isWide()) first.focus();
+}
+function closeSheet() { const el = $('sheet'); if (el) { el.hidden = true; el.innerHTML = ''; } SHEET = null; return true; }
+function vals() { const o = {}; document.querySelectorAll('#sheet [name]').forEach((e) => { o[e.name] = e.type === 'checkbox' ? e.checked : e.value; }); return o; }
+function field(f, v) {
+  const id = 'f-' + f.k, val = v == null ? '' : v;
+  let inp;
+  if (f.type === 'textarea') inp = '<textarea id="' + id + '" name="' + f.k + '">' + esc(val) + '</textarea>';
+  else if (f.type === 'select') inp = '<select id="' + id + '" name="' + f.k + '">' + f.options.map((o) => '<option' + (o === val ? ' selected' : '') + '>' + esc(o) + '</option>').join('') + (val && !f.options.includes(val) ? '<option selected>' + esc(val) + '</option>' : '') + '</select>';
+  else if (f.type === 'company') return coField(val, f.label);
+  else inp = '<input id="' + id + '" name="' + f.k + '" type="' + (f.type || 'text') + '"' + (f.type === 'number' ? ' step="any" inputmode="decimal"' : '') + ' value="' + esc(val) + '"' + (f.ph ? ' placeholder="' + esc(f.ph) + '"' : '') + ' autocomplete="off">';
+  return '<label class="field"><span>' + esc(f.label) + '</span>' + inp + '</label>';
+}
+function coField(id, label) { return '<label class="field typeahead"><span>' + esc(label || 'Customer') + '</span><input id="f-co" name="companyName" value="' + esc(coName(id)) + '" data-i="co" autocomplete="off" placeholder="Start typing a name"><input type="hidden" name="company" value="' + esc(id || '') + '"><div class="opts" id="co-opts" hidden></div></label>'; }
+function resolveCompany(v) {
+  const name = (v.companyName || '').trim(); if (!name) return '';
+  const cur = v.company && DB.get(v.company); if (cur && cur.f.name === name) return cur.id;
+  const hit = DB.all('company').find((c) => (c.f.name || '').toLowerCase() === name.toLowerCase()); if (hit) return hit.id;
+  const c = DB.put('company', null, { name, type: 'Prospect' }); toast('Added ' + name + ' as a new prospect'); return c.id;
+}
+const FORMS = {
+  company: { label: 'customer', fields: [{ k: 'name', label: 'Name' }, { k: 'type', label: 'Type', type: 'select', options: ['Customer', 'Prospect', 'Vendor', 'Other'] }, { k: 'phone', label: 'Phone', type: 'tel' }, { k: 'email', label: 'Email', type: 'email' }, { k: 'address', label: 'Street address' }, { k: 'city', label: 'City' }, { k: 'state', label: 'State' }, { k: 'zip', label: 'ZIP' }, { k: 'account', label: 'Account number' }, { k: 'dock', label: 'Gate or dock note', ph: 'Dock 2, gate code, who to ask for' }, { k: 'notes', label: 'Notes', type: 'textarea' }] },
+  contact: { label: 'contact', fields: [{ k: 'name', label: 'Name' }, { k: 'company', type: 'company' }, { k: 'role', label: 'Role' }, { k: 'phone', label: 'Phone', type: 'tel' }, { k: 'email', label: 'Email', type: 'email' }] },
+  part: { label: 'part', fields: [{ k: 'pn', label: 'Part number' }, { k: 'desc', label: 'What it is' }, { k: 'brand', label: 'Brand' }, { k: 'category', label: 'Category' }, { k: 'price', label: 'List price', type: 'number' }, { k: 'aka', label: 'Also known as' }, { k: 'superTo', label: 'Replaced by part number' }, { k: 'notes', label: 'Notes', type: 'textarea' }] },
+  truck: { label: 'truck', fields: [{ k: 'company', type: 'company' }, { k: 'unit', label: 'Unit number' }, { k: 'vin', label: 'VIN' }, { k: 'year', label: 'Year', type: 'number' }, { k: 'make', label: 'Make' }, { k: 'model', label: 'Model' }, { k: 'notes', label: 'Notes', type: 'textarea' }] },
+  core: { label: 'core', fields: [{ k: 'company', type: 'company' }, { k: 'desc', label: 'What is owed' }, { k: 'pn', label: 'Part number' }, { k: 'amount', label: 'Core value', type: 'number' }, { k: 'due', label: 'Due back', type: 'date' }, { k: 'status', label: 'Status', type: 'select', options: ['Open', 'Returned'] }] },
+  login: { label: 'login', fields: [{ k: 'name', label: 'Site or system' }, { k: 'username', label: 'User name' }, { k: 'password', label: 'Password' }] },
+};
+function editRec(t, id, preset) {
+  const F = FORMS[t], r = id ? DB.get(id) : null, f = Object.assign({}, preset || {}, r ? r.f : {});
+  sheet((r ? 'Edit ' : 'New ') + F.label, F.fields.map((x) => field(x, f[x.k])).join(''), {
+    onSave: (v) => {
+      const out = {}; for (const x of F.fields) { if (x.type === 'company') out.company = resolveCompany(v); else out[x.k] = x.type === 'number' ? (v[x.k] === '' ? '' : num(v[x.k])) : v[x.k]; }
+      const key = F.fields[0].type === 'company' ? F.fields[1].k : F.fields[0].k;
+      if (!String(out[key] || '').trim()) return F.fields.find((x) => x.k === key).label + ' is needed';
+      if (t === 'core' && !r) { out.direction = 'Owed by Customer'; out.opened = today(); }
+      if (t === 'company' && r && addrOf({ f: out }) !== addrOf(r)) { out.lat = ''; out.lng = ''; }
+      const rec = DB.put(t, id, out); closeSheet(); if (!id && DETAIL[t]) openRec(t, rec.id); else render();
+    },
+    onDelete: r ? () => { DB.del(id); closeSheet(); if (S.sel && S.sel.id === id) S.sel = S.stack.pop() || null; render(); toast('Deleted', () => { DB.restore(id); render(); }); } : null,
+  });
+}
+
+// Log a visit, call or note, with an optional follow-up date.
+function logSheet(preset) {
+  preset = preset || {}; const r = preset.id ? DB.get(preset.id) : null, f = r ? r.f : preset;
+  const quick = [['Tomorrow', 1], ['3 days', 3], ['1 week', 7], ['2 weeks', 14]];
+  sheet(r ? 'Edit log' : 'Log it', '<div class="seg" id="log-type">' + ['Visit', 'Call', 'Note', 'Task'].map((x) => '<button type="button" class="' + ((f.type || 'Visit') === x ? 'on' : '') + '" data-a="seg" data-v="' + x + '">' + x + '</button>').join('') + '</div><input type="hidden" name="type" value="' + esc(f.type || 'Visit') + '">' +
+    coField(f.company) + field({ k: 'text', label: 'What happened', type: 'textarea' }, f.text) +
+    '<div class="field"><span>Follow up</span><div class="chips">' + quick.map(([l, n]) => '<button type="button" class="chip" data-a="fu" data-n="' + n + '">' + l + '</button>').join('') + '</div><input name="followUp" id="f-followUp" type="date" value="' + esc((f.followUp || '').slice(0, 10)) + '" class="inp" aria-label="Follow-up date"></div>' +
+    (r ? '<label class="bar"><input type="checkbox" name="done"' + (f.done ? ' checked' : '') + '> Follow-up is done</label>' : ''), {
+    onSave: (v) => {
+      if (!v.text.trim() && !v.companyName.trim()) return 'Write what happened, or pick a customer';
+      const out = { type: v.type, company: resolveCompany(v), text: v.text, followUp: v.followUp }; if (r) out.done = v.done; else { out.date = today(); out.done = false; }
+      DB.put('activity', r ? r.id : null, out); closeSheet(); render(); toast(r ? 'Saved' : v.followUp ? 'Logged. Follow-up ' + relDay(v.followUp) : 'Logged');
+    },
+    onDelete: r ? () => { DB.del(r.id); closeSheet(); render(); toast('Deleted', () => { DB.restore(r.id); render(); }); } : null,
+  });
+}
+
+// Quote and invoice share one line editor. Typing a part number fills in what it is and what they paid last time.
+function linesHtml() {
+  const L = SHEET.lines;
+  return L.map((l, i) => '<div class="qline"><input data-i="ql" data-ix="' + i + '" data-k="pn" value="' + esc(l.pn) + '" placeholder="Part number" aria-label="Part number" autocapitalize="characters"><input class="d" data-i="ql" data-ix="' + i + '" data-k="desc" value="' + esc(l.desc) + '" placeholder="Description" aria-label="Description"><input data-i="ql" data-ix="' + i + '" data-k="qty" value="' + esc(l.qty) + '" inputmode="decimal" aria-label="Quantity" placeholder="Qty"><input data-i="ql" data-ix="' + i + '" data-k="price" value="' + esc(l.price) + '" inputmode="decimal" aria-label="Unit price" placeholder="Each"><button type="button" class="icon-btn" style="width:36px" data-a="ql-del" data-ix="' + i + '" aria-label="Remove line">' + ic('x') + '</button>' + (l.hint ? '<div class="hint">' + esc(l.hint) + '</div>' : '') + '</div>').join('') +
+    '<div class="bar"><button type="button" class="btn sm" data-a="ql-add">' + ic('plus') + 'Add a line</button><span class="grow"></span><b class="num" style="font-size:22px" id="ql-total">' + money(linesTotal()) + '</b></div>';
+}
+const linesTotal = () => SHEET.lines.reduce((s, l) => s + (num(l.qty) || (l.pn || l.desc ? 1 : 0)) * num(l.price), 0);
+function fillLine(i) {
+  const l = SHEET.lines[i], co = resolveQuiet(); if (!l.pn.trim()) return;
+  const p = partIndex().byPn.get(normPn(l.pn)), sup = followSuper(l.pn), lp = lastPrice(l.pn, co), hints = [];
+  if (p) l.pn = p.f.pn;
+  if (p && !l.desc) l.desc = p.f.desc || '';
+  if (sup) hints.push(l.pn.trim() + ' was replaced by ' + sup.f.pn);
+  if (lp.mine) { if (l.price === '' || l.price == null) l.price = lp.mine.price; hints.push('They paid ' + money(lp.mine.price) + ' on ' + niceDate(lp.mine.date)); }
+  else if (lp.any) { if (l.price === '' || l.price == null) l.price = lp.any.price; hints.push('Last sold at ' + money(lp.any.price) + ' to ' + (coName(lp.any.company) || 'another customer')); }
+  else if (p && p.f.price && (l.price === '' || l.price == null)) { l.price = p.f.price; hints.push('List price'); }
+  l.hint = hints.join('. ');
+}
+function resolveQuiet() { const v = vals(); const cur = v.company && DB.get(v.company); if (cur) return cur.id; const hit = DB.all('company').find((c) => (c.f.name || '').toLowerCase() === (v.companyName || '').trim().toLowerCase()); return hit ? hit.id : ''; }
+function quoteSheet(id, preset) {
+  const r = id ? DB.get(id) : null, f = r ? r.f : (preset || {});
+  sheet(r ? 'Edit quote' : 'New quote', coField(f.company) + '<div class="two">' + field({ k: 'date', label: 'Quoted on', type: 'date' }, (f.date || today()).slice(0, 10)) + field({ k: 'expires', label: 'Good until', type: 'date' }, (f.expires || shiftDate(today(), num(settings().quoteDays) || 30)).slice(0, 10)) + '</div><div class="field"><span>Lines</span><div class="form" id="ql" style="gap:8px"></div></div>' + field({ k: 'notes', label: 'Notes', type: 'textarea' }, f.notes), {
+    big: true, lines: (f.lines && f.lines.length ? f.lines : [{}]).map((l) => ({ pn: l.pn || '', desc: l.desc || '', qty: l.qty == null ? 1 : l.qty, price: l.price == null ? '' : l.price })),
+    onSave: (v) => {
+      const lines = SHEET.lines.filter((l) => l.pn.trim() || l.desc.trim()).map((l) => ({ pn: l.pn.trim(), desc: l.desc.trim(), qty: num(l.qty) || 1, price: num(l.price) }));
+      if (!v.companyName.trim()) return 'Pick the customer this quote is for'; if (!lines.length) return 'Add at least one line';
+      const company = resolveCompany(v), total = Math.round(lines.reduce((s, l) => s + l.qty * l.price, 0) * 100) / 100;
+      const rec = DB.put('quote', id, { company, date: v.date, expires: v.expires, lines, total, notes: v.notes, title: r && r.f.title ? r.f.title : 'Q-' + v.date.slice(2).replace(/-/g, '') + ' ' + coName(company), status: r ? r.f.status || 'Open' : 'Open' });
+      closeSheet(); S.tab = 'quotes'; S.stack = []; S.sel = { t: 'quote', id: rec.id }; render(); toast('Quote saved');
+    },
+    onDelete: r ? () => { DB.del(id); closeSheet(); S.sel = null; render(); toast('Quote deleted', () => { DB.restore(id); render(); }); } : null,
+  });
+  $('ql').innerHTML = linesHtml();
+}
+function invoiceSheet(id, preset) {
+  const r = id ? DB.get(id) : null, f = r ? r.f : (preset || {}), old = id ? (DB.by('line', 'invoice').get(id) || []) : [];
+  sheet(r ? 'Edit invoice' : 'New invoice', '<div class="two">' + field({ k: 'number', label: 'Invoice number' }, f.number) + field({ k: 'date', label: 'Date', type: 'date' }, (f.date || today()).slice(0, 10)) + '</div>' + coField(f.company) + '<div class="field"><span>Lines</span><div class="form" id="ql" style="gap:8px"></div></div>' + field({ k: 'total', label: 'Invoice total (leave empty to add up the lines)', type: 'number' }, old.length ? '' : f.total), {
+    big: true, lines: (old.length ? old.map((l) => ({ id: l.id, pn: l.f.pn || '', desc: l.f.desc || '', qty: l.f.qty == null ? 1 : l.f.qty, price: l.f.price == null ? '' : l.f.price })) : [{ pn: '', desc: '', qty: 1, price: '' }]),
+    onSave: (v) => {
+      if (!v.number.trim()) return 'Invoice number is needed';
+      const lines = SHEET.lines.filter((l) => l.pn.trim() || l.desc.trim()), company = resolveCompany(v);
+      const sum = Math.round(lines.reduce((s, l) => s + (num(l.qty) || 1) * num(l.price), 0) * 100) / 100;
+      const rec = DB.put('invoice', id, { number: v.number, date: v.date, company, total: v.total !== '' ? num(v.total) : sum });
+      const keepIds = new Set(lines.map((l) => l.id).filter(Boolean)); for (const l of old) if (!keepIds.has(l.id)) DB.del(l.id);
+      for (const l of lines) { const qty = num(l.qty) || 1, price = num(l.price); DB.put('line', l.id || null, { invoice: rec.id, company, pn: l.pn.trim(), desc: l.desc.trim(), qty, price, total: Math.round(qty * price * 100) / 100, date: v.date }); }
+      closeSheet(); S.tab = 'invoices'; S.month = ymOf(v.date); S.stack = []; S.sel = { t: 'invoice', id: rec.id }; render(); toast('Invoice saved');
+    },
+    onDelete: r ? () => { DB.del(id); for (const l of old) DB.del(l.id); closeSheet(); S.sel = null; render(); toast('Invoice deleted', () => { DB.restore(id); for (const l of old) DB.restore(l.id); render(); }); } : null,
+  });
+  $('ql').innerHTML = linesHtml();
+}
+function addSheet() {
+  const co = S.sel && S.sel.t === 'company' ? S.sel.id : '';
+  const T = [['log', 'Visit or call', 'log'], ['stop', 'Stop', 'truck'], ['noteq', 'Note', 'note'], ['quote', 'Quote', 'quote'], ['invoice', 'Invoice', 'invoice'], ['company', 'Customer', 'people'], ['part', 'Part', 'part'], ['contact', 'Contact', 'phone'], ['truck', 'Truck', 'truck']];
+  sheet('Add', '<div class="tiles">' + T.map(([k, l, i]) => '<button class="tile" data-a="new" data-k="' + k + '" data-co="' + esc(co) + '">' + ic(i) + l + '</button>').join('') + '</div>');
+}
+function stopSheet(co, date) {
+  sheet('Add a stop', coField(co) + field({ k: 'date', label: 'Day', type: 'date' }, date || S.date || today()) + field({ k: 'note', label: 'Note', ph: 'What is going, pallets, who signs' }, ''), { saveLabel: 'Add stop', onSave: (v) => { if (!v.companyName.trim()) return 'Pick a customer'; const id = resolveCompany(v); addStop(v.date, id, { note: v.note }); closeSheet(); render(); toast('Stop added for ' + relDay(v.date)); } });
+}
+async function copyText(text, okMsg) { if (HOST && HOST.copy && HOST.copy(text)) return toast(okMsg || 'Copied'); try { await navigator.clipboard.writeText(text); toast(okMsg || 'Copied'); } catch (_) { sheet('Copy this', '<textarea class="inp" style="min-height:240px" readonly>' + esc(text) + '</textarea>'); const ta = document.querySelector('#sheet textarea'); ta.focus(); ta.select(); } }
+
+// ---------- sync wiring ----------
+async function setupSync() {
+  SYNC_CFG = (await DISK.kvGet('syncCfg')) || null; SY = null;
+  if (SYNC_CFG && SYNC_CFG.repo && SYNC_CFG.token) { SY = new Sync(DB, new GitHubTransport(SYNC_CFG.repo, SYNC_CFG.token), DISK); await SY.init(); }
+}
+let _syncT = 0;
+function syncSoon(ms) { if (!SY) return; clearTimeout(_syncT); _syncT = setTimeout(syncNow, ms == null ? 3000 : ms); }
+async function syncNow(loud) {
+  if (!SY) { if (loud) { go('settings'); toast('Set up sync to share between phone and PC'); } return; }
+  if (typeof navigator !== 'undefined' && navigator.onLine === false) { if (loud) toast('No connection. Changes are saved here and will send later.'); return; }
+  const p = SY.run((m) => { syncNote = m; paintChip(); }); paintChip();
+  const r = await p; syncNote = ''; paintChip();
+  if (r.ok && r.got) renderSoon();
+  if (loud) toast(r.ok ? (r.got || r.sent ? 'Synced. ' + r.sent + ' sent, ' + r.got + ' received.' : 'Everything is up to date') : r.error);
+  return r;
+}
+function paintChip() { const el = document.querySelector('.sync'); if (!el) return; const [c, t] = syncChip(); el.className = 'sync ' + c; el.textContent = t; }
