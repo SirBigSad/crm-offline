@@ -67,11 +67,12 @@ async function openCamera(mode, target) {
   closeCamera(); closeSheet();
   const el = document.createElement('div'); el.id = 'cam'; document.body.appendChild(el);
   el.innerHTML = '<div class="cam-top"><b>' + (mode === 'scan' ? 'Scan a part label, barcode or VIN' : 'Take a photo') + '</b><button class="icon-btn" data-a="cam-close" aria-label="Close" style="color:#fff">' + ic('x') + '</button></div><video id="cam-v" playsinline autoplay muted></video><div class="cam-bottom" id="cam-out">' + (mode === 'scan' ? '<div class="cam-hint">Hold the label steady in the picture.' + (HOST && HOST.scan ? '' : ' On this device it reads barcodes only.') + '</div>' : '<button class="shutter" data-a="cam-shoot" aria-label="Take the photo"></button>') + '</div>';
-  CAM = { mode, target, el, stream: null, timer: 0, busy: false, hits: new Map(), unknown: new Set(), n: 0 };
-  try { CAM.stream = await navigator.mediaDevices.getUserMedia({ video: { facingMode: { ideal: 'environment' }, width: { ideal: 1920 }, height: { ideal: 1080 } }, audio: false }); }
-  catch (e) { closeCamera(); return toast(/NotAllowed|Permission/i.test(String(e && e.name)) ? 'The camera is blocked. Allow the camera for this app in the phone\'s settings.' : 'No camera could be opened on this device.'); }
-  if (!CAM) return; const v = $('cam-v'); v.srcObject = CAM.stream; try { await v.play(); } catch (_) {}
-  if (mode === 'scan') CAM.timer = setInterval(scanTick, 450);
+  const me = CAM = { mode, target, el, stream: null, timer: 0, busy: false, hits: new Map(), unknown: new Set(), n: 0 };
+  try { const st = await navigator.mediaDevices.getUserMedia({ video: { facingMode: { ideal: 'environment' }, width: { ideal: 1920 }, height: { ideal: 1080 } }, audio: false }); if (CAM !== me) { st.getTracks().forEach((t) => t.stop()); return; } me.stream = st; }
+  catch (e) { if (CAM === me) closeCamera(); return toast(/NotAllowed|Permission/i.test(String(e && e.name)) ? 'The camera is blocked. Allow the camera for this app in the phone\'s settings.' : 'No camera could be opened on this device.'); }
+  const c = CAM, v = $('cam-v'); if (!c || !v) return; v.srcObject = c.stream; try { await v.play(); } catch (_) {}
+  if (CAM !== c) return;                 // closed while the camera was starting
+  if (mode === 'scan') c.timer = setInterval(scanTick, 450);
 }
 function closeCamera() { if (!CAM) return; clearInterval(CAM.timer); if (CAM.stream) CAM.stream.getTracks().forEach((t) => t.stop()); CAM.el.remove(); CAM = null; }
 async function scanTick() {
