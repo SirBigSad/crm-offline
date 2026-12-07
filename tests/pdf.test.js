@@ -31,18 +31,29 @@ let n = 0; const ok = (name) => console.log('  ok ' + (++n) + ' ' + name);
   assert.deepEqual(plan.lines.map((l) => l.known), [true, true, true, false]); assert.ok(Math.abs(plan.lines[0].off) < 0.1);
   const r = X.filePlan(plan, 'b1');
   assert.equal(db.all('invoice').length, invCount + 1); const made = db.all('invoice').find((i) => i.f.number === 'KP180001'); assert.equal(made.f.company, lake.id); assert.equal(made.f.total, 2585.66); assert.equal(made.f.date, '2026-12-03');
-  assert.equal((db.by('line', 'invoice').get(made.id) || []).length, 4); assert.ok(db.all('part').some((p) => p.f.pn === 'ZZ-NEW-77' && p.f.check)); assert.ok(!db.all('part').some((p) => p.f.pn === 'A22-6100#'), 'a core charge does not become its own part');
+  assert.equal((db.by('line', 'invoice').get(made.id) || []).length, 4); assert.ok(db.all('part').some((p) => p.f.pn === 'ZZ-NEW-77' && p.f.check)); assert.ok(!db.all('part').some((p) => p.f.pn === 'A22-6100#'), 'a core charge does not become its own part'); assert.equal(X.importBatches()[0].n, 1);
   assert.ok(!X.lastPrice('A22-6100', lake.id).mine || X.lastPrice('A22-6100', lake.id).mine.price !== 350, 'core charges stay out of price history'); assert.equal(X.lastPrice('A22-6100', lake.id).mine.price, 1485);
   const owed = X.coresOwed(lake.id).filter((c) => c.f.pn === 'A22-6100#'); assert.equal(owed.length, 1); assert.equal(owed[0].f.amount, 350);
   assert.equal(X.planPdf(inv, 'again.pdf').dup, true); assert.equal(X.planPdf(inv, 'again.pdf').include, false);
   // the credit memo closes that core and files as a negative invoice
-  const cplan = X.planPdf(cr, 'credit.pdf'); assert.equal(cplan.kind, 'CREDIT'); assert.equal(cplan.total, -374.5); const r2 = X.filePlan(cplan, 'b2');
-  assert.equal(X.coresOwed(lake.id).filter((c) => c.f.pn === 'A22-6100#').length, 0); assert.equal(r2.changed.length, 1);
+  const cplan = X.planPdf(cr, 'credit.pdf'); assert.equal(cplan.kind, 'CREDIT'); assert.equal(cplan.total, -374.5); X.filePlan(cplan, 'b2');
+  assert.equal(X.coresOwed(lake.id).filter((c) => c.f.pn === 'A22-6100#').length, 0);
+  X.undoBatch('b2'); assert.equal(X.coresOwed(lake.id).filter((c) => c.f.pn === 'A22-6100#').length, 1, 'taking the credit back reopens the core');
   // undo of the first import removes exactly what it made
-  for (const id of r.made) db.del(id); assert.equal(db.all('invoice').filter((i) => i.f.number === 'KP180001').length, 0); assert.ok(!db.all('part').some((p) => p.f.pn === 'ZZ-NEW-77'));
+  X.undoBatch('b1'); assert.equal(db.all('invoice').filter((i) => i.f.number === 'KP180001').length, 0); assert.ok(!db.all('part').some((p) => p.f.pn === 'ZZ-NEW-77'));
   // an unknown customer becomes a new one; a wrong total is called out
   const odd = X.planPdf(X.parseInvoiceText(invText.replace(/LAKELAND AGGREGATES/g, 'BRAND NEW HAULING').replace('40147', '99001').replace('2,585.66', '2,600.00')), 'x.pdf');
   assert.equal(odd.company, ''); assert.equal(odd.companyName, 'BRAND NEW HAULING'); assert.equal(odd.problems.length, 1); X.filePlan(odd, 'b3'); assert.ok(db.all('company').some((c) => c.f.name === 'BRAND NEW HAULING' && c.f.account === '99001'));
+  // the customer was corrected by hand once: the app remembers the PDF's name for them
+  const hartke = db.all('company').find((c) => c.f.name === 'Hartke Hauling'), odd2 = X.planPdf(X.parseInvoiceText(invText.replace(/LAKELAND AGGREGATES/g, 'HARTKE HLG DBA H&H').replace('40147', '').replace('KP180001', 'KP180002')), 'y.pdf');
+  assert.equal(odd2.company, ''); odd2.company = hartke.id; odd2.companyName = hartke.f.name; X.filePlan(odd2, 'b4');
+  assert.equal(X.planPdf(X.parseInvoiceText(invText.replace(/LAKELAND AGGREGATES/g, 'HARTKE HLG DBA H&H').replace('40147', '').replace('KP180001', 'KP180003')), 'z.pdf').company, hartke.id);
+  // an open quote for the same parts is offered as won; unticked lines are left out; a stop is added; undo puts it all back
+  const q = db.put('quote', null, { title: 'Q-test', company: lake.id, status: 'Open', date: '2026-12-01', total: 2041, lines: [{ pn: '3030Q', qty: 4, price: 139 }, { pn: 'A22-6100', qty: 1, price: 1485 }] });
+  const p5 = X.planPdf(inv, 'again.pdf'); assert.equal(p5.won, q.id); p5.lines[3].on = false; const stopsBefore = X.stopsOn('2026-12-08').length;
+  X.filePlan(p5, 'b5', { stopDay: '2026-12-08' }); const inv5 = db.all('invoice').find((i) => i.f.batch === 'b5');
+  assert.equal(db.get(q.id).f.status, 'Won'); assert.equal(db.by('line', 'invoice').get(inv5.id).length, 3); assert.equal(inv5.f.total, 2560.16); assert.equal(X.stopsOn('2026-12-08').length, stopsBefore + 1); assert.match(X.stopsOn('2026-12-08').pop().f.note, /Invoice KP180001, 3 lines/);
+  X.undoBatch('b5'); assert.equal(db.get(q.id).f.status, 'Open'); assert.equal(X.stopsOn('2026-12-08').length, stopsBefore); assert.ok(!db.all('invoice').some((i) => i.f.batch === 'b5'));
   ok('plan matches the customer, flags new parts and bad totals; filing opens and closes cores; undo removes it');
   console.log('all ' + n + ' passed');
 })().catch((e) => { console.error('FAILED', e); process.exit(1); });

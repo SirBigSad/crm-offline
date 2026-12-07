@@ -30,7 +30,7 @@ const $ = (id) => document.getElementById(id);
 const isWide = () => window.matchMedia('(min-width: 900px)').matches;
 
 // ---------- navigation ----------
-function go(tab) { if (tab === S.tab) S.tool = ''; S.tab = tab; S.sel = null; S.stack = []; S.q = ''; S.limit = 120; pushHist(); render(); const m = $('main'); if (m) m.scrollTop = 0; }
+function go(tab) { S.tool = ''; S.tab = tab; S.sel = null; S.stack = []; S.q = ''; S.limit = 120; pushHist(); render(); const m = $('main'); if (m) m.scrollTop = 0; }
 function openRec(t, id, keep) { if (S.sel && keep !== false) S.stack.push(S.sel); if (!S.sel || S.sel.id !== id) { S.rtab = 'overview'; S.f.hist = ''; } S.sel = { t, id }; pushHist(); render(); const d = $('detail'); if (d) d.scrollTop = 0; }
 function back() { if (SHEET) return closeSheet(); if (S.sel) { S.sel = S.stack.pop() || null; render(); return true; } if (S.q) { S.q = ''; render(); return true; } if (S.tool) { S.tool = ''; render(); return true; } if (S.tab !== 'today') { go('today'); return true; } return false; }
 function saveText(name, text) { if (HOST && HOST.saveFile) { Promise.resolve(HOST.saveFile(name, text)).then((ok) => { if (ok !== undefined) toast(ok ? 'Saved ' + name : 'Not saved'); }); return true; } return false; }

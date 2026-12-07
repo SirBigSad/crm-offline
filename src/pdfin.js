@@ -119,6 +119,7 @@ function matchCustomer(p) {
   const all = DB.all('company');
   if (p.acct) { const a = p.acct.toUpperCase(), hit = all.find((c) => String(c.f.account || '').trim().toUpperCase() === a); if (hit) return hit; }
   const want = piName(p.customer); if (!want) return null;
+  const learned = all.find((c) => (c.f.pdfNames || []).some((n) => piName(n) === want)); if (learned) return learned;   // you pointed this name at them before
   return all.find((c) => piName(c.f.name) === want) || all.find((c) => { const n = piName(c.f.name); return n && ((' ' + want + ' ').includes(' ' + n + ' ') || (' ' + n + ' ').includes(' ' + want + ' ')); }) || null;
 }
 function planPdf(p, fileName) {
@@ -131,65 +132,114 @@ function planPdf(p, fileName) {
   if (!p.number) problems.push('No ' + (isQuote ? 'quote' : 'invoice') + ' number found');
   if (!lines.length) problems.push('No part lines found');
   if (p.pleasePay != null && Math.abs(sum + (p.tax || 0) + (p.freight || 0) - p.pleasePay) > 0.02) problems.push('Lines, tax and freight add up to ' + money(sum + (p.tax || 0) + (p.freight || 0)) + ' but the PDF says ' + money(p.pleasePay));
-  return { file: fileName, kind: p.kind, number: p.number, date: p.date || today(), expiry: p.expiry, po: p.po, acct: p.acct, pdfCustomer: p.customer, company: co ? co.id : '', companyName: co ? co.f.name : p.customer, lines, sum, total, tax: p.tax || 0, freight: p.freight || 0, dup, problems, include: !dup && !!p.number && lines.length > 0 };
+  let won = null;
+  if (co && p.kind === 'INVOICE') { const pns = new Set(lines.map((l) => normPn(l.pn))); let best = 0; for (const q of DB.by('quote', 'company').get(co.id) || []) { if ((q.f.status || 'Open') !== 'Open' || !(q.f.lines || []).length) continue; const hit = q.f.lines.filter((l) => pns.has(normPn(l.pn))).length; if (hit && hit / q.f.lines.length >= 0.5 && hit > best) { best = hit; won = q.id; } } }
+  return { won, markWon: !!won, file: fileName, kind: p.kind, number: p.number, date: p.date || today(), expiry: p.expiry, po: p.po, acct: p.acct, pdfCustomer: p.customer, company: co ? co.id : '', companyName: co ? co.f.name : p.customer, lines, sum, total, tax: p.tax || 0, freight: p.freight || 0, dup, problems, include: !dup && !!p.number && lines.length > 0 };
 }
-// Files one plan. Everything it makes carries the batch id, so the whole import can be taken back.
-function filePlan(plan, batch) {
-  const made = [], changed = [];
+// Files one plan. Everything it makes or changes carries the batch id, so a whole import can be taken back later.
+function filePlan(plan, batch, opts) {
+  const made = [], lines = plan.lines.filter((l) => l.on !== false), cut = lines.length !== plan.lines.length;
   const put = (t, f) => { const r = DB.put(t, null, Object.assign({ batch }, f)); made.push(r.id); return r; };
   let company = plan.company; const name = (plan.companyName || '').trim();
   if (!company && name) { const hit = DB.all('company').find((c) => (c.f.name || '').toLowerCase() === name.toLowerCase()); company = hit ? hit.id : put('company', { name, type: 'Customer', account: plan.acct || '' }).id; }
-  const ix = partIndex();
-  for (const l of plan.lines) if (l.pn && !ix.byPn.has(normPn(l.pn)) && !made.some((id) => DB.get(id).t === 'part' && normPn(DB.get(id).f.pn) === normPn(l.pn))) put('part', { pn: l.pn, desc: l.core ? 'Core charge or credit for ' + l.pn.replace(/[#*]+$/, '') : l.desc, category: l.core ? 'Core' : '', check: true });
-  if (plan.kind === 'QUOTE') { put('quote', { title: 'Q-' + plan.date.slice(2).replace(/-/g, '') + ' ' + (coName(company) || name) + (plan.number ? ' (' + plan.number + ')' : ''), company, date: plan.date, expires: plan.expiry || shiftDate(plan.date, num(settings().quoteDays) || 30), status: 'Open', total: plan.total, lines: plan.lines.map((l) => ({ pn: l.pn, desc: l.desc, qty: l.qty, price: l.price })) }); return { made, changed }; }
-  const inv = put('invoice', { number: plan.number, company, date: plan.date, total: plan.total, notes: [plan.kind === 'CREDIT' ? 'Credit memo' : '', plan.po ? 'PO ' + plan.po : '', plan.tax ? 'Tax ' + money(plan.tax) : '', plan.freight ? 'Freight ' + money(plan.freight) : ''].filter(Boolean).join('. ') });
-  for (const l of plan.lines) {
+  const C = company && DB.get(company);
+  if (C && !made.includes(company)) {          // remember what the PDF calls them, and their account number, for next time
+    const patch = {}; if (plan.pdfCustomer && piName(plan.pdfCustomer) !== piName(C.f.name) && !(C.f.pdfNames || []).some((n) => piName(n) === piName(plan.pdfCustomer))) patch.pdfNames = (C.f.pdfNames || []).concat(plan.pdfCustomer);
+    if (plan.acct && !C.f.account) patch.account = plan.acct; if (Object.keys(patch).length) DB.put('company', company, patch);
+  }
+  const ix = partIndex(), newPn = new Set();
+  for (const l of lines) { const k = normPn(l.pn); if (!k || ix.byPn.has(k) || newPn.has(k)) continue; newPn.add(k); put('part', { pn: l.pn.replace(/[#*]+$/, ''), desc: l.core ? '' : l.desc, check: true }); }
+  const sum = Math.round(lines.reduce((s, l) => s + l.total, 0) * 100) / 100, total = cut ? Math.round((sum + plan.tax + plan.freight) * 100) / 100 : plan.total;
+  if (plan.kind === 'QUOTE') { put('quote', { title: 'Q-' + plan.date.slice(2).replace(/-/g, '') + ' ' + (coName(company) || name) + (plan.number ? ' (' + plan.number + ')' : ''), company, date: plan.date, expires: plan.expiry || shiftDate(plan.date, num(settings().quoteDays) || 30), status: 'Open', total, lines: lines.map((l) => ({ pn: l.pn, desc: l.desc, qty: l.qty, price: l.price })) }); return { made }; }
+  const inv = put('invoice', { number: plan.number, company, date: plan.date, total, importedAt: Date.now(), file: plan.file, po: plan.po || '', notes: [plan.kind === 'CREDIT' ? 'Credit memo' : '', plan.po ? 'PO ' + plan.po : '', plan.tax ? 'Tax ' + money(plan.tax) : '', plan.freight ? 'Freight ' + money(plan.freight) : ''].filter(Boolean).join('. ') });
+  for (const l of lines) {
     put('line', { invoice: inv.id, company, pn: l.pn, desc: l.desc, qty: l.qty, price: l.price, total: l.total, date: plan.date, core: !!l.core });
     if (!l.core) continue;
     if (l.total > 0) put('core', { desc: 'Core, ' + l.pn, pn: l.pn, company, direction: 'Owed by Customer', status: 'Open', amount: l.total, opened: plan.date, due: shiftDate(plan.date, 30), notes: 'Billed on ' + plan.number + ', ' + l.qty + ' at ' + money(l.price) });
-    else if (l.total < 0) { const open = coresOwed(company).find((c) => normPn(c.f.pn) === normPn(l.pn)); if (open) { changed.push([open.id, { status: open.f.status, returned: open.f.returned || '' }]); DB.put('core', open.id, { status: 'Returned', returned: plan.date }); } }
+    else if (l.total < 0) { const open = coresOwed(company).find((c) => normPn(c.f.pn) === normPn(l.pn)); if (open) DB.put('core', open.id, { status: 'Returned', returned: plan.date, closedBy: batch }); }
   }
-  return { made, changed };
+  if (plan.won && plan.markWon) { const q = DB.get(plan.won); if (q && (q.f.status || 'Open') === 'Open') DB.put('quote', q.id, { status: 'Won', closed: plan.date, wonBy: batch }); }
+  const day = opts && opts.stopDay;
+  if (day && plan.kind === 'INVOICE' && company) { const note = 'Invoice ' + plan.number + ', ' + lines.length + (lines.length === 1 ? ' line' : ' lines'), have = stopsOn(day).find((x) => x.f.company === company && !x.f.status); if (have) DB.put('stop', have.id, { note: [have.f.note, note].filter(Boolean).join('. ') }); else made.push(addStop(day, company, { note, batch }).id); }
+  return { made };
+}
+// Take one import back: remove what it made, reopen cores it closed and quotes it marked won.
+function undoBatch(batch) {
+  let n = 0;
+  for (const r of DB.snapshot()) { if (DB.gone(r)) continue; if (r.f.batch === batch) { DB.del(r.id); n++; } else if (r.f.closedBy === batch) DB.put('core', r.id, { status: 'Open', returned: '', closedBy: '' }); else if (r.f.wonBy === batch) DB.put('quote', r.id, { status: 'Open', closed: '', wonBy: '' }); }
+  return n;
+}
+function importBatches() {
+  const m = new Map();
+  for (const t of ['invoice', 'quote']) for (const r of DB.all(t)) { if (!r.f.batch) continue; const e = m.get(r.f.batch) || { batch: r.f.batch, at: 0, n: 0, total: 0, names: [] }; e.n++; e.total += num(r.f.total); e.at = Math.max(e.at, num(r.f.importedAt) || Date.parse((r.f.date || '') + 'T12:00:00') || 0); if (e.names.length < 4) e.names.push(r.f.number || r.f.title); m.set(r.f.batch, e); }
+  return [...m.values()].sort((a, b) => b.at - a.at);
 }
 
 // ---------- the check-before-filing screen ----------
-let PDF_PLANS = [];
+let PDF_PLANS = [], PDF_STOPS = '';
 const PDF_KIND = { INVOICE: ['Invoice', 'k-invoice'], CREDIT: ['Credit memo', 'k-core'], QUOTE: ['Quote', 'k-quote'] };
-CHANGE.pdf = async (el) => {
-  const files = [...el.files]; el.value = ''; if (!files.length) return;
-  closeSheet(); PDF_PLANS = [];
+// One way in for every source: the file picker, PDFs dropped on the window, and PDFs shared from another app.
+async function importPdfs(files) {
+  if (!files.length) return; closeSheet(); PDF_PLANS = []; PDF_STOPS = '';
   for (let i = 0; i < files.length; i++) {
     toast('Reading ' + (i + 1) + ' of ' + files.length);
-    try { const text = await pdfToText(await files[i].arrayBuffer()); PDF_PLANS.push(text.replace(/\s/g, '').length < 40 ? { file: files[i].name, error: 'This PDF is a scanned picture with no text in it, so it cannot be read yet.' } : planPdf(parseInvoiceText(text), files[i].name)); }
+    try { const text = await pdfToText(files[i].buf); PDF_PLANS.push(text.replace(/\s/g, '').length < 40 ? { file: files[i].name, error: 'This PDF is a scanned picture with no text in it, so it cannot be read yet.' } : planPdf(parseInvoiceText(text), files[i].name)); }
     catch (e) { PDF_PLANS.push({ file: files[i].name, error: String((e && e.message) || e) }); }
   }
-  pdfSheet();
-};
+  // two copies of the same invoice in one pick: keep the first ticked
+  const seen = new Set(); for (const p of PDF_PLANS) { if (p.error || !p.number) continue; const k = p.kind + p.number; if (seen.has(k)) { p.include = false; p.twice = true; } seen.add(k); }
+  PDF_PLANS.sort((a, b) => (a.error ? 2 : a.problems.length || a.dup ? 0 : 1) - (b.error ? 2 : b.problems.length || b.dup ? 0 : 1));   // the ones that need a look come first
+  $('toast').hidden = true; pdfSheet();
+}
+CHANGE.pdf = async (el) => { const fs = [...el.files]; el.value = ''; const out = []; for (const f of fs) out.push({ name: f.name, buf: await f.arrayBuffer() }); importPdfs(out); };
 function pdfCard(p, i) {
   if (p.error) return '<div class="list"><div class="row"><span class="tone bad"></span><span class="grow"><div class="t">' + esc(p.file) + '</div><div class="s wrap">' + esc(p.error) + '</div></span>' + pill('skipped', 'bad') + '</div></div>';
-  const [label, k] = PDF_KIND[p.kind], known = p.company && coName(p.company) === p.companyName;
+  const [label, k] = PDF_KIND[p.kind], known = p.company && coName(p.company) === p.companyName, q = p.won && DB.get(p.won);
   const flags = (l) => (l.core ? pill('core', 'warn') : '') + (!l.known ? pill('new part', 'steel') : '') + (Math.abs(l.off) >= 0.1 ? pill((l.off > 0 ? '+' : '−') + Math.abs(Math.round(l.off * 100)) + '% vs usual ' + money(l.usual), l.off < 0 ? 'bad' : 'ok') : '');
-  return '<div class="list ' + k + '" style="border-top:4px solid var(--k)"><div class="row"><input type="checkbox" data-c="pdf-inc" data-ix="' + i + '"' + (p.include ? ' checked' : '') + ' style="width:22px;height:22px" aria-label="File this one"><span class="grow"><div class="t">' + label + ' ' + esc(p.number || '(no number)') + '</div><div class="s">' + esc([niceDate(p.date), p.po ? 'PO ' + p.po : '', p.file].filter(Boolean).join('  •  ')) + '</div></span><b class="num" style="font-size:20px">' + money(p.total) + '</b></div>' +
-    (p.dup ? '<div class="row" style="min-height:0;color:var(--warn);font-weight:500">Already in the app. Tick the box only if you want a second copy.</div>' : '') + p.problems.map((x) => '<div class="row" style="min-height:0;color:var(--bad);font-weight:500">' + esc(x) + '</div>').join('') +
+  const note = (text, tone) => '<div class="row" style="min-height:0;color:var(--' + tone + ');font-weight:500">' + esc(text) + '</div>';
+  return '<div class="list ' + k + '" style="border-top:4px solid var(--k)"><div class="row"><input type="checkbox" data-c="pdf-inc" data-ix="' + i + '"' + (p.include ? ' checked' : '') + ' style="width:22px;height:22px;flex:none" aria-label="File this one"><span class="grow"><div class="kind ' + k + '">' + label.toUpperCase() + '</div><div class="s">' + esc(p.file) + '</div></span><b class="num" style="font-size:20px" id="pdf-tot-' + i + '">' + money(pdfTotal(p)) + '</b></div>' +
+    (p.dup ? note('Already in the app. Tick the box only if you want a second copy.', 'warn') : '') + (p.twice ? note('The same ' + label.toLowerCase() + ' is in this batch twice. This copy is left out.', 'warn') : '') + p.problems.map((x) => note(x, 'bad')).join('') +
+    '<div class="row" style="align-items:flex-end;flex-wrap:wrap"><label class="field" style="flex:1 1 130px"><span>Number</span><input class="inp" data-i="pdf-f" data-k="number" data-ix="' + i + '" value="' + esc(p.number) + '"></label><label class="field" style="flex:1 1 150px"><span>Date</span><input class="inp" type="date" data-i="pdf-f" data-k="date" data-ix="' + i + '" value="' + esc(p.date) + '"></label>' + (p.po ? '<span class="muted small" style="padding-bottom:12px">PO ' + esc(p.po) + '</span>' : '') + '</div>' +
     '<div class="row"><label class="field grow"><span>Customer' + (p.pdfCustomer && p.pdfCustomer !== p.companyName ? ' (the PDF says ' + esc(p.pdfCustomer) + ')' : '') + '</span><input class="inp" list="pdf-cos" data-i="pdf-co" data-ix="' + i + '" value="' + esc(p.companyName) + '" autocomplete="off"></label><span id="pdf-co-' + i + '">' + (known ? pill('matched', 'ok') : pill('new customer', 'warn')) + '</span></div>' +
-    '<div class="tbl-wrap" style="border:0;border-top:1px solid var(--line);border-radius:0"><table>' + p.lines.map((l) => '<tr><td><span class="pn">' + esc(l.pn) + '</span></td><td>' + esc(l.desc) + ' ' + flags(l) + '</td><td class="n">' + l.qty + '</td><td class="n">' + money(l.price) + '</td><td class="n">' + money(l.total) + '</td></tr>').join('') + (p.tax || p.freight ? '<tr><td colspan="4" class="muted">Tax ' + money(p.tax) + ', freight ' + money(p.freight) + '</td><td class="n">' + money(p.tax + p.freight) + '</td></tr>' : '') + '</table></div></div>';
+    (q ? '<label class="row" style="cursor:pointer"><input type="checkbox" data-c="pdf-won" data-ix="' + i + '"' + (p.markWon ? ' checked' : '') + ' style="width:20px;height:20px;flex:none"><span class="grow">Mark quote <b>' + esc(q.f.title) + '</b> as won, ' + money(q.f.total) + '</span>' + kico('quote') + '</label>' : '') +
+    p.lines.map((l, li) => '<label class="row" style="align-items:flex-start;cursor:pointer"><input type="checkbox" data-c="pdf-line" data-ix="' + i + '" data-li="' + li + '"' + (l.on !== false ? ' checked' : '') + ' style="width:18px;height:18px;flex:none;margin-top:4px" aria-label="Include this line"><span class="grow"><div class="pn" style="white-space:nowrap">' + esc(l.pn) + '</div><div class="s wrap">' + esc(l.desc) + '</div>' + (flags(l) ? '<div class="chips" style="margin-top:4px">' + flags(l) + '</div>' : '') + '</span><span class="r"><div class="num">' + money(l.total) + '</div><div class="s">' + l.qty + ' \u00D7 ' + money(l.price) + '</div></span></label>').join('') +
+    (p.tax || p.freight ? '<div class="row" style="min-height:44px"><span class="grow muted" style="padding-left:30px">Tax ' + money(p.tax) + ', freight ' + money(p.freight) + '</span><span class="r num">' + money(p.tax + p.freight) + '</span></div>' : '') + '</div>';
 }
+const pdfTotal = (p) => { const on = p.lines.filter((l) => l.on !== false); return on.length === p.lines.length ? p.total : Math.round((on.reduce((s, l) => s + l.total, 0) + p.tax + p.freight) * 100) / 100; };
+function pdfSummary() { const ok = PDF_PLANS.filter((p) => !p.error), inc = ok.filter((p) => p.include), dup = ok.filter((p) => p.dup).length, bad = PDF_PLANS.filter((p) => p.error).length, look = ok.filter((p) => p.problems.length).length; return '<b class="num" style="font-size:22px">' + inc.length + ' of ' + PDF_PLANS.length + '</b> to file, ' + money(inc.reduce((s, p) => s + pdfTotal(p), 0)) + (dup ? '. ' + dup + ' already in the app' : '') + (look ? '. ' + look + ' with something to check' : '') + (bad ? '. ' + bad + ' could not be read' : '') + '.'; }
 function pdfSheet() {
-  const n = () => PDF_PLANS.filter((p) => p.include).length;
-  sheet('Check before filing', '<datalist id="pdf-cos">' + DB.all('company').slice(0, 4000).map((c) => '<option value="' + esc(c.f.name) + '">').join('') + '</datalist>' + PDF_PLANS.map(pdfCard).join(''), {
-    big: true, saveLabel: 'File ' + n(),
+  const anyInv = PDF_PLANS.some((p) => p.kind === 'INVOICE');
+  sheet('Check before filing', '<datalist id="pdf-cos">' + DB.all('company').slice(0, 4000).map((c) => '<option value="' + esc(c.f.name) + '">').join('') + '</datalist><div id="pdf-sum">' + pdfSummary() + '</div>' + PDF_PLANS.map(pdfCard).join('') +
+    (anyInv ? '<div class="field"><span>Add a delivery stop for each invoice</span><div class="seg" id="pdf-stops">' + [['', 'No stops'], [today(), 'Today'], [shiftDate(today(), 1), 'Tomorrow']].map(([v, l]) => '<button type="button" class="' + (PDF_STOPS === v ? 'on' : '') + '" data-a="pdf-stops" data-v="' + v + '">' + l + '</button>').join('') + '</div></div>' : ''), {
+    big: true, saveLabel: 'File ' + PDF_PLANS.filter((p) => p.include).length,
     onSave: () => {
       const todo = PDF_PLANS.filter((p) => p.include); if (!todo.length) return 'Nothing is ticked';
-      const batch = uid(), made = [], changed = [];
-      for (const p of todo) { const r = filePlan(p, batch); made.push(...r.made); changed.push(...r.changed); }
+      const bad = todo.find((p) => !String(p.number || '').trim() && p.kind !== 'QUOTE'); if (bad) return 'Give ' + bad.file + ' an invoice number, or untick it';
+      const batch = uid(), made = [];
+      for (const p of todo) made.push(...filePlan(p, batch, { stopDay: PDF_STOPS }).made);
       const first = todo.find((p) => p.kind !== 'QUOTE'); closeSheet(); if (first) { S.tab = 'invoices'; S.month = ymOf(first.date); } else S.tab = 'quotes'; S.sel = null; S.stack = []; render();
-      const cores = made.filter((id) => DB.get(id) && DB.get(id).t === 'core').length, parts = made.filter((id) => DB.get(id) && DB.get(id).t === 'part').length;
-      toast('Filed ' + todo.length + (parts ? ', ' + parts + ' new parts' : '') + (cores ? ', ' + cores + ' cores opened' : '') + (changed.length ? ', ' + changed.length + ' cores closed' : ''), () => { for (const id of made) DB.del(id); for (const [id, f] of changed) DB.put('core', id, f); render(); });
+      const count = (t) => made.filter((id) => DB.get(id) && DB.get(id).t === t).length, parts = count('part'), cores = count('core'), stops = count('stop'), won = todo.filter((p) => p.won && p.markWon).length;
+      toast('Filed ' + todo.length + (parts ? ', ' + parts + (parts === 1 ? ' new part' : ' new parts') : '') + (cores ? ', ' + cores + (cores === 1 ? ' core opened' : ' cores opened') : '') + (won ? ', ' + won + (won === 1 ? ' quote won' : ' quotes won') : '') + (stops ? ', ' + stops + (stops === 1 ? ' stop added' : ' stops added') : ''), () => { undoBatch(batch); render(); });
     },
   });
 }
-CHANGE['pdf-inc'] = (el) => { PDF_PLANS[+el.dataset.ix].include = el.checked; const b = document.querySelector('#sheet [data-a=sheet-save]'); if (b) b.textContent = 'File ' + PDF_PLANS.filter((p) => p.include).length; };
+const pdfRefresh = () => { const b = document.querySelector('#sheet [data-a=sheet-save]'); if (b) b.textContent = 'File ' + PDF_PLANS.filter((p) => p.include).length; const s = $('pdf-sum'); if (s) s.innerHTML = pdfSummary(); };
+CHANGE['pdf-inc'] = (el) => { PDF_PLANS[+el.dataset.ix].include = el.checked; pdfRefresh(); };
+CHANGE['pdf-won'] = (el) => { PDF_PLANS[+el.dataset.ix].markWon = el.checked; };
+CHANGE['pdf-line'] = (el) => { const p = PDF_PLANS[+el.dataset.ix]; p.lines[+el.dataset.li].on = el.checked; $('pdf-tot-' + el.dataset.ix).textContent = money(pdfTotal(p)); pdfRefresh(); };
+INPUT['pdf-f'] = (el) => { PDF_PLANS[+el.dataset.ix][el.dataset.k] = el.value.trim(); };
 INPUT['pdf-co'] = (el) => { const p = PDF_PLANS[+el.dataset.ix], name = el.value.trim(), hit = DB.all('company').find((c) => (c.f.name || '').toLowerCase() === name.toLowerCase()); p.companyName = name; p.company = hit ? hit.id : ''; $('pdf-co-' + el.dataset.ix).innerHTML = hit ? pill('matched', 'ok') : name ? pill('new customer', 'warn') : pill('no customer', 'bad'); };
+ACT['pdf-stops'] = (el) => { PDF_STOPS = el.dataset.v; el.parentElement.querySelectorAll('button').forEach((b) => b.classList.toggle('on', b === el)); };
+ACT['batch-undo'] = (el) => { const n = undoBatch(el.dataset.v); render(); toast('Import taken back, ' + n + ' records removed'); };
 const pdfPick = (cls, html) => '<label class="' + cls + '">' + html + '<input type="file" multiple accept="application/pdf,.pdf" data-c="pdf" hidden></label>';
+TOOL.imports = () => { const b = importBatches(); return '<div class="row-btns">' + pdfPick('btn ink', ic('invoice') + 'Import invoice PDFs') + '</div><div class="muted small">On the phone you can also share a PDF to CRM Offline 2 from email or Files. On the PC, drag PDFs onto the window.</div>' + listOf(b.slice(0, 60).map((e) => '<div class="row">' + kico('invoice') + '<span class="grow"><div class="t">' + e.n + (e.n === 1 ? ' document, ' : ' documents, ') + money(e.total) + '</div><div class="s wrap">' + esc(ago(e.at) + '  •  ' + e.names.join(', ') + (e.n > e.names.length ? ' and ' + (e.n - e.names.length) + ' more' : '')) + '</div></span><button class="btn sm" data-a="batch-undo" data-v="' + e.batch + '">Undo</button></div>'), 'Nothing has been imported from PDFs yet.'); };
+TOOL_GROUPS[3][1].unshift(['imports', 'PDF imports', 'Import invoice PDFs, and take a past import back', 'invoice']); TOOL_BY_ID.imports = TOOL_GROUPS[3][1][0];
+// PDFs dropped on the window (PC)
+document.addEventListener('dragover', (e) => { if (e.dataTransfer && [...e.dataTransfer.types].includes('Files')) e.preventDefault(); });
+document.addEventListener('drop', async (e) => { const fs = e.dataTransfer ? [...e.dataTransfer.files].filter((f) => /\.pdf$/i.test(f.name) || f.type === 'application/pdf') : []; if (!fs.length) return; e.preventDefault(); const out = []; for (const f of fs) out.push({ name: f.name, buf: await f.arrayBuffer() }); importPdfs(out); });
+// PDFs shared into the app from another app (phone). They may arrive before the app has finished starting, and several at once.
+const b64buf = (b64) => { const bin = atob(b64), u = new Uint8Array(bin.length); for (let i = 0; i < bin.length; i++) u[i] = bin.charCodeAt(i); return u.buffer; };
+let _pdfIn = [], _pdfInT = 0;
+window.__pdfIn = (name, b64) => { _pdfIn.push({ name: name || 'shared.pdf', buf: b64buf(b64) }); clearTimeout(_pdfInT); const go = () => { if (!DB || !$('main')) { _pdfInT = setTimeout(go, 300); return; } const f = _pdfIn; _pdfIn = []; importPdfs(f); }; _pdfInT = setTimeout(go, 400); };
 // used by the Windows build's self-check: read a PDF handed over as base64 and say what it found
-window.__pdfCheck = async (b64) => { const bin = atob(b64), u = new Uint8Array(bin.length); for (let i = 0; i < bin.length; i++) u[i] = bin.charCodeAt(i); const p = parseInvoiceText(await pdfToText(u.buffer)); return p.number + '|' + p.customer + '|' + p.lines.length + '|' + p.pleasePay; };
+window.__pdfCheck = async (b64) => { const p = parseInvoiceText(await pdfToText(b64buf(b64))); return p.number + '|' + p.customer + '|' + p.lines.length + '|' + p.pleasePay; };

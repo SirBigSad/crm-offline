@@ -6,6 +6,8 @@ const url = 'file://' + path.join(__dirname, '../dist/index.html'), shots = proc
   for (const [name, vp] of [['pc', { width: 1360, height: 860 }], ['phone', { width: 400, height: 820 }]]) {
     const ctx = await b.newContext({ viewport: vp, deviceScaleFactor: 1 }); const p = await ctx.newPage();
     p.on('pageerror', (e) => errs.push(name + ': ' + e.message)); p.on('console', (m) => { if (m.type() === 'error' && !/fonts|ERR_|Failed to load/.test(m.text())) errs.push(name + ' console: ' + m.text()); });
+    if (process.env.PDF_STUB) { const items = require(process.env.PDF_STUB); await p.route('**/pdf.worker.min.js', (r) => r.fulfill({ contentType: 'text/javascript', body: '' }));
+      await p.route('**/pdf.min.js', (r) => r.fulfill({ contentType: 'text/javascript', body: 'window.pdfjsLib={GlobalWorkerOptions:{},getDocument:function(o){var it=' + JSON.stringify(items) + '[o.data.length];return{promise:Promise.resolve({numPages:1,getPage:function(){return Promise.resolve({getTextContent:function(){return Promise.resolve({items:it})}})}})}}};' })); }
     await p.goto(url); await p.waitForSelector('.ticket');
     const shot = async (n) => { if (shots) await p.screenshot({ path: path.join(shots, name + '-' + n + '.png') }); };
     const tab = async (id) => { if (name === 'phone' && !['today', 'stops', 'customers', 'parts'].includes(id)) { await p.click('#tabs [data-tab=more]'); await p.click('#main [data-tab=' + id + ']'); } else await p.click((name === 'pc' ? '#rail' : '#tabs') + ' [data-tab=' + id + ']'); };
@@ -39,15 +41,19 @@ const url = 'file://' + path.join(__dirname, '../dist/index.html'), shots = proc
     // follow-ups, invoices, notes, settings
     await tab('follow'); assert.match(await p.textContent('#main'), /Wants brake drums quoted/); await shot('9-follow');
     await tab('invoices'); await p.waitForSelector('#list .row'); await p.click('#list .row'); await p.waitForSelector('#detail table'); await shot('10-invoice'); if (name === 'phone') await p.click('[data-a=back]');
-    // invoice PDFs: read two files, check the plan, file them, undo
+    // invoice PDFs: read two files, check and adjust the plan, file them, see the history, undo
     await tab('invoices'); await p.setInputFiles('input[data-c=pdf]', [path.join(__dirname, 'fixtures/invoice-KP180001.pdf'), path.join(__dirname, 'fixtures/credit-KP180044.pdf')]);
     await p.waitForSelector('#sheet .list', { timeout: 60000 });
     if (/could not be loaded/.test(await p.textContent('#sheet'))) { console.log('  (' + name + ': PDF reader not reachable from here, the file step was skipped)'); await p.click('[data-a=sheet-close]'); }
     else {
-      const t = await p.textContent('#sheet'); assert.match(t, /Invoice KP180001/); assert.match(t, /Credit memo KP180044/); assert.match(t, /\$2,585\.66/); assert.match(t, /new part/); assert.match(t, /matched/); assert.match(t, /INCLUDES GASKET KIT/); await shot('14-pdf');
-      assert.equal(await p.textContent('[data-a=sheet-save]'), 'File 2'); await p.click('[data-a=sheet-save]'); await p.waitForSelector('#list .row');
-      assert.match(await p.textContent('#list'), /KP180001/); assert.match(await p.textContent('#toast'), /Filed 2, 1 new parts/);
-      await p.click('#toast [data-a=undo]'); assert.doesNotMatch(await p.textContent('#list'), /KP180001/); console.log('  ' + name + ': PDF import, file and undo ok');
+      const t = await p.textContent('#sheet'); assert.match(t, /INVOICE/); assert.match(t, /CREDIT MEMO/); assert.match(t, /2 of 2 to file/); assert.match(t, /\$2,585\.66/); assert.match(t, /new part/); assert.match(t, /matched/); assert.match(t, /INCLUDES GASKET KIT/);
+      assert.deepEqual((await p.$$eval('#sheet [data-k=number]', (e) => e.map((x) => x.value))).sort(), ['KP180001', 'KP180044']); await shot('14-pdf');
+      const ix = await p.$eval('#sheet [data-k=number][value=KP180001]', (e) => e.dataset.ix);
+      await p.uncheck('#sheet [data-c=pdf-line][data-ix="' + ix + '"][data-li="3"]'); assert.equal(await p.textContent('#pdf-tot-' + ix), '$2,560.16');
+      await p.click('#sheet [data-a=pdf-stops]:nth-child(3)'); assert.equal(await p.textContent('[data-a=sheet-save]'), 'File 2'); await p.click('[data-a=sheet-save]'); await p.waitForSelector('#list .row');
+      assert.match(await p.textContent('#list'), /KP180001/); assert.match(await p.textContent('#toast'), /Filed 2, 1 core opened, 1 stop added/);
+      await tab('insights'); await p.click('#main [data-a=tool][data-v=imports]'); assert.match(await p.textContent('#main'), /2 documents/); await shot('15-imports');
+      await p.click('#main [data-a=batch-undo]'); assert.match(await p.textContent('#main'), /Nothing has been imported/); await tab('invoices'); assert.doesNotMatch(await p.textContent('#list'), /KP180001/); console.log('  ' + name + ': PDF import, adjust, file, history and undo ok');
     }
     await tab('notes'); await p.fill('#note-new', 'Check the DEF pump core'); await p.press('#note-new', 'Enter'); assert.match(await p.textContent('#main .list'), /Check the DEF pump core/);
     // every insight opens and shows something
