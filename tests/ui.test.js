@@ -12,7 +12,7 @@ const url = 'file://' + path.join(__dirname, '../dist/index.html'), shots = proc
     await p.addInitScript(([flyer, pic]) => { const ld = (o) => '<script type="application/ld+json">' + JSON.stringify(o) + '</scr' + 'ipt>';
       const pad = ' '.repeat(2000), wrap = (u) => '<a class="result__a" href="//duckduckgo.com/l/?uddg=' + encodeURIComponent(u) + '">r</a>';
       const product = (pn, price) => ld({ '@type': 'Product', name: 'Haldex ' + pn + ' Slack Adjuster', mpn: pn, brand: { name: 'Haldex' }, category: 'Brakes > Slack Adjusters', description: 'Automatic slack adjuster, 28 spline. Replaces 40010211. Fits Kenworth T680.', additionalProperty: [{ name: 'Spline', value: '28' }], image: 'https://img.example/' + pn + '.jpg', offers: { price } }) + pad;
-      const web = async (u) => { const url = new URL(u), q = (/"([^"]+)"/.exec(url.searchParams.get('q') || '') || [])[1];
+      const web = async (u) => { if (/suggest\.json/.test(u)) return { status: 200, text: '{"resources":{"results":{"products":[]}}}' }; const url = new URL(u), q = (/"([^"]+)"/.exec(url.searchParams.get('q') || '') || [])[1];
         if (/duckduckgo/.test(url.host)) return { status: 200, text: wrap('https://www.partsbarn.example/p/' + q) + wrap('https://guarded.example/item/' + q) + wrap('https://www.youtube.com/watch?v=1') + pad };
         if (/partsbarn/.test(url.host)) return { status: 200, text: product(url.pathname.split('/').pop(), 126) }; if (/guarded/.test(url.host)) return { status: 403, text: 'Just a moment...' };
         if (/finditparts/.test(u)) return { status: 200, text: ld({ '@type': 'Product', name: 'Brake drum 3030Q', mpn: '3030Q', offers: { price: '131.00', url: 'https://www.finditparts.com/p/3030q' } }) + pad };

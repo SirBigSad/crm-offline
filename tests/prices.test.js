@@ -109,9 +109,20 @@ const firstBlock = (async () => {
   const cat = (items) => '<script type="application/ld+json">' + JSON.stringify(items.map((o) => Object.assign({ '@type': 'Product' }, o))) + '</script><h1>Kenworth T680 cabin filters</h1>';
   const c = X.typeCandidates(cat([{ name: 'Cabin Air Filter for Kenworth T680', mpn: 'PA5682', brand: { name: 'Baldwin' }, offers: { price: 31.5 } }, { name: 'Oil Filter LF14000NN', mpn: 'LF14000NN', offers: { price: 60 } }, { name: 'USED cabin air filter housing', mpn: 'X1234', offers: { price: 5 } }, { name: 'Cabin Air Filter', sku: '88-441', offers: { price: 28 } }]), 'Kenworth T680', 'cabin air filter', 'https://cat.example/c');
   assert.deepEqual(c.map((x) => [x.pn, x.maker]), [['PA5682', true], ['88-441', false]]); assert.ok(c[0].score > c[1].score);
-  X.setHost({ web: async (u) => /duckduckgo|bing\.com/.test(u) ? { status: 200, text: '<a class="result__a" href="https://cat.example/c">r</a>' + ' '.repeat(2000) } : { status: 200, text: cat([{ name: 'Cabin Air Filter for Kenworth T680', mpn: 'PA5682', brand: { name: 'Baldwin' }, offers: { price: 31.5 } }, { name: 'Cabin Air Filter', sku: '88-441', offers: { price: 28 } }]) + ' '.repeat(2000) } });
+  // the truck-model list comes from parts shops' own catalogue searches, which answer as plain data
+  const shopFake = async (u) => { const url = new URL(u);
+    if (url.host !== 'allprodiesel.net') return { status: 200, text: JSON.stringify({ resources: { results: { products: [] } } }) };
+    if (/suggest\.json/.test(u)) return { status: 200, text: JSON.stringify({ resources: { results: { products: [{ title: 'Baldwin PA5682 Cabin Air Filter - Kenworth T680 T880', url: '/products/pa5682?_pos=1', price: '31.50' }, { title: 'Cabin Air Filter housing USED', url: '/products/used' }, { title: 'Cabin Air Filter', url: '/products/plain' }, { title: 'Oil filter LF14000NN', url: '/products/lf' }] } } }) };
+    if (/pa5682\.js/.test(u)) return { status: 200, text: JSON.stringify({ title: 'Baldwin PA5682 Cabin Air Filter - Kenworth T680 T880', vendor: 'Baldwin', type: 'Filters', description: '<p>Replaces: AF55839. Fits Kenworth T680 and Peterbilt 579.</p>', featured_image: '//cdn.example/pa5682.jpg', variants: [{ sku: 'PA5682', price: 3150 }] }) };
+    if (/plain\.js/.test(u)) return { status: 200, text: JSON.stringify({ title: 'Cabin Air Filter', vendor: 'House', variants: [{ sku: '88-441', price: 2800 }] }) };
+    return { status: 404, text: '' }; };
+  X.setHost({ web: shopFake });
   const d = await X.discoverType('Kenworth T680', 'cabin air filter'); assert.equal(d.pn, 'PA5682'); const mp = db.get(X.mpId('Kenworth T680', 'cabin air filter'));
-  assert.deepEqual([mp.f.pn, mp.f.brand, mp.f.price, mp.f.group, mp.f.sure, mp.f.alts.map((a) => a.pn)], ['PA5682', 'Baldwin', 31.5, 'Filters', true, ['88-441']]);
+  assert.deepEqual([mp.f.pn, mp.f.brand, mp.f.price, mp.f.group, mp.f.sure, mp.f.site, mp.f.maker, mp.f.alts.map((a) => a.pn)], ['PA5682', 'Baldwin', 31.5, 'Filters', true, 'All Pro Diesel', true, ['88-441']]);
+  // the same shops give a price for an exact number, with its details
+  const ss = await X.shopSite('All Pro Diesel', 'allprodiesel.net', 'PA5682'); assert.deepEqual([ss.state, ss.offers[0].price, ss.offers[0].how, ss.info.brand, ss.info.image], ['found', 31.5, 'listed price', 'Baldwin', 'https://cdn.example/pa5682.jpg']); assert.deepEqual(ss.info.more.xrefs, ['AF55839']); assert.deepEqual(ss.info.more.fits.models, ['Kenworth T680', 'Kenworth T880', 'Peterbilt 579']);
+  assert.equal((await X.shopSite('Iowa 80', 'www.iowa80.com', 'PA5682')).state, 'not listed');
+  X.setHost({ web: async () => ({ status: 0, text: '' }) }); assert.equal((await X.discoverType('Kenworth T680', 'oil filter')).refused, true); assert.equal(db.get(X.mpId('Kenworth T680', 'oil filter')), null);   // no answer is not "nothing found"
   // a product page that declares nothing for search engines: its title says what it is and the page prints a part number
   const plain = X.titleCandidate('<title>Kenworth T680 Cabin Air Filter | Shop</title><meta property="og:title" content="Cabin Air Filter - Kenworth T680 2013-2021"><meta property="product:price:amount" content="24.95"><p>Part #: AF55783 In stock</p>', 'Kenworth T680', 'cabin air filter', 'https://plain.example/p/1');
   assert.deepEqual(plain.map((x) => [x.pn, x.price, x.maker]), [['AF55783', 24.95, false]]); assert.deepEqual(X.titleCandidate('<title>About our store</title><p>Part #: AF55783</p>', 'Kenworth T680', 'cabin air filter', 'https://plain.example/'), []);

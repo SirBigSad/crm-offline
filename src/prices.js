@@ -85,11 +85,12 @@ function priceVerdict(pn) { const r = priceRec(pn), mine = myPrice(pn); if (!r |
 const pause = (ms) => HOST && HOST.sleep ? HOST.sleep(ms) : new Promise((r) => setTimeout(r, ms));
 const canFetch = () => !!(HOST && (HOST.web || HOST.browse));
 const _lastHit = new Map(), _needsBrowser = new Set();
-async function politeGet(url, preferBrowser) {
+async function politeGet(url, preferBrowser, plain) {
   let host; try { host = new URL(url).host; } catch (_) { return { status: 0, text: '' }; }
   const wait = (SEARCH_HOSTS.test(host) ? 4000 : 1200) - (Date.now() - (_lastHit.get(host) || 0)); if (wait > 0) await pause(wait); _lastHit.set(host, Date.now());
-  let r = { status: 0, text: '' }; const viaBrowser = HOST.browse && (preferBrowser || _needsBrowser.has(host) || !HOST.web);
+  let r = { status: 0, text: '' }; const viaBrowser = !plain && HOST.browse && (preferBrowser || _needsBrowser.has(host) || !HOST.web);
   if (!viaBrowser) { try { r = (await HOST.web(url)) || r; } catch (_) {} }
+  if (plain) return r;
   if (HOST.browse && (viaBrowser || r.status === 0 || looksBlocked(r.status, r.text) || String(r.text || '').length < 1500)) {
     try { const b = await HOST.browse(url); if (b && b.text && b.text.length > 500) { if (!viaBrowser && !looksBlocked(200, b.text)) _needsBrowser.add(host); r = { status: b.status || 200, text: b.text, browser: true }; } else if (b && b.status && !r.status) r = { status: b.status, text: b.text || '' }; } catch (_) {}
   }
@@ -140,11 +141,13 @@ async function lookupPart(pn, deep, onStep) {
   const part = partIndex().byPn.get(normPn(pn)), brand = part ? part.f.brand : '', sites = [], jobs = []; let done = 0;
   // 1. search the web for the exact number and open the shops that come up
   const srch = await webSearch('"' + pn + '"' + (brand ? ' ' + brand : '') + ' price'), found = srch.links;
-  for (const url of found.slice(0, deep ? 7 : 5)) jobs.push([siteName(url), url, false]);
+  // parts shops whose own catalogue search answers directly: the surest source, asked first
+  for (const [name, host] of SHOPIFY_SHOPS) jobs.push([name, 'shop:' + host, false]);
+  for (const url of found.filter((u) => !SHOPIFY_SHOPS.some((x) => new URL(u).host === x[1])).slice(0, deep ? 7 : 5)) jobs.push([siteName(url), url, false]);
   // 2. on a full check, or when the search turned up little, also ask the big truck-parts shops directly, in the browser
   const direct = deep ? PRICE_SITES : found.length < 2 ? PRICE_SITES.slice(0, 4) : [];
   for (const [name, mk] of direct) if (!jobs.some((j) => j[0] === name)) jobs.push([name, mk(pn, brand), true]);
-  const total = jobs.length, worker = async () => { while (jobs.length) { const [name, url, pb] = jobs.shift(); try { sites.push(await checkSite(name, url, pn, pb)); } catch (_) { sites.push({ site: name, state: 'no answer', offers: [] }); } if (onStep) onStep(++done, total, name); } };
+  const total = jobs.length, worker = async () => { while (jobs.length) { const [name, url, pb] = jobs.shift(); try { sites.push(url.startsWith('shop:') ? await shopSite(name, url.slice(5), pn) : await checkSite(name, url, pn, pb)); } catch (_) { sites.push({ site: name, state: 'no answer', offers: [] }); } if (onStep) onStep(++done, total, name); } };
   await Promise.all([worker(), worker()]);
   const sum = priceSummary(sites), old = priceRec(pn), hist = ((old && old.f.hist) || []).slice(-11); if (sum.n && sum.confirmed) hist.push([Date.now(), sum.med, sum.low]);
   const infos = sites.map((s) => s.info).filter(Boolean).sort((a, b) => (b.sure ? 1 : 0) - (a.sure ? 1 : 0) || b.desc.length - a.desc.length), info = infos[0] || null;
