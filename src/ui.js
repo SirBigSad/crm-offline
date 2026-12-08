@@ -106,7 +106,7 @@ function row(t, id, title, sub, right, extra) { if (extra === true) extra = kico
 function listOf(rows, emptyText, total) { if (!rows.length) return '<div class="list"><div class="empty">' + emptyText + '</div></div>'; return '<div class="list">' + rows.join('') + (total > rows.length ? '<button class="more-btn" data-a="more">Show more (' + (total - rows.length) + ' left)</button>' : '') + '</div>'; }
 const chip = (key, val, label) => '<button class="chip' + ((S.f[key] || '') === val ? ' on' : '') + '" data-a="filter" data-k="' + key + '" data-v="' + esc(val) + '">' + esc(label) + '</button>';
 const kv = (pairs) => { const p = pairs.filter(([, v]) => v !== '' && v != null && !(Array.isArray(v) && !v.length)); return p.length ? '<dl class="kv">' + p.map(([k, v, html]) => '<dt>' + esc(k) + '</dt><dd>' + (html ? v : esc(Array.isArray(v) ? v.join(', ') : v)) + '</dd>').join('') + '</dl>' : ''; };
-const fact = (big, label, a, tone) => '<' + (a ? 'button data-a="' + a + '"' : 'div') + ' class="fact"><b class="' + (tone || '') + '">' + esc(big) + '</b><span>' + esc(label) + '</span></' + (a ? 'button' : 'div') + '>';
+const fact = (big, label, a, tone) => '<' + (typeof a === 'number' ? 'button data-a="drill" data-ix="' + a + '" title="See what is behind this number"' : a ? 'button data-a="' + a + '"' : 'div') + ' class="fact' + (typeof a === 'number' ? ' drill' : '') + '"><b class="' + (tone || '') + '">' + esc(big) + '</b><span>' + esc(label) + '</span></' + (a ? 'button' : 'div') + '>';
 const ext = (url, html, cls) => '<a class="' + (cls || 'btn') + '" target="_blank" rel="noopener" href="' + esc(url) + '">' + html + '</a>';
 
 // ---------- toast with undo ----------
