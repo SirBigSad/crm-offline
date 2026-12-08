@@ -128,5 +128,15 @@ const firstBlock = (async () => {
   assert.deepEqual(plain.map((x) => [x.pn, x.price, x.maker]), [['AF55783', 24.95, false]]); assert.deepEqual(X.titleCandidate('<title>About our store</title><p>Part #: AF55783</p>', 'Kenworth T680', 'cabin air filter', 'https://plain.example/'), []);
   assert.deepEqual(X.typeLinks('<a href="/p/cabin-air-filter-t680">View</a><a href="/blog/cabin-air-filter">Blog</a><a href="/p/oil-filter">Oil filter</a><a href="https://other.example/p/cabin-air-filter">x</a>', 'cabin air filter', 'https://shop.example/c/filters'), ['https://shop.example/p/cabin-air-filter-t680']);
   const added = X.addModelPart(mp); assert.deepEqual([added.f.pn, added.f.category, added.f.fitsModels], ['PA5682', 'Filters', ['Kenworth T680']]); assert.equal(X.addModelPart(mp).id, added.id);
+  // searching by truck model: the model is picked out of what was typed, and parts come from invoices for those trucks, fitment and the common-parts list
+  assert.deepEqual(X.modelInQuery('t680 fender'), { model: 'Kenworth T680', words: ['fender'] }); assert.deepEqual(X.modelInQuery('kenworth t680 cabin filters'), { model: 'Kenworth T680', words: ['cabin', 'filter'] }); assert.equal(X.modelInQuery('peterbilt 579 hood').model, 'Peterbilt 579'); assert.equal(X.modelInQuery('cascadia bumper').model, 'Freightliner Cascadia');
+  assert.equal(X.modelInQuery('fender for a customer'), null); assert.equal(X.modelInQuery('lt switch'), null); assert.equal(X.modelInQuery('international lt switch').model, 'International LT');
+  { const fender = db.put('part', null, { pn: 'FEN-680L', desc: 'Fender, left, composite', fitsModels: ['Kenworth T680'] }), other = db.put('part', null, { pn: 'FEN-579', desc: 'Fender, left', fitsModels: ['Peterbilt 579'] });
+    const tk = db.put('truck', null, { make: 'Kenworth', model: 'T680', company: 'c1' }), iv = db.put('invoice', null, { number: 'MS1', truck: tk.id, date: '2026-11-01', total: 50 }); db.put('line', null, { invoice: iv.id, pn: 'MIR-22', desc: 'Mirror glass', qty: 1, price: 50, date: '2026-11-01' }); db.put('part', null, { pn: 'MIR-22', desc: 'Mirror glass, heated' });
+    let r = X.modelSearch('t680 fender'); assert.deepEqual(r.rows.map((e) => e.part.f.pn), ['FEN-680L']); assert.ok(r.rows[0].fits);
+    r = X.modelSearch('t680 mirror'); assert.deepEqual(r.rows.map((e) => [e.part.f.pn, e.n]), [['MIR-22', 1]]);
+    r = X.modelSearch('t680 cabin'); assert.deepEqual(r.rows.map((e) => [e.cat.f.pn, !!e.part]), [['PA5682', true]]);                       // from the common-parts list looked up above
+    r = X.modelSearch('kenworth t680'); assert.ok(r.rows.length >= 3); assert.ok(!r.rows.some((e) => e.part && e.part.id === other.id)); assert.deepEqual(X.modelSearch('t680 zzzz').rows, []); }
+  ok('search by truck model: "t680 fender" finds parts that fit, parts invoiced for those trucks, and the common-parts list');
   ok('common parts for a truck model: found by kind, ranked by whether the page names the truck, added to your parts once');
 })().catch((e) => { console.error(e); process.exit(1); });

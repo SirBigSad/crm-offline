@@ -212,3 +212,41 @@ Object.assign(ACT, {
   'model-add': (el) => { const r = DB.get(el.dataset.id); if (r && addModelPart(r)) { toast('Added to your parts'); renderMain(); } },
   'model-addall': (el) => { let n = 0; for (const x of modelRows(el.dataset.model)) if (x.r && x.r.f.pn && !partIndex().byPn.has(normPn(x.r.f.pn)) && addModelPart(x.r)) n++; toast(n + ' added to your parts'); renderMain(); },
 });
+
+// ---------- search by truck model: "t680 fender" ----------
+// A truck model in the search, with or without more words, lists the parts known for that model from three places:
+// parts shops say fit it, parts you have invoiced for trucks of that model, and the common-parts list looked up for it.
+function modelInQuery(q) {
+  const text = ' ' + String(q || '').toLowerCase().replace(/\s+/g, ' ') + ' '; let best = null;
+  for (const [make, list] of allModels()) for (const full of list) {
+    const lf = full.toLowerCase(), mk = TRUCK_MODELS.some((x) => x[0] === make) ? make.toLowerCase() : '', short = mk && lf.startsWith(mk + ' ') ? lf.slice(mk.length + 1) : lf;
+    const bare = short.length >= 3 && /\d/.test(short) || /^(cascadia|prostar|lonestar|vnl|vnr|vnm|vhd|vnx|anthem|pinnacle|granite|columbia|coronado)$/.test(short);      // "LT" or "Vision" alone is too easy to type by accident
+    let hit = text.includes(' ' + lf + ' ') ? lf : bare && text.includes(' ' + short + ' ') ? short : ''; if (!hit) continue;
+    if (!best || hit.length > best.hit.length) best = { model: full, hit, make: mk };
+  }
+  if (!best) return null;
+  let rest = text.replace(' ' + best.hit + ' ', ' '); if (best.make) rest = rest.replace(' ' + best.make + ' ', ' ');
+  return { model: best.model, words: rest.trim().split(' ').filter((w) => w.length > 1 && !ANSWER_SKIP.has(w) && !/^(parts?|fits?|fitting)$/.test(w)).map((w) => w.length > 3 ? w.replace(/s$/, '') : w) };
+}
+let _mpRev = -1, _mp = null;
+function soldByModel() {           // truck model (lower case) -> part key -> times invoiced for a truck of that model
+  if (_mpRev === DB.rev && _mp) return _mp; _mp = new Map(); const byInv = DB.by('line', 'invoice');
+  for (const i of DB.all('invoice')) { const t = i.f.truck && DB.get(i.f.truck); if (!t || !t.f.model) continue; const key = [t.f.make, t.f.model].filter(Boolean).join(' ').toLowerCase().replace(/\s+/g, ' '); let m = _mp.get(key); if (!m) _mp.set(key, m = new Map()); for (const l of byInv.get(i.id) || []) { if (!l.f.pn || l.f.core) continue; const k = normPn(l.f.pn); if (k.length >= 3) m.set(k, (m.get(k) || 0) + 1); } }
+  _mpRev = DB.rev; return _mp;
+}
+function modelSearch(q) {
+  const m = modelInQuery(q); if (!m) return null; const ml = m.model.toLowerCase(), ix = partIndex(), sold = soldByModel().get(ml) || new Map(), out = new Map();
+  const ok = (text) => { text = String(text || '').toLowerCase(); return m.words.every((w) => text.includes(w)); }, ptext = (p) => [p.f.pn, p.f.desc, p.f.category, p.f.brand, p.f.aka].join(' ');
+  for (const p of DB.all('part')) { const fits = (p.f.fitsModels || []).some((x) => x.toLowerCase() === ml), n = sold.get(normPn(p.f.pn)) || 0; if ((fits || n) && ok(ptext(p))) out.set(normPn(p.f.pn), { part: p, fits, n }); }
+  for (const r of DB.all('modelpart')) { if (!r.f.pn || String(r.f.model || '').toLowerCase() !== ml || !ok([r.f.pn, r.f.name, r.f.type, r.f.group, r.f.brand].join(' '))) continue; const k = normPn(r.f.pn), e = out.get(k); if (e) e.cat = r; else out.set(k, { part: ix.byPn.get(k) || null, cat: r, fits: false, n: 0 }); }
+  return { model: m.model, words: m.words, rows: [...out.values()].sort((a, b) => b.n - a.n || (b.part ? 1 : 0) - (a.part ? 1 : 0)).slice(0, 40) };
+}
+function modelSearchHtml(q) {
+  const a = modelSearch(q); if (!a) return '';
+  const why = (e) => [e.n ? 'invoiced for a ' + a.model.split(' ').pop() + ' ' + e.n + (e.n === 1 ? ' time' : ' times') : '', e.fits ? 'shops say it fits' : '', e.cat ? 'common-parts list: ' + e.cat.f.type : ''].filter(Boolean).join('  •  ');
+  return '<section class="col" style="gap:8px"><div class="bar"><h2 class="grow">' + esc(a.model) + (a.words.length ? ': ' + esc(a.words.join(' ')) : '') + '</h2><button class="btn sm quiet" data-a="model-open" data-model="' + esc(a.model) + '">Common parts for it</button></div>' +
+    (a.rows.length ? '<div class="list">' + a.rows.map((e) => { const p = e.part, f = e.cat ? e.cat.f : {}; return p ? '<button class="row" data-a="open" data-t="part" data-id="' + p.id + '">' + kico('part') + '<span class="grow"><div class="t pn">' + esc(p.f.pn) + '</div><div class="s two">' + esc(p.f.desc || f.name || '') + '</div><div class="s">' + esc(why(e)) + '</div></span><span class="r num">' + (p.f.price || f.price ? money(p.f.price || f.price) : '') + '</span></button>'
+      : '<div class="row">' + kico('truck') + '<span class="grow"><div class="t pn">' + esc(f.pn) + '</div><div class="s two">' + esc([f.brand, f.name].filter(Boolean).join('. ')) + '</div><div class="s">' + esc(why(e) + ', not in your parts yet') + '</div></span><span class="r num">' + (f.price ? money(f.price) : '') + '</span><button class="btn sm" data-a="model-add" data-id="' + e.cat.id + '">Add</button></div>'; }).join('') + '</div>'
+      : '<div class="list"><div class="empty">Nothing is on file for the ' + esc(a.model) + (a.words.length ? ' matching “' + esc(a.words.join(' ')) + '”' : '') + ' yet. Parts show here once they are invoiced for one of these trucks, a lookup finds they fit, or the common-parts list for the model has been looked up.<div class="row-btns"><button class="btn ink" data-a="model-open" data-model="' + esc(a.model) + '">Look up its common parts</button></div></div></div>') + '</section>';
+}
+ACT['model-open'] = (el) => { const m = el.dataset.model, make = (allModels().find((x) => x[1].includes(m)) || [''])[0]; S.q = ''; S.searching = false; S.tab = 'insights'; S.tool = 'modelcat'; S.sel = null; S.stack = []; S.f.mmake = make === allModels()[0][0] ? '' : make; S.f.mmodel = m; pushHist(); render(); };

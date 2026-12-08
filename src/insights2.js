@@ -45,3 +45,19 @@ TOOL.pricechg = () => {
     listOf(out.slice(0, S.limit).map(({ k, s, med, off }) => { const pt = partIndex().byPn.get(k); return '<button class="row" data-a="open-pn" data-pn="' + esc(k) + '"><span class="tone ' + (off < 0 ? 'bad' : 'ok') + '"></span><span class="grow"><div class="t pn">' + esc(pt ? pt.f.pn : k) + '</div><div class="s wrap">' + esc([coName(s.company), niceDate(s.date), 'usual ' + money(med)].filter(Boolean).join('  •  ')) + '</div></span><span class="r"><div class="num">' + money(s.price) + '</div>' + pill((off > 0 ? '+' : '−') + Math.abs(Math.round(off * 100)) + '%', off < 0 ? 'bad' : 'ok') + '</span></button>'; }), 'No lines in ' + p.label + ' are far from their usual price.', out.length);
 };
 TOOL_BY_ID.pricechg[2] = 'Lines priced 10% or more off their usual, for the period you pick';
+
+// ---------- the pace graph, for any month: the running invoice total day by day, against the month before ----------
+// On the Scorecard it follows the month you are looking at and marks the same weeks as "Sales by week", with each week's
+// sales written under it, so the line and the bars tell one story.
+function paceChart(ym, weeks) {
+  const now = ymOf(today()), pm = shiftMonth(ym, -1), dim = new Date(+ym.slice(0, 4), +ym.slice(5, 7), 0).getDate(), cap = ym === now ? +today().slice(8, 10) : dim, cur = invIn(ym, cap), prevFull = invIn(pm);
+  const cum = (a) => { const d = new Array(32).fill(0); for (const i of a) d[Math.min(31, +String(i.f.date).slice(8, 10) || 0)] += num(i.f.total); for (let k = 1; k <= 31; k++) d[k] += d[k - 1]; return d; };
+  const c = cum(cur), p = cum(prevFull), top = Math.max(c[cap], p[31], 1), W = 720, H = weeks ? 268 : 240, L = 62, R = 14, T = 14, B = weeks ? 54 : 28, X = (d) => L + (W - L - R) * (d / 31), Y = (v) => T + (H - T - B) * (1 - v / top);
+  const line = (d, n) => d.slice(0, n + 1).map((v, i) => X(i).toFixed(1) + ',' + Y(v).toFixed(1)).join(' '), tx = (x, y, s, a, strong) => '<text x="' + x + '" y="' + y + '" font-size="13" font-family="Barlow, system-ui, sans-serif" fill="var(--' + (strong ? 'ink' : 'muted') + ')"' + (strong ? ' font-weight="600"' : '') + ' text-anchor="' + (a || 'start') + '">' + esc(s) + '</text>';
+  const wkEnds = [7, 14, 21, 28], wkMid = [3.5, 10.5, 17.5, 24.5, 29.75], wkName = ['1 to 7', '8 to 14', '15 to 21', '22 to 28', '29 on'], wkSum = (i) => c[Math.min(cap, i === 4 ? 31 : wkEnds[i])] - c[Math.min(cap, i ? wkEnds[i - 1] : 0)];
+  return '<div class="panel"><div class="legend"><span><span class="dot8 k-stop"></span>' + monthName(ym, { month: 'long' }) + '</span><span><span class="dot8" style="background:var(--faint)"></span>' + monthName(pm, { month: 'long' }) + '</span><span class="muted">running total of invoices, day by day</span></div><svg viewBox="0 0 ' + W + ' ' + H + '" style="width:100%;height:auto;max-height:340px;display:block" role="img" aria-label="Running invoice total by day of month, ' + esc(monthName(ym)) + ' against ' + esc(monthName(pm)) + '">' +
+    [0, 0.5, 1].map((f) => '<line x1="' + L + '" x2="' + (W - R) + '" y1="' + Y(top * f) + '" y2="' + Y(top * f) + '" stroke="var(--line)"/>' + tx(L - 8, Y(top * f) + 4, moneyShort(top * f), 'end')).join('') +
+    (weeks ? wkEnds.map((d) => '<line x1="' + X(d) + '" x2="' + X(d) + '" y1="' + T + '" y2="' + (H - B + 6) + '" stroke="var(--line)" stroke-dasharray="3 4"/>').join('') + wkMid.map((m, i) => tx(X(m), H - 30, wkName[i], 'middle') + (i === 0 || cap > wkEnds[i - 1] ? tx(X(m), H - 12, moneyShort(wkSum(i)), 'middle', true) : '')).join('')
+      : [1, 8, 15, 22, 29].map((d) => tx(X(d), H - 8, 'day ' + d, 'middle')).join('')) +
+    '<polyline fill="none" stroke="var(--faint)" stroke-width="2" points="' + line(p, 31) + '"/><polyline fill="none" stroke="var(--red)" stroke-width="3" points="' + line(c, cap) + '"/><circle cx="' + X(cap) + '" cy="' + Y(c[cap]) + '" r="5" fill="var(--red)"/></svg></div>';
+}
