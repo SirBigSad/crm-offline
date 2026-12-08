@@ -346,6 +346,6 @@ async function boot() {
   if (!DB.recs.size && !(await DISK.kvGet('started'))) { loadDemo(); await DISK.kvSet('started', 1); }
   tidyDemo(); datelessLogs();
   DB.onChange = (r, local) => { if (local) syncSoon(); if (r.t === 'activity' || r.t === 'note' || r.t === 'invoice' || r.t === 'company' || r.t === 'truck' || r.t === 'line' || (r.t === 'quote' && local)) autoLinkSoon(); if (r.t === 'part') autoLookupSoon(); };
-  autoLinkSoon(2500); autoLookupSoon(9000);
+  autoLinkSoon(2500); autoLookupSoon(9000); setTimeout(warmScanner, 5000);
   S.date = today(); await setupSync(); watchActions(); wire(); wireQuick(); wirePc(); pushHist(); render(); syncSoon(800);
 }

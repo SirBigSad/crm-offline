@@ -187,3 +187,21 @@ const tick = () => new Promise((r) => setTimeout(r, 2));
   d.put('part', part.id, { desc: 'From a shop', brand: 'Acme', webFilled: ['desc', 'brand'] }); assert.deepEqual(X.webFilledParts().map((p) => p.id), [part.id]); X.webClear(part.id); assert.deepEqual([d.get(part.id).f.desc, d.get(part.id).f.brand, d.get(part.id).f.noAutoPhoto], ['', '', true]); assert.equal(X.webFilledParts().length, 0);
   ok('polish: close-match search, shops that never answer are skipped, dismissed due parts, clearing what the web filled in');
 }
+// ---------- first sync: many files go up in one commit, downloads run side by side, and both fall back safely ----------
+(async () => {
+  const shared = new Map(), a = new X.Store('pcA', new X.MemDisk()); for (let i = 0; i < 9000; i++) a.put('part', null, { pn: 'BULK-' + i, desc: 'x'.repeat(40) });
+  const ta = new X.MemTransport(shared), sa = new X.Sync(a, ta, a.disk); await sa.init(); const r1 = await sa.run(); assert.equal(r1.ok, true); assert.ok(shared.size >= 6, 'the first sync is split into several files'); assert.ok(ta.many >= 1 && ta.many < shared.size, 'they went up in groups, not one by one');
+  const b = new X.Store('phoneB', new X.MemDisk()), tb = new X.MemTransport(shared); let live = 0, peak = 0; const get = tb.get.bind(tb); tb.get = async (p) => { live++; peak = Math.max(peak, live); await new Promise((r) => setTimeout(r, 2)); try { return await get(p); } finally { live--; } };
+  const sb = new X.Sync(b, tb, b.disk); await sb.init(); const r2 = await sb.run(); assert.equal(r2.ok, true); assert.equal(b.all('part').length, 9000); assert.ok(peak >= 2 && peak <= 4, 'downloads ran side by side, at most four at once: ' + peak);
+  // where grouped upload is not possible, files still go one at a time
+  const shared2 = new Map(), c = new X.Store('pcC', new X.MemDisk()); for (let i = 0; i < 6000; i++) c.put('part', null, { pn: 'SOLO-' + i, desc: 'y'.repeat(40) }); const tc = new X.MemTransport(shared2); tc.noMany = true; const sc = new X.Sync(c, tc, c.disk); await sc.init(); assert.equal((await sc.run()).ok, true); assert.ok(shared2.size >= 4); assert.equal(c.pending(), 0);
+  // the real transport: contents go up as blobs, then one tree, one commit, one move of the branch; a clash is retried on the new tip
+  const calls = []; let clash = 1; const gh = new X.GitHubTransport('me/data', 'tok', async (url, o) => { const path = url.replace('https://api.github.com/repos/me/data', ''), m = (o && o.method) || 'GET'; calls.push(m + ' ' + path.split('?')[0]); const ok = (j) => ({ ok: true, status: 200, json: async () => j });
+    if (path === '') return ok({ default_branch: 'main' }); if (path === '/git/blobs') return ok({ sha: 'b' + calls.length }); if (path === '/git/ref/heads/main') return ok({ object: { sha: 'c' + calls.length } }); if (path.startsWith('/git/commits/')) return ok({ tree: { sha: 't0' } }); if (path === '/git/trees') { const body = JSON.parse(o.body); assert.equal(body.base_tree, 't0'); assert.deepEqual(body.tree.map((e) => e.path), ['changes/x/000001.json', 'changes/x/000002.json', 'changes/x/000003.json']); return ok({ sha: 't1' }); }
+    if (path === '/git/commits') return ok({ sha: 'c9' }); if (path === '/git/refs/heads/main') { if (clash-- > 0) return { ok: false, status: 422, json: async () => ({ message: 'not a fast forward' }) }; return ok({}); } return { ok: false, status: 404, json: async () => ({}) }; });
+  await gh.putMany([1, 2, 3].map((n) => ({ path: 'changes/x/00000' + n + '.json', data: { v: 1, recs: [] } })));
+  assert.equal(calls.filter((x) => x === 'POST /git/blobs').length, 3); assert.equal(calls.filter((x) => x === 'POST /git/trees').length, 2); assert.equal(calls.filter((x) => x === 'PATCH /git/refs/heads/main').length, 2); assert.equal(calls[calls.length - 1], 'PATCH /git/refs/heads/main');
+  ok('first sync: grouped uploads, side-by-side downloads, one-by-one fallback, and the commit sequence with a retried clash');
+})().catch((e) => { console.error(e); process.exit(1); });
+{
+}

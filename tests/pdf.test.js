@@ -55,5 +55,11 @@ let n = 0; const ok = (name) => console.log('  ok ' + (++n) + ' ' + name);
   assert.equal(db.get(q.id).f.status, 'Won'); assert.equal(db.by('line', 'invoice').get(inv5.id).length, 3); assert.equal(inv5.f.total, 2560.16); assert.equal(X.stopsOn('2031-03-03').length, stopsBefore + 1); assert.match(X.stopsOn('2031-03-03').pop().f.note, /Invoice KP180001, 3 lines/);
   X.undoBatch('b5'); assert.equal(db.get(q.id).f.status, 'Open'); assert.equal(X.stopsOn('2031-03-03').length, stopsBefore); assert.ok(!db.all('invoice').some((i) => i.f.batch === 'b5'));
   ok('plan matches the customer, flags new parts and bad totals; filing opens and closes cores; undo removes it');
+  // what you correct on one import is applied on the next: a fixed part number, and a line left out twice in a row
+  { const p1 = X.planPdf(inv, 'learn1.pdf'), wrong = p1.lines[0].pn; assert.ok(!p1.lines[0].fixed); p1.lines[0].pn = 'FIXED-001'; p1.lines[1].on = false; X.learnPdf(p1);
+    const p2 = X.planPdf(inv, 'learn2.pdf'); assert.deepEqual([p2.lines[0].pn, p2.lines[0].orig, p2.lines[0].fixed], ['FIXED-001', wrong, true]); assert.notEqual(p2.lines[1].on, false);          // left out once: not yet a habit
+    p2.lines[1].on = false; X.learnPdf(p2); const p3 = X.planPdf(inv, 'learn3.pdf'); assert.equal(p3.lines[1].on, false); assert.equal(p3.lines[1].skipped, true); assert.equal(p3.lines[0].pn, 'FIXED-001');
+    p3.lines[1].on = true; p3.lines[0].pn = wrong; X.learnPdf(p3); const p4 = X.planPdf(inv, 'learn4.pdf'); assert.notEqual(p4.lines[1].on, false); assert.equal(p4.lines[0].pn, wrong); assert.ok(!p4.lines[0].fixed); }
+  ok('import remembers a corrected part number and a line you keep leaving out, and forgets them when you change your mind');
   console.log('all ' + n + ' passed');
 })().catch((e) => { console.error('FAILED', e); process.exit(1); });

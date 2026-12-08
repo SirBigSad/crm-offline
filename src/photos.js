@@ -62,16 +62,20 @@ async function readFrame(canvas, wantText) {
   try { const bmp = new ZX.BinaryBitmap(new ZX.HybridBinarizer(new ZX.HTMLCanvasElementLuminanceSource(canvas))), hints = new Map(); hints.set(ZX.DecodeHintType.TRY_HARDER, true); return { codes: [new ZX.MultiFormatReader().decode(bmp, hints).getText()], text: '', lines: [] }; }
   catch (_) { return { codes: [], text: '', lines: [] }; }
 }
+// Get the reader ready before the first scan, so opening the camera does not wait on it.
+let _warm = false;
+function warmScanner() { if (_warm || typeof document === 'undefined') return; _warm = true; try { if (HOST && HOST.scan) { const c = document.createElement('canvas'); c.width = c.height = 32; c.getContext('2d').fillRect(0, 0, 32, 32); Promise.resolve(HOST.scan(c.toDataURL('image/jpeg', 0.5).split(',')[1], true)).catch(() => {}); } else zxing().catch(() => {}); } catch (_) {} }
 async function openCamera(mode, target) {
-  closeCamera(); closeSheet();
+  closeCamera(); closeSheet(); warmScanner();
   const el = document.createElement('div'); el.id = 'cam'; document.body.appendChild(el);
   el.innerHTML = '<div class="cam-top"><b>' + (mode === 'scan' ? 'Scan a part label, barcode or VIN' : 'Take a photo') + '</b><button class="icon-btn" data-a="cam-close" aria-label="Close" style="color:#fff">' + ic('x') + '</button></div><video id="cam-v" playsinline autoplay muted></video><div class="cam-bottom" id="cam-out">' + (mode === 'scan' ? '<div class="cam-hint">Hold the label steady in the picture.' + (HOST && HOST.scan ? '' : ' On this device it reads barcodes only.') + '</div>' : '<button class="shutter" data-a="cam-shoot" aria-label="Take the photo"></button>') + '</div>';
   const me = CAM = { mode, target, el, stream: null, timer: 0, busy: false, hits: new Map(), unknown: new Set(), n: 0 };
-  try { const st = await navigator.mediaDevices.getUserMedia({ video: { facingMode: { ideal: 'environment' }, width: { ideal: 1920 }, height: { ideal: 1080 } }, audio: false }); if (CAM !== me) { st.getTracks().forEach((t) => t.stop()); return; } me.stream = st; }
+  // scanning reads a 1280-wide picture anyway, and the smaller stream starts sooner
+  try { const st = await navigator.mediaDevices.getUserMedia({ video: { facingMode: { ideal: 'environment' }, width: { ideal: mode === 'scan' ? 1280 : 1920 }, height: { ideal: mode === 'scan' ? 720 : 1080 } }, audio: false }); if (CAM !== me) { st.getTracks().forEach((t) => t.stop()); return; } me.stream = st; }
   catch (e) { if (CAM === me) closeCamera(); return toast(/NotAllowed|Permission/i.test(String(e && e.name)) ? 'The camera is blocked. Allow the camera for this app in the phone\'s settings.' : 'No camera could be opened on this device.'); }
   const c = CAM, v = $('cam-v'); if (!c || !v) return; v.srcObject = c.stream; try { await v.play(); } catch (_) {}
   if (CAM !== c) return;                 // closed while the camera was starting
-  if (mode === 'scan') c.timer = setInterval(scanTick, 450);
+  if (mode === 'scan') { c.timer = setInterval(scanTick, 350); scanTick(); }
 }
 function closeCamera() { if (!CAM) return; clearInterval(CAM.timer); if (CAM.stream) CAM.stream.getTracks().forEach((t) => t.stop()); CAM.el.remove(); CAM = null; }
 async function scanTick() {

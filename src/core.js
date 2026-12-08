@@ -263,12 +263,16 @@ class Sync {
       // 1. pull
       const todo = files.filter((f) => !f.path.startsWith(mine) && !this.seen.has(f.path));
       let got = 0, n = 0;
-      for (const f of todo) {
-        prog('Downloading ' + (++n) + ' of ' + todo.length);
-        const data = await this.t.get(f.path);
-        for (const r of (data && data.recs) || []) if (this.store.merge(r)) got++;
-        this.seen.add(f.path);
-      }
+      const line = todo.slice(); let since = 0, saving = null;
+      const fetchNext = async () => {
+        while (line.length) {
+          const f = line.shift(), data = await this.t.get(f.path);
+          for (const r of (data && data.recs) || []) if (this.store.merge(r)) got++;
+          this.seen.add(f.path); prog('Downloading ' + (++n) + ' of ' + todo.length);
+          if (++since >= 12 && !saving) { since = 0; saving = (async () => { await this.store.flush(); await this.save(); })(); try { await saving; } finally { saving = null; } }
+        }
+      };
+      await Promise.all(Array.from({ length: Math.min(4, todo.length) }, fetchNext));
       const live = new Set(files.map((f) => f.path));
       for (const p of [...this.seen]) if (!live.has(p)) this.seen.delete(p);
       // 2. push (own seq continues past anything already on the server)
@@ -278,10 +282,13 @@ class Sync {
       if (!this.seeded) { await this.store.queueAll(); for (const id of await this.kv.blobKeys()) if (!this.blobOut.includes(id)) this.blobOut.push(id); }
       const parts = this.store.takeOutbox(), chunks = syncChunks(parts);
       let sent = 0;
-      for (const chunk of chunks) {
-        prog('Uploading ' + Math.min(sent + chunk.length, parts.length) + ' of ' + parts.length);
-        await this.t.put(mine + String(++this.seq).padStart(6, '0') + '.json', { v: 1, dev: this.store.dev, recs: chunk });
-        this.store.sent(chunk); sent += chunk.length; await this.save();
+      for (let i = 0; i < chunks.length;) {
+        const group = (this.t.putMany && chunks.length - i > 2 ? chunks.slice(i, i + 10) : [chunks[i]]).map((chunk) => ({ chunk, path: mine + String(++this.seq).padStart(6, '0') + '.json', data: { v: 1, dev: this.store.dev, recs: chunk } }));
+        prog('Uploading ' + Math.min(sent + group.reduce((s, g) => s + g.chunk.length, 0), parts.length) + ' of ' + parts.length);
+        let together = false;
+        if (group.length > 1) { try { await this.t.putMany(group); together = true; } catch (e) { if (e && (e.status === 401 || e.status === 403)) throw e; } }   // any other trouble: fall back to one file at a time
+        if (!together) for (const g of group) await this.t.put(g.path, g.data);
+        for (const g of group) { this.store.sent(g.chunk); sent += g.chunk.length; } await this.save(); i += group.length;
       }
       this.seeded = true;
       // full-size photos: one file each, uploaded once
@@ -319,6 +326,7 @@ class MemTransport {
   async list() { if (this.fail) throw this.fail(); return [...this.files.keys()].map((path) => ({ path })); }
   async get(path) { if (this.fail) throw this.fail(); return JSON.parse(this.files.get(path)); }
   async put(path, data) { if (this.fail) throw this.fail(); this.files.set(path, JSON.stringify(data)); }
+  async putMany(files) { if (this.fail) throw this.fail(); if (this.noMany) throw new Error('not here'); this.many = (this.many || 0) + 1; for (const f of files) this.files.set(f.path, JSON.stringify(f.data)); }
   async del(f) { this.files.delete(f.path); }
 }
 
@@ -340,10 +348,25 @@ class GitHubTransport {
     } catch (e) { if (e.status === 409 || e.status === 404) return []; throw e; }   // brand-new empty repo
   }
   async get(path) { return (await this.api('/contents/' + path, {}, true)).json(); }
+  b64(data) { const bytes = new TextEncoder().encode(JSON.stringify(data)); let bin = ''; for (let i = 0; i < bytes.length; i += 0x8000) bin += String.fromCharCode.apply(null, bytes.subarray(i, i + 0x8000)); return btoa(bin); }
+  // Many files in one commit: the file contents go up four at a time, then one commit adds them all.
+  // This is what makes a first sync of a large data set quick. If anything here fails, the caller sends the files one by one.
+  async putMany(files) {
+    if (!this.branch) this.branch = (await (await this.api('')).json()).default_branch || 'main';
+    const post = async (path, body, method) => (await this.api(path, { method: method || 'POST', body: JSON.stringify(body) })).json();
+    const shas = new Array(files.length); let next = 0;
+    const blob = async () => { while (next < files.length) { const i = next++; shas[i] = (await post('/git/blobs', { content: this.b64(files[i].data), encoding: 'base64' })).sha; } };
+    await Promise.all([blob(), blob(), blob(), blob()]);
+    for (let tries = 0; ; tries++) {
+      const parent = (await (await this.api('/git/ref/heads/' + this.branch)).json()).object.sha, base = (await (await this.api('/git/commits/' + parent)).json()).tree.sha;
+      const tree = (await post('/git/trees', { base_tree: base, tree: files.map((f, i) => ({ path: f.path, mode: '100644', type: 'blob', sha: shas[i] })) })).sha;
+      const commit = (await post('/git/commits', { message: 'sync ' + files.length + ' files', tree, parents: [parent] })).sha;
+      try { await post('/git/refs/heads/' + this.branch, { sha: commit }, 'PATCH'); return; }
+      catch (e) { if (e.status === 422 && tries < 3) continue; throw e; }       // the other device committed in between: build on top of it
+    }
+  }
   async put(path, data) {
-    const bytes = new TextEncoder().encode(JSON.stringify(data)); let bin = '';
-    for (let i = 0; i < bytes.length; i += 0x8000) bin += String.fromCharCode.apply(null, bytes.subarray(i, i + 0x8000));
-    const body = JSON.stringify({ message: 'sync ' + path, content: btoa(bin) });
+    const body = JSON.stringify({ message: 'sync ' + path, content: this.b64(data) });
     for (let tries = 0; ; tries++) {
       try { await this.api('/contents/' + path, { method: 'PUT', body }); return; }
       catch (e) {
