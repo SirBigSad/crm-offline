@@ -102,10 +102,10 @@ const TYPE_LIST = [].concat(...PART_TYPES.map(([g, list]) => list.map((t) => [g,
 const slug = (s) => String(s).toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '');
 const mpId = (model, type) => 'mp-' + slug(model) + '--' + slug(type);
 function allModels() { const out = TRUCK_MODELS.map(([make, list]) => [make, list.map((m) => make + ' ' + m)]), known = new Set([].concat(...out.map((x) => x[1])).map((m) => m.toLowerCase())), mine = []; for (const t of DB.all('truck')) { const m = [t.f.make, t.f.model].filter(Boolean).join(' ').replace(/\s+/g, ' ').trim(); if (t.f.make && t.f.model && !known.has(m.toLowerCase())) { known.add(m.toLowerCase()); mine.push(m); } } if (mine.length) out.push(['Other trucks of yours', mine]); return out; }
-async function webSearch(query) {
+async function webSearch(query, pn) {
   const q = encodeURIComponent(query), engines = ['https://html.duckduckgo.com/html/?q=' + q, 'https://www.bing.com/search?q=' + q]; if (_searchTurn++ % 2) engines.reverse();
   let found = [], refused = 0;
-  for (const e of engines) { if (found.length >= 3) break; const r = await politeGet(e); if (!r.status || looksBlocked(r.status, r.text)) { refused++; continue; } found = found.concat(searchLinks(r.text || '')).filter((u, i, a) => a.findIndex((x) => new URL(x).host === new URL(u).host) === i); }
+  for (const e of engines) { if (found.length >= 3) break; const r = await politeGet(e); if (!r.status || looksBlocked(r.status, r.text)) { refused++; continue; } found = found.concat(searchLinks(r.text || '', pn)).filter((u, i, a) => a.findIndex((x) => new URL(x).host === new URL(u).host) === i); }
   return { links: found, refused: refused === engines.length };
 }
 // products on a page that are this kind of part: the name has to say so, and a page that names the truck counts for more
@@ -140,7 +140,7 @@ function typeLinks(html, type, pageUrl) {
 // ---------- parts shops that answer a search of their own catalogue ----------
 // These shops run on a platform that gives search results, and each product's details, as plain data. That is far more
 // dependable than reading a web page, so they are asked first for prices and are the source for the truck-model lists.
-const SHOPIFY_SHOPS = [['All Pro Diesel', 'allprodiesel.net'], ['Diesel Parts Direct', 'www.dieselpartsdirect.com'], ['Iowa 80', 'www.iowa80.com']];
+const SHOPIFY_SHOPS = [['All Pro Diesel', 'allprodiesel.net'], ['Diesel Parts Direct', 'www.dieselpartsdirect.com'], ['Iowa 80', 'www.iowa80.com'], ['KLM Performance', 'klmperformance.com']];
 // null means the shop did not answer; an empty list means it answered and has nothing
 // catalogue shops: the built-in ones, plus shops a web search turned up that run the same kind of catalogue and stated a price (learned, kept on this device)
 let LEARNED_SHOPS = [];

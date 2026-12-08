@@ -122,7 +122,7 @@ function create() {
 function smoke() {
   const errors = []; const fail = (m) => { console.error('SMOKE FAILED: ' + m); app.exit(1); };
   win.webContents.on('console-message', (e, level, msg) => { if (level >= 3) errors.push(msg); });
-  let core = false; setTimeout(() => { if (!core) fail('timed out'); }, 60000); setTimeout(() => { console.log('PROBE: ran out of time'); app.exit(core ? 0 : 1); }, 330000);
+  let core = false; setTimeout(() => { if (!core) fail('timed out'); }, 60000); setTimeout(() => { console.log('PROBE: ran out of time'); app.exit(core ? 0 : 1); }, 540000);
   win.webContents.once('did-finish-load', async () => {
     try {
       const js = (code) => win.webContents.executeJavaScript(code, true), wait = (ms) => new Promise((r) => setTimeout(r, ms));
@@ -151,6 +151,7 @@ function smoke() {
         console.log('PROBE VIN: ' + await js('window.__vinCheck("1XKYD49X5NJ481207").catch(function (e) { return "error: " + (e && e.message || e); })'));
         for (const [pn, deep] of [['LF14000NN', false], ['5679573CUM', false], ['PF7930', true]]) console.log('PROBE ' + pn + ': ' + await js('window.__lookupCheck("' + pn + '", ' + deep + ').catch(function (e) { return "error: " + (e && e.message || e); })'));
         for (const [m, t] of [['Kenworth T680', 'cabin air filter'], ['Freightliner Cascadia', 'brake chamber'], ['Peterbilt 579', 'headlight assembly'], ['Volvo VNL', 'oil filter']]) console.log('PROBE ' + m + ' ' + t + ': ' + await js('window.__discoverCheck("' + m + '", "' + t + '").catch(function (e) { return "error: " + (e && e.message || e); })'));
+        console.log('PROBE shops:\n' + await js('window.__shopProbe(' + JSON.stringify(['klmperformance.com', 'www.raneys.com', 'www.4statetrucks.com', 'www.bigrigchromeshop.com', 'www.fleettruckparts.com', 'www.truckid.com', 'www.vanderhaags.com', 'highwayandheavyparts.com', 'www.stengelbros.net', 'www.dieseloilfilters.com', 'www.filterspro.com', 'www.bigmachineparts.com', 'www.heavydutypros.com', 'www.class8truckparts.com', 'www.americantrucker.com', 'www.anythingtruck.com', 'www.thetruckstop.us', 'www.dieselpowerproducts.com', 'www.thoroughbreddiesel.com', 'www.puredieselpower.com', 'www.xdp.com', 'www.blackcloudsiesel.com', 'www.midwesttruckparts.com', 'www.shoptrucksupply.com', 'www.eliteTruckAccessories.com', 'www.lkqheavytruck.com', 'www.weldonparts.com', 'www.usdieselparts.com', 'www.dieselrx.com', 'www.industrialinjection.com']) + ', "LF14000NN").catch(function (e) { return "error: " + (e && e.message || e); })'));
       } catch (err) { console.log('PROBE error: ' + (err && err.message || err)); }
       app.exit(0);
     } catch (err) { fail(String(err && err.message || err)); }
