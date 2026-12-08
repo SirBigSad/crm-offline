@@ -30,7 +30,7 @@ const url = 'file://' + path.join(__dirname, '../dist/index.html'), shots = proc
     await shot('1-today'); await noSideScroll('today');
     // deliver the next stop, undo, deliver again
     const first = await p.textContent('.ticket .where'); await p.click('.ticket [data-a=stop-done]'); assert.notEqual(await p.textContent('.ticket .where'), first);
-    await p.click('#toast [data-a=undo]'); assert.equal(await p.textContent('.ticket .where'), first);
+    await p.waitForSelector('#sheet textarea[name=text]'); await p.click('#sheet [data-a=stop-undo]'); assert.equal(await p.textContent('.ticket .where'), first);
     // stops: reorder by dragging, shortest order, map
     await tab('stops'); await p.waitForSelector('.stop'); const before = await p.$$eval('.stop .t', (e) => e.map((x) => x.textContent));
     const g = await p.$('.stop:nth-child(5) .grip'), box = await g.boundingBox(); await p.mouse.move(box.x + 10, box.y + 10); await p.mouse.down(); await p.mouse.move(box.x + 10, box.y - 120, { steps: 6 }); await p.mouse.up();
@@ -98,6 +98,18 @@ const url = 'file://' + path.join(__dirname, '../dist/index.html'), shots = proc
     await p.click('#main [data-a=filter][data-k=mmodel][data-v="Kenworth T680"]'); assert.match(await p.textContent('#main'), /Look up its 100 common parts/); await shot('25-model'); await noSideScroll('model catalogue');
     await p.click('#main [data-a=model-run]'); await p.waitForFunction(() => /Looking up Kenworth T680, oil filter/.test(document.querySelector('#main').textContent)); await p.click('#main [data-a=price-stop]');
     await p.waitForFunction(() => /oil filter\s*nothing found/.test(document.querySelector('#main').textContent) && !document.querySelector('#main [data-a=price-stop]'), null, { timeout: 40000 }); await noSideScroll('model catalogue after a run');
+    // invoices within reach: on Today, on the customer, by typing the number, and on a bottom bar you choose
+    await tab('today'); assert.match(await p.textContent('#main'), /Latest invoices/); await noSideScroll('today with invoices'); await shot('30-today');
+    { const num = (await p.textContent('#main .list [data-t=invoice] .t')).replace('Invoice ', '').trim(); if (!(await p.isVisible('#q'))) await p.click('[data-a=search]:visible'); await p.fill('#q', num); assert.match(await p.textContent('#main'), new RegExp('Open invoice ' + num)); await p.press('#q', 'Enter'); await p.waitForSelector('#detail table'); assert.match(await p.textContent('#detail'), new RegExp(num)); if (name === 'phone') await p.click('[data-a=back]'); }
+    await tab('customers'); await p.click('#list .row'); assert.match(await p.textContent('#detail'), /Invoices\s*\d+/); await noSideScroll('customer with invoices'); await shot('31-customer'); if (name === 'phone') await p.click('[data-a=back]');
+    await tab('settings'); assert.match(await p.textContent('#main'), /Bottom bar on the phone/); await p.selectOption('#main [data-c=ptab][data-ix="1"]', 'invoices'); assert.match(await p.textContent('#tabs'), /Invoices/); assert.doesNotMatch(await p.textContent('#tabs'), /Stops/);
+    await p.selectOption('#main [data-c=ptab][data-ix="1"]', 'stops'); assert.match(await p.textContent('#tabs'), /Stops/); await noSideScroll('settings');
+    // the stop round: brief from the ticket, then deliver and wrap up; "call back in 2 weeks" becomes the follow-up
+    await tab('today'); await p.click('.ticket [data-a=brief]'); assert.match(await p.textContent('#sheet'), /Brief: /); assert.match(await p.textContent('#sheet'), /Where they stand/); await shot('32-brief'); await noSideScroll('brief'); await p.click('#sheet [data-a=sheet-close]');
+    await p.click('.ticket [data-a=stop-done]'); await p.waitForSelector('#sheet textarea[name=text]'); await p.fill('#sheet textarea[name=text]', 'Saw Dan. Call back in 2 weeks about drums'); await shot('33-wrapup'); await noSideScroll('wrap-up'); await p.click('[data-a=sheet-save]');
+    assert.match(await p.textContent('#toast'), /Follow-up .*from what you wrote/); await tab('follow'); assert.match(await p.textContent('#main'), /Call back in 2 weeks about drums/);
+    // a quote line offers what is usually bought with the part
+    await tab('quotes'); await p.click('[data-a=add]:visible'); await p.click('#sheet [data-a=new][data-k=quote]'); await p.fill('#ql [data-k=pn]', '3030Q'); await p.press('#ql [data-k=pn]', 'Tab'); await p.waitForFunction(() => /They paid|Last sold|List price/.test(document.querySelector('#ql').textContent)); await shot('34-quote-line'); await noSideScroll('quote sheet'); await p.click('#sheet [data-a=sheet-close]');
     // follow-ups, invoices, notes, settings
     await tab('follow'); await noSideScroll('follow-ups'); assert.match(await p.textContent('#main'), /Wants brake drums quoted/); await shot('9-follow');
     await tab('invoices'); await p.waitForSelector('#list .row'); { const d = await p.$$eval('#list .row .s', (e) => e.map((x) => x.textContent.split('\u2022').pop().trim())); assert.ok(d.length > 1); }

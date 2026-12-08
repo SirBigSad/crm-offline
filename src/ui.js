@@ -69,6 +69,7 @@ function syncChip() {
 }
 function titleFor() { if (S.q) return 'Search'; const t = TABS.find((x) => x[0] === S.tab); return t ? t[1] : 'More'; }
 function render() {
+  applyTabs();
   const c = counts(), [sc, st] = syncChip(), solo = !TAB_TYPE[S.tab] || !!S.q;
   const main = $('main'), keep = main && main.dataset.key === S.tab + '|' + S.q ? main.scrollTop : 0;
   const act = document.activeElement, refocus = act && act.id === 'q';
@@ -171,9 +172,14 @@ function logSheet(preset) {
     (r ? '<label class="bar"><input type="checkbox" name="done"' + (f.done ? ' checked' : '') + '> Follow-up is done</label>' : ''), {
     onSave: (v) => {
       if (!v.text.trim() && !v.companyName.trim()) return 'Write what happened, or pick a customer';
-      const out = { type: v.type, company: resolveCompany(v), text: v.text, followUp: v.followUp }; if (r) out.done = v.done;
-      if (r && r.f.autoCo && out.company !== r.f.company) { out.autoCo = false; if (!out.company) out.noAuto = true; }   // you overruled an automatic link: it stays your way else { out.date = today(); out.done = false; }
-      DB.put('activity', r ? r.id : null, out); closeSheet(); render(); toast(r ? 'Saved' : v.followUp ? 'Logged. Follow-up ' + relDay(v.followUp) : 'Logged');
+      const out = { type: v.type, company: resolveCompany(v), text: v.text, followUp: v.followUp }; let auto = false;
+      if (r) out.done = v.done; else { out.date = today(); out.done = false; }
+      // you overruled an automatic link: it stays your way
+      if (r && r.f.autoCo && out.company !== r.f.company) { out.autoCo = false; if (!out.company) out.noAuto = true; }
+      // "call back Thursday" in the text sets the follow-up when you did not pick a date
+      if (!r && !out.followUp) { out.followUp = remindFromText(out.text); auto = !!out.followUp; }
+      const rec = DB.put('activity', r ? r.id : null, out); closeSheet(); render();
+      if (auto) toast('Logged. Follow-up ' + relDay(out.followUp) + ', from what you wrote', () => { DB.put('activity', rec.id, { followUp: '' }); render(); }); else toast(r ? 'Saved' : v.followUp ? 'Logged. Follow-up ' + relDay(v.followUp) : 'Logged');
     },
     onDelete: r ? () => { DB.del(r.id); closeSheet(); render(); toast('Deleted', () => { DB.restore(r.id); render(); }); } : null,
   });
@@ -182,7 +188,7 @@ function logSheet(preset) {
 // Quote and invoice share one line editor. Typing a part number fills in what it is and what they paid last time.
 function linesHtml() {
   const L = SHEET.lines;
-  return L.map((l, i) => '<div class="qline"><input data-i="ql" data-ix="' + i + '" data-k="pn" value="' + esc(l.pn) + '" placeholder="Part number" aria-label="Part number" autocapitalize="characters"><input class="d" data-i="ql" data-ix="' + i + '" data-k="desc" value="' + esc(l.desc) + '" placeholder="Description" aria-label="Description"><input data-i="ql" data-ix="' + i + '" data-k="qty" value="' + esc(l.qty) + '" inputmode="decimal" aria-label="Quantity" placeholder="Qty"><input data-i="ql" data-ix="' + i + '" data-k="price" value="' + esc(l.price) + '" inputmode="decimal" aria-label="Unit price" placeholder="Each"><button type="button" class="icon-btn" style="width:36px" data-a="ql-del" data-ix="' + i + '" aria-label="Remove line">' + ic('x') + '</button>' + (l.hint ? '<div class="hint">' + esc(l.hint) + '</div>' : '') + '</div>').join('') +
+  return L.map((l, i) => '<div class="qline"><input data-i="ql" data-ix="' + i + '" data-k="pn" value="' + esc(l.pn) + '" placeholder="Part number" aria-label="Part number" autocapitalize="characters"><input class="d" data-i="ql" data-ix="' + i + '" data-k="desc" value="' + esc(l.desc) + '" placeholder="Description" aria-label="Description"><input data-i="ql" data-ix="' + i + '" data-k="qty" value="' + esc(l.qty) + '" inputmode="decimal" aria-label="Quantity" placeholder="Qty"><input data-i="ql" data-ix="' + i + '" data-k="price" value="' + esc(l.price) + '" inputmode="decimal" aria-label="Unit price" placeholder="Each"><button type="button" class="icon-btn" style="width:36px" data-a="ql-del" data-ix="' + i + '" aria-label="Remove line">' + ic('x') + '</button>' + (l.hint ? '<div class="hint">' + esc(l.hint) + '</div>' : '') + (l.also && l.also.length ? '<div class="hint also"><span>Usually bought with</span>' + l.also.map((b) => '<button type="button" class="chip" data-a="ql-also" data-pn="' + esc(b.pn) + '" title="' + esc(b.desc) + '">' + ic('plus') + esc(b.pn) + '</button>').join('') + '</div>' : '') + '</div>').join('') +
     '<div class="bar"><button type="button" class="btn sm" data-a="ql-add">' + ic('plus') + 'Add a line</button><span class="grow"></span><b class="num" style="font-size:22px" id="ql-total">' + money(linesTotal()) + '</b></div>';
 }
 const linesTotal = () => SHEET.lines.reduce((s, l) => s + (num(l.qty) || (l.pn || l.desc ? 1 : 0)) * num(l.price), 0);
@@ -195,8 +201,10 @@ function fillLine(i) {
   if (lp.mine) { if (l.price === '' || l.price == null) l.price = lp.mine.price; hints.push('They paid ' + money(lp.mine.price) + ' on ' + niceDate(lp.mine.date)); }
   else if (lp.any) { if (l.price === '' || l.price == null) l.price = lp.any.price; hints.push('Last sold at ' + money(lp.any.price) + ' to ' + (coName(lp.any.company) || 'another customer')); }
   else if (p && p.f.price && (l.price === '' || l.price == null)) { l.price = p.f.price; hints.push('List price'); }
-  const online = priceRec(l.pn); if (online && online.f.n) hints.push('Online about ' + money(online.f.med));
+  if (p && p.f.price && num(l.price) && Math.abs(num(p.f.price) - num(l.price)) > 0.005) hints.push('Your list price ' + money(p.f.price));
+  const online = priceRec(l.pn); if (online && online.f.n && online.f.confirmed) hints.push('Online middle price ' + money(online.f.med));
   l.hint = hints.join('. ');
+  const have = new Set(SHEET.lines.map((x) => normPn(x.pn))); l.also = boughtWith(l.pn).filter((b) => !have.has(b.k)).slice(0, 3).map((b) => { const bp = partIndex().byPn.get(b.k); return { pn: bp ? bp.f.pn : b.k, desc: (bp && bp.f.desc) || '' }; });
 }
 function resolveQuiet() { const v = vals(); const cur = v.company && DB.get(v.company); if (cur) return cur.id; const hit = DB.all('company').find((c) => (c.f.name || '').toLowerCase() === (v.companyName || '').trim().toLowerCase()); return hit ? hit.id : ''; }
 function quoteSheet(id, preset) {

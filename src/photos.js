@@ -14,7 +14,7 @@ function scanMatches(codes, text) {
   const trucks = DB.all('truck');
   for (const v of vins) for (const t of trucks) if (normPn(t.f.vin) === v) add(t, 'VIN');
   for (const w of raw.concat(words)) { const k = normPn(w); if (k.length >= 6 && k.length <= 8) for (const t of trucks) if (normPn(t.f.vin).length === 17 && normPn(t.f.vin).endsWith(k)) add(t, 'end of VIN'); }
-  for (const w of raw.concat(words)) if (/^[A-Z]{1,3}\d{5,}$/.test(w)) add(DB.all('invoice').find((i) => String(i.f.number || '').toUpperCase() === w), 'invoice number');
+  for (const w of raw.concat(words)) { const inv = linkIndex().inv.get(String(w).toUpperCase().trim()); if (inv) add(DB.get(inv), 'invoice number'); }
   const unknown = raw.filter((c) => !ix.byPn.has(normPn(c)) && normPn(c).length >= 3).concat([...vins].filter((v) => !trucks.some((t) => normPn(t.f.vin) === v)));
   return { hits: out, unknown: [...new Set(unknown)].slice(0, 3) };
 }

@@ -154,3 +154,21 @@ const tick = () => new Promise((r) => setTimeout(r, 2));
   const bw = X.boughtWith('3030Q'); assert.ok(bw.length >= 1 && bw[0].n >= 2 && bw.every((b) => b.k !== '3030Q'));
   console.log('  ok smart links: names, part numbers, invoices and VINs found; safe auto-filing with undo; mentioned-in; bought-with');
 })().catch((e) => { console.error('FAILED', e); process.exit(1); });
+// ---------- flow: reminders from text, parts due for a customer, jump to an invoice, dateless logs ----------
+{
+  const R = (t) => X.remindFromText(t, '2026-12-07');            // a Monday
+  assert.equal(R('Talked to Dan, call back Thursday about drums'), '2026-12-10'); assert.equal(R('Follow up tomorrow'), '2026-12-08'); assert.equal(R('check back in 2 weeks'), '2026-12-21');
+  assert.equal(R('Call him back next week'), '2026-12-14'); assert.equal(R('follow-up on 12/15'), '2026-12-15'); assert.equal(R('remind me Jan 5'), '2027-01-05'); assert.equal(R('call back Monday'), '2026-12-14');
+  assert.equal(R('circle back the 20th'), '2026-12-20'); assert.equal(R('stop by end of the week'), '2026-12-11'); assert.equal(R('follow up next Tuesday'), '2026-12-15');
+  assert.equal(R('He ordered drums on Thursday'), ''); assert.equal(R('Delivered 2 pallets, will see Friday'), ''); assert.equal(R('call back sometime'), ''); assert.equal(R(''), '');
+  ok('reminders from text: a date only when the note asks for a follow-up');
+  const d = new X.Store('flow', new X.MemDisk()); X.setDB(d); const co = d.put('company', null, { name: 'Rhythm Hauling' }), part = d.put('part', null, { pn: 'RH-100', desc: 'Filter' });
+  const t0 = X.today(); [-100, -70, -40].forEach((n, i) => { const inv = d.put('invoice', null, { number: 'RH' + (5000 + i), company: co.id, date: X.shiftDate(t0, n), total: 40 }); d.put('line', null, { invoice: inv.id, company: co.id, pn: 'RH-100', desc: 'Filter', qty: 2, price: 20, date: X.shiftDate(t0, n) }); });
+  const one = d.put('invoice', null, { number: 'RH6000', company: co.id, date: X.shiftDate(t0, -5), total: 9 }); d.put('line', null, { invoice: one.id, company: co.id, pn: 'RH-ONCE', desc: 'One-off', qty: 1, price: 9, date: X.shiftDate(t0, -5) });
+  const due = X.partsDue(co.id); assert.deepEqual(due.map((x) => [x.pn, x.qty, x.price]), [['RH-100', 2, 20]]); assert.match(due[0].why, /every 30 days/);
+  assert.deepEqual(X.visitSuggest(d.get(co.id)).due.map((x) => x.pn), ['RH-100']);
+  assert.equal(X.exactInvoice('rh6000').id, one.id); assert.equal(X.exactInvoice('invoice RH6000').id, one.id); assert.equal(X.exactInvoice('RH60'), null);
+  assert.ok(JSON.stringify(X.scanMatches(['RH6000'], '')).includes(one.id));
+  const a = d.put('activity', null, { type: 'Call', text: 'no date on this one' }); assert.equal(X.datelessLogs(), 1); assert.equal(d.get(a.id).f.date, X.today()); assert.equal(d.get(a.id).f.done, false); assert.equal(X.datelessLogs(), 0);
+  ok('visit brief: parts bought on a rhythm come due; an exact invoice number is found by typing or scanning; undated logs get their day');
+}
