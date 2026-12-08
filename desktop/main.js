@@ -130,8 +130,8 @@ function smoke() {
       if (!(await js('!!document.querySelector(".ticket")'))) return fail('the Today screen never appeared');
       if (!(await js('typeof window.CRMHost.http === "function" && typeof window.CRMHost.saveFile === "function"'))) return fail('the PC bridge is missing');
       await js('document.querySelector("#rail [data-tab=customers]").click()'); await wait(200);
-      const n = await js('document.querySelectorAll("#list .row").length'); if (n < 5) return fail('customers list shows ' + n + ' rows');
-      await js('document.querySelector("#list .row").click()'); await wait(200);
+      const n = await js('document.querySelectorAll("#list :is(.row, tbody tr)").length'); if (n < 5) return fail('customers list shows ' + n + ' rows');
+      await js('document.querySelector("#list :is(.row, tbody tr)").click()'); await wait(200);
       if (!(await js('!!document.querySelector("#detail .rtabs")'))) return fail('customer page did not open');
       const blocked = await js('window.CRMHost.http("https://example.com/").then(function (r) { return r.status; })'); if (blocked !== 0) return fail('an address outside the allowed list was fetched');
       const pdf = fs.readFileSync(path.join(__dirname, '..', 'tests', 'fixtures', 'invoice-KP180001.pdf')).toString('base64');
