@@ -120,15 +120,37 @@ function typeCandidates(html, model, type, url) {
   }
   return out;
 }
-async function discoverType(model, type) {
-  const group = (TYPE_LIST.find((x) => x[1] === type) || ['Other'])[0], s = await webSearch('"' + model + '" ' + type + ' part number'); let cands = [];
-  for (const url of s.links.slice(0, 3)) { const r = await politeGet(url); if (!r.status || looksBlocked(r.status, r.text)) continue; cands = cands.concat(typeCandidates(r.text, model, type, url)); if (cands.filter((c) => c.score >= 2).length >= 2) break; }
+// a page about one product that does not declare it for search engines: go by its title and a printed "Part #"
+function titleCandidate(html, model, type, url) {
+  const words = type.toLowerCase().split(/[\s-]+/).filter((w) => w.length > 1), meta = (prop) => { const m = new RegExp('<meta[^>]+(?:property|name|itemprop)=["\']' + prop + '["\'][^>]*content=["\']([^"\']+)["\']', 'i').exec(html) || new RegExp('<meta[^>]+content=["\']([^"\']+)["\'][^>]*(?:property|name|itemprop)=["\']' + prop + '["\']', 'i').exec(html); return m ? htmlToText(m[1]) : ''; };
+  const title = meta('og:title') || htmlToText((/<h1[^>]*>([\s\S]{3,300}?)<\/h1>/i.exec(html) || [])[1] || '') || htmlToText((/<title[^>]*>([^<]{4,200})<\/title>/i.exec(html) || [])[1] || ''), tl = title.toLowerCase().replace(/-/g, ' ');
+  if (words.filter((w) => tl.includes(w) || tl.includes(w.replace(/s$/, ''))).length < words.length) return [];
+  const kind = listingKind(title); if (kind.used || kind.core) return [];
+  const text = htmlToText(html), m = /\b(?:mfr\.?|manufacturer|mpn|part|item|model|sku)\s*(?:part\s*)?(?:number|no\.?|num\.?|#)?\s*[:#]\s*([A-Za-z0-9][A-Za-z0-9\-]{3,19})\b/i.exec(text), pn = meta('mpn') || meta('sku') || meta('product:retailer_item_id') || (m ? m[1] : '');
+  if (normPn(pn).length < 4 || !/\d/.test(pn) || /\s/.test(pn)) return [];
+  const price = num(meta('product:price:amount') || meta('og:price:amount') || meta('price')), ml = model.toLowerCase(), named = tl.includes(ml.split(' ').pop()) ? 2 : text.toLowerCase().includes(ml) ? 1 : 0;
+  return [{ pn: pn.toUpperCase(), name: title.slice(0, 140), brand: meta('product:brand') || meta('og:brand') || '', price: price > 0 && price < 100000 ? Math.round(price * 100) / 100 : '', url, site: siteName(url), maker: !!meta('mpn'), score: 0.8 + named }];
+}
+// links on a listing page whose text names this kind of part: the product pages worth opening
+function typeLinks(html, type, pageUrl) {
+  const words = type.toLowerCase().split(/[\s-]+/).filter((w) => w.length > 1), out = [], a = /<a\b[^>]*href\s*=\s*["']([^"'#]+)["'][^>]*>([\s\S]{0,500}?)<\/a>/gi; let m, base; try { base = new URL(pageUrl); } catch (_) { return out; }
+  while ((m = a.exec(html)) && out.length < 2) { let u; try { u = new URL(m[1].replace(/&amp;/g, '&'), base); } catch (_) { continue; } if (u.protocol !== 'https:' || u.host !== base.host || u.pathname === base.pathname || /\/(search|cart|login|account|blog|category|categories|collections)\b/i.test(u.pathname)) continue; const t = (htmlToText(m[2]) + ' ' + decodeURIComponent(u.pathname)).toLowerCase().replace(/-/g, ' '); if (words.every((w) => t.includes(w)) && !out.includes(u.toString())) out.push(u.toString()); }
+  return out;
+}
+async function discoverType(model, type, dbg) {
+  const group = (TYPE_LIST.find((x) => x[1] === type) || ['Other'])[0], s = await webSearch('"' + model + '" ' + type); let cands = [];
+  const read = async (url, follow) => {
+    const r = await politeGet(url), bad = !r.status || looksBlocked(r.status, r.text); let got = bad ? [] : typeCandidates(r.text, model, type, url); if (!bad && !got.length) got = titleCandidate(r.text, model, type, url);
+    if (dbg) dbg.push((follow ? '' : '> ') + new URL(url).host + ' ' + r.status + (r.browser ? 'b' : '') + (bad ? ' refused' : ' products ' + ldProducts(r.text).length + ' kept ' + got.length));
+    cands = cands.concat(got); if (!bad && !got.length && follow) for (const l of typeLinks(r.text, type, url)) await read(l, false);
+  };
+  for (const url of s.links.slice(0, 5)) { await read(url, true); if (cands.filter((c) => c.score >= 2).length >= 2) break; }
   const seen = new Set(); cands = cands.sort((a, b) => b.score - a.score).filter((c) => { const k = normPn(c.pn); if (seen.has(k)) return false; seen.add(k); return true; }).slice(0, 4);
   const best = cands[0] || {}, pick = ({ pn, name, brand, price, url, site, maker }) => ({ pn, name, brand, price, url, site, maker });
   if (!s.refused || cands.length) DB.put('modelpart', mpId(model, type), Object.assign({ model, type, group, at: Date.now(), found: cands.length, sure: !!(best.score >= 1.3), alts: cands.slice(1).map(pick) }, cands.length ? pick(best) : { pn: '', name: '', brand: '', price: '', url: '', site: '', maker: false }));
-  return { n: cands.length, refused: s.refused, pn: best.pn || '' };
+  return { n: cands.length, refused: s.refused, pn: best.pn || '', links: s.links.length };
 }
-if (typeof window !== 'undefined') window.__discoverCheck = async (model, type) => { const t0 = Date.now(), r = await discoverType(model, type), f = (DB.get(mpId(model, type)) || { f: {} }).f; return JSON.stringify({ secs: Math.round((Date.now() - t0) / 1000), refused: r.refused, found: r.n, pn: f.pn, name: f.name, price: f.price, site: f.site, sure: f.sure, alts: (f.alts || []).map((a) => a.pn + ' ' + a.site) }); };
+if (typeof window !== 'undefined') window.__discoverCheck = async (model, type) => { const t0 = Date.now(), dbg = [], r = await discoverType(model, type, dbg), f = (DB.get(mpId(model, type)) || { f: {} }).f; return JSON.stringify({ secs: Math.round((Date.now() - t0) / 1000), refused: r.refused, links: r.links, pages: dbg, found: r.n, pn: f.pn, name: f.name, price: f.price, site: f.site, sure: f.sure, alts: (f.alts || []).map((a) => a.pn + ' ' + a.site) }); };
 const modelRows = (model) => TYPE_LIST.map(([group, type]) => ({ group, type, r: DB.get(mpId(model, type)) }));
 const modelQueue = (models) => { const out = []; for (const m of models) for (const [, type] of TYPE_LIST) if (!DB.get(mpId(m, type))) out.push([m, type]); return out; };
 function addModelPart(r) { const f = r.f; if (!f.pn) return null; const have = partIndex().byPn.get(normPn(f.pn)); if (have) { const fm = have.f.fitsModels || []; if (!fm.includes(f.model)) DB.put('part', have.id, { fitsModels: fm.concat(f.model) }); return have; } return DB.put('part', null, { pn: f.pn, desc: f.name, brand: f.brand, category: f.group, fitsModels: [f.model], webFilled: ['desc', 'brand', 'category'], src: 'Common parts for ' + f.model }); }

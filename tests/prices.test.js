@@ -112,6 +112,10 @@ const firstBlock = (async () => {
   X.setHost({ web: async (u) => /duckduckgo|bing\.com/.test(u) ? { status: 200, text: '<a class="result__a" href="https://cat.example/c">r</a>' + ' '.repeat(2000) } : { status: 200, text: cat([{ name: 'Cabin Air Filter for Kenworth T680', mpn: 'PA5682', brand: { name: 'Baldwin' }, offers: { price: 31.5 } }, { name: 'Cabin Air Filter', sku: '88-441', offers: { price: 28 } }]) + ' '.repeat(2000) } });
   const d = await X.discoverType('Kenworth T680', 'cabin air filter'); assert.equal(d.pn, 'PA5682'); const mp = db.get(X.mpId('Kenworth T680', 'cabin air filter'));
   assert.deepEqual([mp.f.pn, mp.f.brand, mp.f.price, mp.f.group, mp.f.sure, mp.f.alts.map((a) => a.pn)], ['PA5682', 'Baldwin', 31.5, 'Filters', true, ['88-441']]);
+  // a product page that declares nothing for search engines: its title says what it is and the page prints a part number
+  const plain = X.titleCandidate('<title>Kenworth T680 Cabin Air Filter | Shop</title><meta property="og:title" content="Cabin Air Filter - Kenworth T680 2013-2021"><meta property="product:price:amount" content="24.95"><p>Part #: AF55783 In stock</p>', 'Kenworth T680', 'cabin air filter', 'https://plain.example/p/1');
+  assert.deepEqual(plain.map((x) => [x.pn, x.price, x.maker]), [['AF55783', 24.95, false]]); assert.deepEqual(X.titleCandidate('<title>About our store</title><p>Part #: AF55783</p>', 'Kenworth T680', 'cabin air filter', 'https://plain.example/'), []);
+  assert.deepEqual(X.typeLinks('<a href="/p/cabin-air-filter-t680">View</a><a href="/blog/cabin-air-filter">Blog</a><a href="/p/oil-filter">Oil filter</a><a href="https://other.example/p/cabin-air-filter">x</a>', 'cabin air filter', 'https://shop.example/c/filters'), ['https://shop.example/p/cabin-air-filter-t680']);
   const added = X.addModelPart(mp); assert.deepEqual([added.f.pn, added.f.category, added.f.fitsModels], ['PA5682', 'Filters', ['Kenworth T680']]); assert.equal(X.addModelPart(mp).id, added.id);
   ok('common parts for a truck model: found by kind, ranked by whether the page names the truck, added to your parts once');
 })().catch((e) => { console.error(e); process.exit(1); });
