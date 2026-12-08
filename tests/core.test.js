@@ -188,7 +188,7 @@ const tick = () => new Promise((r) => setTimeout(r, 2));
   ok('polish: close-match search, shops that never answer are skipped, dismissed due parts, clearing what the web filled in');
 }
 // ---------- first sync: many files go up in one commit, downloads run side by side, and both fall back safely ----------
-(async () => {
+const blockA = (async () => {
   const shared = new Map(), a = new X.Store('pcA', new X.MemDisk()); for (let i = 0; i < 9000; i++) a.put('part', null, { pn: 'BULK-' + i, desc: 'x'.repeat(40) });
   const ta = new X.MemTransport(shared), sa = new X.Sync(a, ta, a.disk); await sa.init(); const r1 = await sa.run(); assert.equal(r1.ok, true); assert.ok(shared.size >= 6, 'the first sync is split into several files'); assert.ok(ta.many >= 1 && ta.many < shared.size, 'they went up in groups, not one by one');
   const b = new X.Store('phoneB', new X.MemDisk()), tb = new X.MemTransport(shared); let live = 0, peak = 0; const get = tb.get.bind(tb); tb.get = async (p) => { live++; peak = Math.max(peak, live); await new Promise((r) => setTimeout(r, 2)); try { return await get(p); } finally { live--; } };
@@ -207,7 +207,7 @@ const tick = () => new Promise((r) => setTimeout(r, 2));
 }
 
 // ---------- Notion: the text inside a page is read for knowledge lists, and a second import fills in what the first left empty ----------
-(async () => {
+const blockB = blockA.then(async () => {
   const d = new X.Store('nt', new X.MemDisk()); X.setDB(d);
   const rt = (t) => [{ plain_text: t }], page = (id, title, notes) => ({ id, last_edited_time: '2026-05-01T10:00:00.000Z', properties: Object.assign({ Name: { type: 'title', title: rt(title) } }, notes == null ? {} : { Notes: { type: 'rich_text', rich_text: rt(notes) } }) });
   const blocks = { k1: [{ id: 'b1', type: 'heading_2', heading_2: { rich_text: rt('Torque specs') } }, { id: 'b2', type: 'paragraph', paragraph: { rich_text: rt('Wheel nuts 450 to 500 ft lb.') } }, { id: 'b3', type: 'bulleted_list_item', has_children: true, bulleted_list_item: { rich_text: rt('Hub piloted') } }, { id: 'b5', type: 'to_do', to_do: { checked: true, rich_text: rt('Re-torque after 50 miles') } }, { id: 'b6', type: 'table', has_children: true, table: {} }],
@@ -226,4 +226,36 @@ const tick = () => new Promise((r) => setTimeout(r, 2));
   assert.equal(d.get(id1).f.notes, '## Torque specs\nWheel nuts 450 to 500 ft lb.\n- Hub piloted\n  - 22 mm studs\n[x] Re-torque after 50 miles\nSize | Torque\nM22 | 475');
   assert.equal(d.all('misc').find((r) => r.f.name === 'Empty page').f.notes, 'My own words'); assert.equal(d.all('misc').length, 2); assert.match(rep[0].what, /1 with page text/);
   ok('Notion page text is read for knowledge lists; importing again fills in the text without doubling records or touching your edits');
-})().catch((e) => { console.error(e); process.exit(1); });
+}).catch((e) => { console.error(e); process.exit(1); });
+
+// ---------- a stamp across an invoice, the short ways to bring knowledge in from Notion ----------
+blockB.then(async () => {
+  assert.equal(X.unstamp('GASKET CCCC AAA SSSSS HH HH CC CC AA AA SS SS HH HH').trim(), 'GASKET');
+  assert.equal(X.unstamp('CLAMP SS 4 IN'), 'CLAMP SS 4 IN'); assert.equal(X.unstamp('BATTERY AAA 4 PK'), 'BATTERY AAA 4 PK'); assert.equal(X.unstamp('A B C plan'), 'A B C plan');
+  assert.equal(X.unstamp('GASKET\nCCCC AAA SSSSS\nSEAL').split('\n').length, 3);
+  // a Notion export zip, built by hand: one stored file, one squeezed, one from another list
+  const zlib = require('zlib'), enc = (s) => Buffer.from(s, 'utf8');
+  const zip = (files) => { const parts = [], cd = []; let off = 0; for (const [name, text, squeeze] of files) { const raw = enc(text), data = squeeze ? zlib.deflateRawSync(raw) : raw, nm = enc(name), lh = Buffer.alloc(30); lh.writeUInt32LE(0x04034b50, 0); lh.writeUInt16LE(squeeze ? 8 : 0, 8); lh.writeUInt32LE(data.length, 18); lh.writeUInt32LE(raw.length, 22); lh.writeUInt16LE(nm.length, 26); parts.push(lh, nm, data);
+      const ch = Buffer.alloc(46); ch.writeUInt32LE(0x02014b50, 0); ch.writeUInt16LE(squeeze ? 8 : 0, 10); ch.writeUInt32LE(data.length, 20); ch.writeUInt32LE(raw.length, 24); ch.writeUInt16LE(nm.length, 28); ch.writeUInt32LE(off, 42); cd.push(ch, nm); off += 30 + nm.length + data.length; }
+    const c = Buffer.concat(cd), end = Buffer.alloc(22); end.writeUInt32LE(0x06054b50, 0); end.writeUInt16LE(files.length, 8); end.writeUInt16LE(files.length, 10); end.writeUInt32LE(c.length, 12); end.writeUInt32LE(off, 16); const b = Buffer.concat([...parts, c, end]); return b.buffer.slice(b.byteOffset, b.byteOffset + b.length); };
+  const hex = '0123456789abcdef0123456789abcdef';
+  const inner = zip([['Export/Industry Knowledge/Wheel torque ' + hex + '.md', '# Wheel torque\n\nTags: wheels\n\nWheel nuts 450 to 500 ft lb.\n', true], ['Export/Industry Knowledge/Brake drums.md', '# Brake drums: what fits\n\nGunite 3600A is the common one.', false], ['Export/Companies/Acme ' + hex.split('').reverse().join('') + '.md', '# Acme Hauling', true], ['Export/Industry Knowledge 1.csv', 'Name', false]]);
+  const files = await X.unzip(inner, 0); assert.equal(files.length, 3);
+  const pages = X.exportPages(files); assert.deepEqual(pages.map((p) => p.name), ['Wheel torque', 'Brake drums: what fits']); assert.equal(pages[0].id, hex); assert.equal(pages[0].notes, 'Tags: wheels\n\nWheel nuts 450 to 500 ft lb.');
+  const d = new X.Store('kn', new X.MemDisk()); X.setDB(d);
+  d.merge({ id: hex, t: 'misc', f: { db: 'Industry Knowledge', name: 'Wheel torque' }, m: {} }, true);            // the title came over earlier, without its text
+  const mine = d.put('misc', null, { db: 'Industry Knowledge', name: 'Brake drums: what fits', notes: 'My own words' });
+  let plan = X.knowPlan(pages.concat([{ id: '', name: 'Fifth wheels', notes: 'Grease weekly.' }])); assert.deepEqual(plan.map((x) => x.what), ['fill', 'yours', 'new']);
+  assert.equal(X.fileKnow(plan, false), 2); assert.equal(d.get(hex).f.notes, 'Tags: wheels\n\nWheel nuts 450 to 500 ft lb.'); assert.equal(d.get(mine.id).f.notes, 'My own words'); assert.equal(d.all('misc').length, 3);
+  plan = X.knowPlan(pages.concat([{ id: '', name: 'Fifth wheels', notes: 'Grease weekly.' }])); assert.deepEqual(plan.map((x) => x.what), ['same', 'yours', 'same']); assert.equal(X.fileKnow(plan, true), 1); assert.equal(d.get(mine.id).f.notes, 'Gunite 3600A is the common one.');
+  // reading with a token: a page not edited since last time is not opened again
+  const rt = (t) => [{ plain_text: t }], page = (id, title, at) => ({ id, last_edited_time: at, properties: { Name: { type: 'title', title: rt(title) } } }); let opened = [], when = '2026-05-01T10:00:00.000Z';
+  const http = async (url) => { const path = url.replace('https://api.notion.com/v1/', ''); let m; if (path === 'search') return { status: 200, json: { results: [{ id: 'dbK', title: rt('Industry Knowledge') }] } };
+    if (/^databases\//.test(path)) return { status: 200, json: { results: [page('p1', 'Seals', '2026-05-01T10:00:00.000Z'), page('p2', 'Hubs', when)] } };
+    if ((m = /^blocks\/(\w+)\/children/.exec(path))) { opened.push(m[1]); return { status: 200, json: { results: m[1][0] === 'p' ? [{ id: 'b' + m[1], type: 'paragraph', paragraph: { rich_text: rt('Text of ' + m[1] + ' ' + when) } }] : [] } }; } return { status: 404, json: {} }; };
+  const d2 = new X.Store('ks', new X.MemDisk()); X.setDB(d2); const seen = {};
+  await X.importFromNotion('tok', http, () => {}, { textOnly: true, seen }); assert.deepEqual(opened, ['p1', 'p2']); assert.equal(d2.all('misc').length, 2);
+  opened = []; let rep = await X.importFromNotion('tok', http, () => {}, { textOnly: true, seen }); assert.deepEqual(opened, []); assert.match(rep[0].what, /2 not changed/);
+  opened = []; when = '2026-06-02T10:00:00.000Z'; rep = await X.importFromNotion('tok', http, () => {}, { textOnly: true, seen }); assert.deepEqual(opened, ['p2']); assert.match(d2.all('misc').find((r) => r.f.name === 'Hubs').f.notes, /2026-06-02/); assert.equal(d2.all('misc').length, 2);
+  ok('A stamp across an invoice is dropped from descriptions; a Notion export fills in knowledge without touching your words; unchanged Notion pages are not read twice');
+}).catch((e) => { console.error(e); process.exit(1); });

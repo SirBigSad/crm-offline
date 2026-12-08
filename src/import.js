@@ -204,16 +204,17 @@ async function importFromNotion(token, httpJson, progress, opts) {
   const report = [], get = (path) => call(path);
   for (const d of dbs) {
     const text = bodyWanted(d.title); if (opts.textOnly && !text) continue;
-    let n = 0, withText = 0; cur = undefined;
+    let n = 0, withText = 0, same = 0; cur = undefined;
     do {
       progress(d.title + ': ' + n + ' records');
       const j = await call('databases/' + d.id + '/query', { page_size: 100, start_cursor: cur }), pages = j.results || [];
-      // these lists keep their substance inside each page, so the page text is read too
-      if (text) for (const pg of pages) { progress(d.title + ': reading page ' + (++n) + (pg.archived ? '' : '')); try { const body = await notionBody(get, pg.id, 0); if (body) { pg.blocksText = body; withText++; } } catch (e) { if (/401|token/i.test(String(e && e.message))) throw e; } }
+      // these lists keep their substance inside each page, so the page text is read too; a page not edited since it was last read is passed over
+      let fresh = pages;
+      if (text) { fresh = []; for (const pg of pages) { n++; const mark = pg.last_edited_time || ''; if (opts.seen && mark && opts.seen[pg.id] === mark && DB.get(nid(pg.id))) { same++; continue; } fresh.push(pg); progress(d.title + ': reading page ' + n); try { const body = await notionBody(get, pg.id, 0); if (body) { pg.blocksText = body; withText++; } if (opts.seen && mark) opts.seen[pg.id] = mark; } catch (e) { if (/401|token/i.test(String(e && e.message))) throw e; } } }
       else n += pages.length;
-      importNotionDb(d.title, pages, text); cur = j.has_more ? j.next_cursor : undefined;
+      importNotionDb(d.title, fresh, text); cur = j.has_more ? j.next_cursor : undefined;
     } while (cur);
-    report.push({ name: d.title, what: d.title + (text ? ', ' + withText + ' with page text' : ''), kind: dbKind(d.title), n });
+    report.push({ name: d.title, what: d.title + (text ? ', ' + withText + ' with page text' + (same ? ', ' + same + ' not changed' : '') : ''), kind: dbKind(d.title), n });
   }
   return report;
 }

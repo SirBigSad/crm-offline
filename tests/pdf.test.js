@@ -39,6 +39,10 @@ let n = 0; const ok = (name) => console.log('  ok ' + (++n) + ' ' + name);
   const cplan = X.planPdf(cr, 'credit.pdf'); assert.equal(cplan.kind, 'CREDIT'); assert.equal(cplan.total, -374.5); X.filePlan(cplan, 'b2');
   assert.equal(X.coresOwed(lake.id).filter((c) => c.f.pn === 'A22-6100#').length, 0);
   X.undoBatch('b2'); assert.equal(X.coresOwed(lake.id).filter((c) => c.f.pn === 'A22-6100#').length, 1, 'taking the credit back reopens the core');
+  // a core coming back with nothing open for it is still kept, as a returned core, and undo takes it away again
+  { const open = X.coresOwed(lake.id).find((c) => c.f.pn === 'A22-6100#'); db.put('core', open.id, { status: 'Returned' }); const before = db.all('core').length;
+    X.filePlan(X.planPdf(cr, 'credit.pdf'), 'b3'); const back = db.all('core').filter((c) => c.f.batch === 'b3'); assert.equal(back.length, 1); assert.equal(back[0].f.status, 'Returned'); assert.equal(back[0].f.amount, 350); assert.equal(back[0].f.pn, 'A22-6100'); assert.equal(X.coresOwed(lake.id).length, 0);
+    X.undoBatch('b3'); assert.equal(db.all('core').length, before); db.put('core', open.id, { status: 'Open' }); }
   // undo of the first import removes exactly what it made
   X.undoBatch('b1'); assert.equal(db.all('invoice').filter((i) => i.f.number === 'KP180001').length, 0); assert.ok(!db.all('part').some((p) => p.f.pn === 'ZZ-NEW-77'));
   // an unknown customer becomes a new one; a wrong total is called out

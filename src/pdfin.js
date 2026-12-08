@@ -82,7 +82,19 @@ function piTotals(text) {
   }
   return r;
 }
+// A stamp printed across the page (CASH, PAID, COPY) comes out of the PDF as its letters over and over: "CCCC AAA SSSSS HH HH".
+// Three or more such pieces in a row are the stamp, never part of a description; "GASKET SS" or "AAA" by itself is left alone.
+function unstamp(text) {
+  return String(text || '').replace(/(?:(?<![^\s])([A-Za-z])\1*(?![^\s])[^\S\n]*){3,}/g, (run) => /([A-Za-z])\1/.test(run) ? run.replace(/\S/g, ' ') : run);
+}
+const barePn = (pn) => String(pn || '').trim().replace(/[#*]+$/, '');
+// the open core a returned one settles: the same part number first (oldest first), else one of the same value
+function coreForReturn(company, l) {
+  const open = coresOwed(company).slice().sort((a, b) => String(a.f.opened || '').localeCompare(String(b.f.opened || ''))), k = normPn(barePn(l.pn));
+  return open.find((c) => k && normPn(barePn(c.f.pn)) === k) || open.find((c) => Math.abs(num(c.f.amount) + num(l.total)) < 0.005) || null;
+}
 function parseInvoiceText(text) {
+  text = unstamp(text);
   const h = piHeader(text), lines = piLines(text), t = piTotals(text);
   return Object.assign({ kind: h.quote ? 'QUOTE' : h.credit ? 'CREDIT' : 'INVOICE', number: h.quote ? h.quoteNo : h.invoice, customer: h.customer, acct: h.acct, po: h.po, date: piIso(h.date), expiry: piIso(h.expiry), lines }, t);
 }
@@ -166,7 +178,11 @@ function filePlan(plan, batch, opts) {
     put('line', { invoice: inv.id, company, pn: l.pn, desc: l.desc, qty: l.qty, price: l.price, total: l.total, date: plan.date, core: !!l.core });
     if (!l.core) continue;
     if (l.total > 0) put('core', { desc: 'Core, ' + l.pn, pn: l.pn, company, direction: 'Owed by Customer', status: 'Open', amount: l.total, opened: plan.date, due: shiftDate(plan.date, 30), notes: 'Billed on ' + plan.number + ', ' + l.qty + ' at ' + money(l.price) });
-    else if (l.total < 0) { const open = coresOwed(company).find((c) => normPn(c.f.pn) === normPn(l.pn)); if (open) DB.put('core', open.id, { status: 'Returned', returned: plan.date, closedBy: batch }); }
+    else if (l.total < 0) {           // a core line below zero is a core coming back: it closes the one that was owed, or is kept as a returned core when none was on file
+      const open = coreForReturn(company, l);
+      if (open) DB.put('core', open.id, { status: 'Returned', returned: plan.date, closedBy: batch });
+      else put('core', { desc: 'Core, ' + barePn(l.pn), pn: barePn(l.pn), company, direction: 'Owed by Customer', status: 'Returned', amount: -l.total, opened: plan.date, returned: plan.date, due: '', notes: 'Returned on ' + plan.number + ', ' + l.qty + ' at ' + money(Math.abs(l.price)) + '. No open core was on file for it.' });
+    }
   }
   if (plan.won && plan.markWon) { const q = DB.get(plan.won); if (q && (q.f.status || 'Open') === 'Open') DB.put('quote', q.id, { status: 'Won', closed: plan.date, wonBy: batch }); }
   const day = opts && opts.stopDay;
@@ -220,7 +236,7 @@ function pdfCard(p, i) {
     p.lines.map((l, li) => '<label class="row" style="align-items:flex-start;cursor:pointer"><input type="checkbox" data-c="pdf-line" data-ix="' + i + '" data-li="' + li + '"' + (l.on !== false ? ' checked' : '') + ' style="width:18px;height:18px;flex:none;margin-top:4px" aria-label="Include this line"><span class="grow"><input class="inp pn pdf-pn" data-i="pdf-pn" data-ix="' + i + '" data-li="' + li + '" value="' + esc(l.pn) + '" aria-label="Part number" autocapitalize="characters" autocomplete="off"><div class="s wrap">' + esc(l.desc) + '</div><div class="chips" style="margin-top:4px" id="pdf-fl-' + i + '-' + li + '">' + flags(l) + '</div></span><span class="r"><div class="num">' + money(l.total) + '</div><div class="s">' + l.qty + ' \u00D7 ' + money(l.price) + '</div></span></label>').join('') +
     (p.tax || p.freight ? '<div class="row" style="min-height:44px"><span class="grow muted" style="padding-left:30px">Tax ' + money(p.tax) + ', freight ' + money(p.freight) + '</span><span class="r num">' + money(p.tax + p.freight) + '</span></div>' : '') + '</div>';
 }
-const pdfFlags = (l) => (l.fixed ? pill('corrected like last time, the PDF says ' + l.orig, 'steel') : l.orig && normPn(l.orig) !== normPn(l.pn) ? pill('the PDF says ' + l.orig, 'steel') : '') + (l.skipped ? pill('left out like the last two times', 'warn') : '') + (l.core ? pill('core', 'warn') : '') + (!l.known ? pill('new part', 'steel') : '') + (Math.abs(l.off) >= 0.1 ? pill((l.off > 0 ? '+' : '\u2212') + Math.abs(Math.round(l.off * 100)) + '% vs usual ' + money(l.usual), l.off < 0 ? 'bad' : 'ok') : '');
+const pdfFlags = (l) => (l.fixed ? pill('corrected like last time, the PDF says ' + l.orig, 'steel') : l.orig && normPn(l.orig) !== normPn(l.pn) ? pill('the PDF says ' + l.orig, 'steel') : '') + (l.skipped ? pill('left out like the last two times', 'warn') : '') + (l.core ? (l.total < 0 ? pill('core returned', 'ok') : pill('core', 'warn')) : '') + (!l.known && !(l.core && l.total < 0) ? pill('new part', 'steel') : '') + (Math.abs(l.off) >= 0.1 && !(l.core && l.total < 0) ? pill((l.off > 0 ? '+' : '\u2212') + Math.abs(Math.round(l.off * 100)) + '% vs usual ' + money(l.usual), l.off < 0 ? 'bad' : 'ok') : '');
 INPUT['pdf-pn'] = (el) => { const l = PDF_PLANS[+el.dataset.ix].lines[+el.dataset.li]; l.pn = el.value.trim() || l.orig; l.fixed = false; l.known = partIndex().byPn.has(normPn(l.pn)); const f = $('pdf-fl-' + el.dataset.ix + '-' + el.dataset.li); if (f) f.innerHTML = pdfFlags(l); };
 const pdfTotal = (p) => { const on = p.lines.filter((l) => l.on !== false); return on.length === p.lines.length ? p.total : Math.round((on.reduce((s, l) => s + l.total, 0) + p.tax + p.freight) * 100) / 100; };
 function pdfSummary() { const ok = PDF_PLANS.filter((p) => !p.error), inc = ok.filter((p) => p.include), dup = ok.filter((p) => p.dup).length, bad = PDF_PLANS.filter((p) => p.error).length, look = ok.filter((p) => p.problems.length).length; return '<b class="num" style="font-size:22px">' + inc.length + ' of ' + PDF_PLANS.length + '</b> to file, ' + money(inc.reduce((s, p) => s + pdfTotal(p), 0)) + (dup ? '. ' + dup + ' already in the app' : '') + (look ? '. ' + look + ' with something to check' : '') + (bad ? '. ' + bad + ' could not be read' : '') + '.'; }
