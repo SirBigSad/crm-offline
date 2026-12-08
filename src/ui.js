@@ -61,11 +61,12 @@ window.addEventListener('popstate', () => { if (!back()) { try { history.back();
 function counts() { const due = followUps().filter((x) => x.late >= 0).length; return { follow: due, stops: stopsOn(today()).filter((s) => !s.f.status).length }; }
 function syncChip() {
   const n = DB.pending() + (SY ? SY.blobOut.length : 0);
-  if (SY && SY.busy) return ['busy', syncNote || 'Syncing'];
-  if (!SY) return ['', n ? 'This device only' : 'Sync is off'];
-  if (SY.error) return ['bad', n ? n + ' waiting to send' : 'Sync problem'];
+  const small = !isWide();          // the phone's header is short on room: the chip says the least it can, and a tap explains the rest
+  if (SY && SY.busy) return ['busy', small ? 'Syncing' : syncNote || 'Syncing'];
+  if (!SY) return ['', small ? 'Sync off' : n ? 'This device only' : 'Sync is off'];
+  if (SY.error) return ['bad', small ? 'Sync problem' : n ? n + ' waiting to send' : 'Sync problem'];
   if (n) return ['wait', n + ' to send'];
-  return ['ok', 'Synced ' + ago(SY.lastOk)];
+  return ['ok', small ? 'Synced' : 'Synced ' + ago(SY.lastOk)];
 }
 function titleFor() { if (S.q) return 'Search'; const t = TABS.find((x) => x[0] === S.tab); return t ? t[1] : 'More'; }
 function render() {
@@ -111,7 +112,7 @@ const ext = (url, html, cls) => '<a class="' + (cls || 'btn') + '" target="_blan
 
 // ---------- toast with undo ----------
 let _toastT = 0, _undo = null;
-function toast(msg, undo) { let el = $('toast'); if (!el) { el = document.createElement('div'); el.id = 'toast'; el.setAttribute('role', 'status'); document.body.appendChild(el); } undo = undo || autoUndo(); _undo = undo || null; el.innerHTML = '<span>' + esc(msg) + '</span>' + (undo ? '<button data-a="undo">Undo</button>' : ''); el.hidden = false; clearTimeout(_toastT); _toastT = setTimeout(() => { el.hidden = true; }, undo ? 7000 : 3500); }
+function toast(msg, undo) { let el = $('toast'); if (!el) { el = document.createElement('div'); el.id = 'toast'; el.setAttribute('role', 'status'); document.body.appendChild(el); } undo = undo || autoUndo(); _undo = undo || null; el.innerHTML = '<span>' + esc(msg) + '</span>' + (undo ? '<button data-a="undo">Undo</button>' : ''); el.hidden = false; clearTimeout(_toastT); _toastT = setTimeout(() => { el.hidden = true; }, undo ? 6000 : 3500); }
 
 // ---------- sheets (forms) ----------
 let SHEET = null;

@@ -127,7 +127,7 @@ Object.assign(TOOL, {
 Object.assign(ACT, {
   'due-quote': (el) => { const t = DB.get(el.dataset.id), rows = truckDue(t.id).due.filter((d) => d.dueIn <= 90); quoteSheet(null, { company: t.f.company, notes: 'For ' + titleOf(t) + (t.f.unit ? ', unit ' + t.f.unit : ''), lines: rows.map((d) => { const lp = lastPrice(d.pn, t.f.company); return { pn: d.pn, desc: d.desc, qty: 1, price: lp.mine ? lp.mine.price : lp.any ? lp.any.price : '' }; }) }); },
   tpl: (el) => { const [, type, body] = NOTE_TPL[+el.dataset.i]; logSheet({ type, text: body }); },
-  'al-undo': (el) => { undoAutoLink(el.dataset.id); renderMain(); toast('Link removed. It will not be made again.'); },
+  'al-undo': (el) => { undoAutoLink(el.dataset.id); renderMain(); toast('Unlinked. It will not be linked again.'); },
   'tpl-quote': (el) => { const key = el.dataset.key, parts = new Map(); for (const c of DB.all('company')) { if ((c.f.industry || c.f.type || 'Customer') !== key) continue; for (const x of usualParts(c.id).slice(0, 15)) { const e = parts.get(x.k) || { k: x.k, cos: 0, n: 0, desc: x.desc }; e.cos++; e.n += x.n; parts.set(x.k, e); } } const ix = partIndex();
     quoteSheet(null, { lines: [...parts.values()].sort((a, b) => b.cos - a.cos || b.n - a.n).slice(0, 8).map((e) => { const p = ix.byPn.get(e.k), lp = lastPrice(e.k).any; return { pn: p ? p.f.pn : e.k, desc: (p && p.f.desc) || e.desc || '', qty: 1, price: lp ? lp.price : '' }; }) }); },
 });
