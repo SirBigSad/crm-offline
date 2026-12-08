@@ -33,8 +33,8 @@ const $ = (id) => document.getElementById(id);
 const isWide = () => window.matchMedia('(min-width: 900px)').matches;
 
 // ---------- navigation ----------
-function go(tab) { S.tool = ''; S.selMode = ''; S.tab = tab; S.sel = null; S.stack = []; S.q = ''; S.limit = 120; pushHist(); render(); const m = $('main'); if (m) m.scrollTop = 0; }
-function openRec(t, id, keep) { if (S.sel && keep !== false) S.stack.push(S.sel); if (!S.sel || S.sel.id !== id) { S.rtab = 'overview'; S.f.hist = ''; } S.sel = { t, id }; pushHist(); render(); const d = $('detail'); if (d) d.scrollTop = 0; }
+function go(tab) { const same = tab === S.tab && !S.sel && !S.tool; rememberPlace(); S.tool = ''; S.selMode = ''; S.tab = tab; S.sel = null; S.stack = []; S.q = ''; S.limit = 120; pushHist(); render(); const m = $('main'); if (m) m.scrollTop = 0; if (!same) restorePlace(); saveUi(); }   // tapping the tab you are on goes to the top; coming back to a tab returns to where you were
+function openRec(t, id, keep) { if (S.sel && keep !== false) S.stack.push(S.sel); if (!S.sel || S.sel.id !== id) { S.rtab = 'overview'; S.f.hist = ''; } S.sel = { t, id }; noteRecent(t, id); pushHist(); render(); const d = $('detail'); if (d) d.scrollTop = 0; }
 function back() { if (CAM) { closeCamera(); return true; } if (SHEET) return closeSheet(); if (S.sel) { S.sel = S.stack.pop() || null; render(); return true; } if (S.q) { S.q = ''; render(); return true; } if (S.tool) { S.tool = ''; render(); return true; } if (S.tab !== 'today') { go('today'); return true; } return false; }
 function saveText(name, text) { if (HOST && HOST.saveFile) { Promise.resolve(HOST.saveFile(name, text)).then((ok) => { if (ok !== undefined) toast(ok ? 'Saved ' + name : 'Not saved'); }); return true; } return false; }
 // Picking files: the phone's picker covers the app, and when the app comes back the screen refreshes.
@@ -91,7 +91,7 @@ function render() {
   if (keep) $('main').scrollTop = keep;
   if (refocus) { const q = $('q'); q.focus(); q.setSelectionRange(q.value.length, q.value.length); }
 }
-function renderMain() { const el = $('main'); if (!el) return; el.innerHTML = '<div class="col">' + (hasDemo() && S.tab !== 'settings' ? '<div class="banner">These are made-up sample records.<button class="btn sm" data-a="go" data-tab="settings">Bring in my data</button></div>' : '') + (S.q ? screenSearch() : (SCREENS[S.tab] || SCREENS.more)()) + '</div>'; for (const fn of AFTER_MAIN) fn(); }
+function renderMain() { const el = $('main'); if (!el) return; el.innerHTML = '<div class="col">' + (hasDemo() && S.tab !== 'settings' ? '<div class="banner">These are made-up sample records.<button class="btn sm" data-a="go" data-tab="settings">Bring in my data</button></div>' : '') + (S.q ? screenSearch() : (S.recents || (S.searching && !isWide()) ? recentHtml() : '') + (SCREENS[S.tab] || SCREENS.more)()) + '</div>'; for (const fn of AFTER_MAIN) fn(); }
 function renderDetail() {
   const el = $('detail'); if (!el) return;
   const r = S.sel && (S.sel.t === 'day' ? true : DB.get(S.sel.id));
@@ -110,7 +110,7 @@ const ext = (url, html, cls) => '<a class="' + (cls || 'btn') + '" target="_blan
 
 // ---------- toast with undo ----------
 let _toastT = 0, _undo = null;
-function toast(msg, undo) { let el = $('toast'); if (!el) { el = document.createElement('div'); el.id = 'toast'; el.setAttribute('role', 'status'); document.body.appendChild(el); } _undo = undo || null; el.innerHTML = '<span>' + esc(msg) + '</span>' + (undo ? '<button data-a="undo">Undo</button>' : ''); el.hidden = false; clearTimeout(_toastT); _toastT = setTimeout(() => { el.hidden = true; }, undo ? 7000 : 3500); }
+function toast(msg, undo) { let el = $('toast'); if (!el) { el = document.createElement('div'); el.id = 'toast'; el.setAttribute('role', 'status'); document.body.appendChild(el); } undo = undo || autoUndo(); _undo = undo || null; el.innerHTML = '<span>' + esc(msg) + '</span>' + (undo ? '<button data-a="undo">Undo</button>' : ''); el.hidden = false; clearTimeout(_toastT); _toastT = setTimeout(() => { el.hidden = true; }, undo ? 7000 : 3500); }
 
 // ---------- sheets (forms) ----------
 let SHEET = null;
@@ -156,7 +156,7 @@ function editRec(t, id, preset) {
       if (!String(out[key] || '').trim()) return F.fields.find((x) => x.k === key).label + ' is needed';
       if (t === 'core' && !r) { out.direction = 'Owed by Customer'; out.opened = today(); }
       if (t === 'company' && r && addrOf({ f: out }) !== addrOf(r)) { out.lat = ''; out.lng = ''; }
-      const rec = DB.put(t, id, out); closeSheet(); if (!id && DETAIL[t]) openRec(t, rec.id); else render();
+      const rec = DB.put(t, id, out); closeSheet(); if (!id && DETAIL[t]) openRec(t, rec.id); else render(); toast(id ? 'Saved' : 'Added');
     },
     onDelete: r ? () => { DB.del(id); closeSheet(); if (S.sel && S.sel.id === id) S.sel = S.stack.pop() || null; render(); toast('Deleted', () => { DB.restore(id); render(); }); } : null,
   });

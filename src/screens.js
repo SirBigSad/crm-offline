@@ -246,7 +246,7 @@ Object.assign(ACT, {
   pick: (el) => pickFiles(el.dataset.kind, { t: el.dataset.t, id: el.dataset.id }),
   'copy-errors': () => copyText(ERRORS.length ? ERRORS.join('\n\n') : 'No errors since the app was opened.', 'Error log copied'),
   'go-follow': () => go('follow'), 'go-inv': () => go('invoices'), 'go-quotes': () => go('quotes'), 'go-cores': () => go('cores'),
-  filter: (el) => { S.f[el.dataset.k] = el.dataset.v; S.limit = 120; renderMain(); },
+  filter: (el) => { S.f[el.dataset.k] = el.dataset.v; S.limit = 120; renderMain(); saveUi(); },
   edit: (el) => editRec(el.dataset.t, el.dataset.id), 'edit-quote': (el) => quoteSheet(el.dataset.id), 'edit-inv': (el) => invoiceSheet(el.dataset.id), 'log-edit': (el) => logSheet({ id: el.dataset.id }),
   new: (el) => { const k = el.dataset.k, co = el.dataset.co || ''; closeSheet(); if (k === 'log') logSheet({ company: co }); else if (k === 'stop') stopSheet(co); else if (k === 'quote') quoteSheet(null, { company: co }); else if (k === 'invoice') invoiceSheet(null, { company: co }); else if (k === 'noteq') { go('notes'); $('note-new').focus(); } else editRec(k, null, { company: co }); },
   'sheet-close': () => closeSheet(), 'sheet-delete': () => SHEET.onDelete(),
@@ -340,10 +340,10 @@ async function boot() {
   try { const t = localStorage.getItem('theme'); if (t) document.documentElement.dataset.theme = t; } catch (_) {}
   try { DISK = await new IdbDisk('crm-offline').open(); } catch (_) { DISK = new MemDisk(); }
   let dev = await DISK.kvGet('device'); if (!dev) { dev = (isWide() ? 'pc' : 'phone') + '-' + uid().slice(0, 6); await DISK.kvSet('device', dev); }
-  const t0 = performance.now(); DB = new Store(dev, DISK); await DB.load(); window.__boot = { load: Math.round(performance.now() - t0), recs: DB.recs.size, loose: DISK.loose };
+  const t0 = performance.now(); DB = new Store(dev, DISK); await DB.load(); journal(DB); await loadUi(); window.__boot = { load: Math.round(performance.now() - t0), recs: DB.recs.size, loose: DISK.loose };
   if (!DB.recs.size && !(await DISK.kvGet('started'))) { loadDemo(); await DISK.kvSet('started', 1); }
   tidyDemo(); datelessLogs();
   DB.onChange = (r, local) => { if (local) syncSoon(); if (r.t === 'activity' || r.t === 'note' || r.t === 'invoice' || r.t === 'company' || r.t === 'truck' || r.t === 'line' || (r.t === 'quote' && local)) autoLinkSoon(); if (r.t === 'part') autoLookupSoon(); };
   autoLinkSoon(2500); autoLookupSoon(9000);
-  S.date = today(); await setupSync(); wire(); pushHist(); render(); syncSoon(800);
+  S.date = today(); await setupSync(); watchActions(); wire(); wireQuick(); pushHist(); render(); syncSoon(800);
 }

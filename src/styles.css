@@ -313,3 +313,10 @@ a.lnk { color: var(--k, var(--steel)); font-weight: 600; text-decoration: underl
 .qline .hint.also { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; }
 .qline .hint.also .chip { min-height: 30px; padding: 0 10px; font-size: 13px; }
 .qline .hint.also .chip svg { width: 14px; height: 14px; }
+
+/* swipe a row: the row slides and a label shows what letting go will do */
+.row.swiping { position: relative; transition: none; background: var(--surface); z-index: 1; }
+.row.swiping::before { content: attr(data-sw); position: absolute; top: 0; bottom: 0; right: 100%; width: 140px; display: flex; align-items: center; justify-content: flex-end; padding: 0 16px; font-weight: 600; color: var(--muted); background: var(--steel-bg); }
+.row.swiping:not(.sw-right)::before { right: auto; left: 100%; justify-content: flex-start; }
+.row.swiping.sw-go::before { color: #fff; background: var(--ink); }
+.row { touch-action: pan-y; }
