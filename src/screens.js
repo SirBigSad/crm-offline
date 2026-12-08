@@ -223,7 +223,7 @@ SCREENS.settings = () => {
     sec('Shop', '<div class="two">' + set('shop', 'Shop name') + set('rep', 'Your name on quotes') + '</div>' + '<div class="two">' + set('quoteDays', 'Days a new quote stays good', '30', 'number') + set('goalActive', 'Active customers goal per month', '40', 'number') + '</div>') +
     sec('Bottom bar on the phone', tabsSetting()) +
     sec('Look', '<div class="seg" style="max-width:340px">' + [['', 'Match device'], ['light', 'Light'], ['dark', 'Dark']].map(([v, l]) => '<button class="' + (theme === v ? 'on' : '') + '" data-a="theme" data-v="' + v + '">' + l + '</button>').join('') + '</div>') +
-    '<div class="row-btns"><button class="btn sm" data-a="copy-errors">Copy error log</button></div><div class="muted small">CRM Offline 2.0, build __BUILD__. This device is ' + esc(DB.dev) + '.</div></div>';
+    '<div class="row-btns"><button class="btn sm wide-only" data-a="keys">Keyboard shortcuts</button><button class="btn sm" data-a="copy-errors">Copy error log</button></div><div class="muted small">CRM Offline 2.0, build __BUILD__. This device is ' + esc(DB.dev) + '.</div></div>';
 };
 
 // ---------- actions ----------
@@ -347,5 +347,5 @@ async function boot() {
   tidyDemo(); datelessLogs();
   DB.onChange = (r, local) => { if (local) syncSoon(); if (r.t === 'activity' || r.t === 'note' || r.t === 'invoice' || r.t === 'company' || r.t === 'truck' || r.t === 'line' || (r.t === 'quote' && local)) autoLinkSoon(); if (r.t === 'part') autoLookupSoon(); };
   autoLinkSoon(2500); autoLookupSoon(9000);
-  S.date = today(); await setupSync(); watchActions(); wire(); wireQuick(); pushHist(); render(); syncSoon(800);
+  S.date = today(); await setupSync(); watchActions(); wire(); wireQuick(); wirePc(); pushHist(); render(); syncSoon(800);
 }
