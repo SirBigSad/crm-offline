@@ -240,7 +240,7 @@ blockB.then(async () => {
     const c = Buffer.concat(cd), end = Buffer.alloc(22); end.writeUInt32LE(0x06054b50, 0); end.writeUInt16LE(files.length, 8); end.writeUInt16LE(files.length, 10); end.writeUInt32LE(c.length, 12); end.writeUInt32LE(off, 16); const b = Buffer.concat([...parts, c, end]); return b.buffer.slice(b.byteOffset, b.byteOffset + b.length); };
   const hex = '0123456789abcdef0123456789abcdef';
   const inner = zip([['Export/Industry Knowledge/Wheel torque ' + hex + '.md', '# Wheel torque\n\nTags: wheels\n\nWheel nuts 450 to 500 ft lb.\n', true], ['Export/Industry Knowledge/Brake drums.md', '# Brake drums: what fits\n\nGunite 3600A is the common one.', false], ['Export/Companies/Acme ' + hex.split('').reverse().join('') + '.md', '# Acme Hauling', true], ['Export/Industry Knowledge 1.csv', 'Name', false]]);
-  const files = await X.unzip(inner, 0); assert.equal(files.length, 3);
+  const files = await X.unzip(inner, 0); assert.equal(files.length, 4);
   const pages = X.exportPages(files); assert.deepEqual(pages.map((p) => p.name), ['Wheel torque', 'Brake drums: what fits']); assert.equal(pages[0].id, hex); assert.equal(pages[0].notes, 'Tags: wheels\n\nWheel nuts 450 to 500 ft lb.');
   const d = new X.Store('kn', new X.MemDisk()); X.setDB(d);
   d.merge({ id: hex, t: 'misc', f: { db: 'Industry Knowledge', name: 'Wheel torque' }, m: {} }, true);            // the title came over earlier, without its text
@@ -257,5 +257,13 @@ blockB.then(async () => {
   await X.importFromNotion('tok', http, () => {}, { textOnly: true, seen }); assert.deepEqual(opened, ['p1', 'p2']); assert.equal(d2.all('misc').length, 2);
   opened = []; let rep = await X.importFromNotion('tok', http, () => {}, { textOnly: true, seen }); assert.deepEqual(opened, []); assert.match(rep[0].what, /2 not changed/);
   opened = []; when = '2026-06-02T10:00:00.000Z'; rep = await X.importFromNotion('tok', http, () => {}, { textOnly: true, seen }); assert.deepEqual(opened, ['p2']); assert.match(d2.all('misc').find((r) => r.f.name === 'Hubs').f.notes, /2026-06-02/); assert.equal(d2.all('misc').length, 2);
+  // the table-only export (a PDF and a CSV): the rows come in with their columns, Notion links dropped; the same pages later read from Notion do not double
+  const d3 = new X.Store('kc', new X.MemDisk()); X.setDB(d3);
+  const csv = '﻿Title,Date,Parts,Topic\r\n"Roppell (Fort Wayne), radiators","October 29, 2026",,suppliers\r\n"Quote ""baseline""\nsecond line",,"4326874RXCUM (https://app.notion.com/p/4326874RXCUM-4081842d9aec81e08c3cfc239c02cd08?pvs=21), K140496 (https://www.notion.so/K140496-aa)",parts\r\n';
+  const cp = X.exportPages([{ path: 'Industry Knowledge ad52.csv', text: csv }, { path: 'Industry Knowledge ad52.pdf', text: '' }].filter((f) => !/pdf$/.test(f.path)));
+  assert.deepEqual(cp.map((p) => p.name), ['Roppell (Fort Wayne), radiators', 'Quote "baseline"\nsecond line']); assert.deepEqual(cp[1].x, { Parts: '4326874RXCUM, K140496', Topic: 'parts' }); assert.equal(cp[0].x.Date, 'October 29, 2026');
+  assert.equal(X.fileKnow(X.knowPlan(cp), false), 2); assert.equal(d3.all('misc').length, 2); assert.deepEqual(X.knowPlan(cp).map((x) => x.what), ['same', 'same']);
+  { const st = X.Clock.at(5000, 'notion'); d3.merge({ id: 'realid1', t: 'misc', f: { db: 'Industry Knowledge', name: 'Roppell (Fort Wayne), radiators', notes: 'Ask for Ronda.' }, m: { db: st, name: st, notes: st } }, true); } assert.equal(X.foldTwins(), 1);
+  const left = d3.all('misc').filter((m) => /Roppell/.test(m.f.name)); assert.equal(left.length, 1); assert.equal(left[0].id, 'realid1'); assert.equal(left[0].f.x.Topic, 'suppliers'); assert.equal(left[0].f.notes, 'Ask for Ronda.');
   ok('A stamp across an invoice is dropped from descriptions; a Notion export fills in knowledge without touching your words; unchanged Notion pages are not read twice');
 }).catch((e) => { console.error(e); process.exit(1); });

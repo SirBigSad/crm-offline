@@ -65,22 +65,28 @@ function parseEcat(text) {
   // everything else (the italic lines, even ones that start with a number like "G97-1093 VALVE BRKT INSLT") is a note.
   const HEAD = /^\s*(\d{4}-\d{3}-[A-Z0-9]{2,4})\s(\S.*)$/, gapAfter = (r, t) => { const nx = r.toks.find((x) => x.at > t.at); return nx ? nx.at - t.end : 0; };
   const chassis = rows.some((r) => HEAD.test(r.raw) && gapAfter(r, r.toks[0]) < 2), columnar = chassis || rows.filter((r) => { const c = cand(r); return c.length && r.toks[0] === c[0] && gapAfter(r, c[0]) >= 2; }).length >= 2;
-  const out = [], seen = new Map(); let group = '', where = '';
+  // when nearly every part line ends in a small whole number, that number is the quantity even if the gap before it came out narrow
+  const partLines = columnar ? rows.filter((r) => { const c = cand(r); return c.length && r.toks[0] === c[0] && gapAfter(r, c[0]) >= 2; }) : [], endInt = partLines.filter((r) => r.toks.length >= 3 && /^\d{1,3}$/.test(r.toks[r.toks.length - 1].s)).length, qtyLast = chassis || (partLines.length >= 3 && endInt >= partLines.length * 0.6);
+  const open = (d) => (d.match(/\(/g) || []).length > (d.match(/\)/g) || []).length;
+  const out = [], seen = new Map(); let group = '', where = '', prevRow = null;
   for (const r of rows) {
     const line = r.raw.trim(); if (!line) continue; const c = cand(r);
     if (columnar) {
       const h = HEAD.exec(r.raw); if (h && gapAfter(r, r.toks[0]) < 2) { group = h[2].replace(/\s+/g, ' ').trim(); where = ''; continue; }
       const first = r.toks[0], isPart = first && c[0] === first && gapAfter(r, first) >= 2;
-      if (!isPart) { if (/:$/.test(line) && line.length <= 60) where = line.replace(/:$/, '').replace(/\s+/g, ' '); else if (!chassis && !c.length && !ECAT_SKIP.test(line) && /[A-Za-z]{3}/.test(line) && line.length <= 70 && line === line.toUpperCase() && !/^[\d*#]/.test(line)) { group = line.replace(/[:\-–*]+$/, '').trim(); where = ''; } continue; }
-      const rest = r.toks.slice(1), lastT = rest[rest.length - 1], prev = rest[rest.length - 2], qt = lastT && /^\d{1,4}$/.test(lastT.s) && (!prev || lastT.at - prev.end >= 2) ? lastT : null;
+      // a description too long for its box runs onto the next line ("45° Elbow Fitting (1/2-14" then "NPTF)"): it belongs to the part above, and is never a heading
+      if (!isPart && prevRow && line.length <= 60 && !/:$/.test(line) && (open(prevRow.desc) || (/\)$/.test(line) && !/\(/.test(line)))) { prevRow.desc = (prevRow.desc + ' ' + line.replace(/\s+/g, ' ')).trim().slice(0, 140); prevRow = null; continue; }
+      if (!isPart) prevRow = null;
+      if (!isPart) { if (/:$/.test(line) && line.length <= 60) where = line.replace(/:$/, '').replace(/\s+/g, ' '); else if (!chassis && !c.length && !ECAT_SKIP.test(line) && /[A-Za-z]{3}/.test(line) && line.length <= 70 && line === line.toUpperCase() && !/^[\d*#(]/.test(line) && !/\)$/.test(line)) { group = line.replace(/[:\-–*]+$/, '').trim(); where = ''; } continue; }
+      const rest = r.toks.slice(1), lastT = rest[rest.length - 1], prev = rest[rest.length - 2], qt = lastT && /^\d{1,4}$/.test(lastT.s) && (!prev || lastT.at - prev.end >= 2 || (qtyLast && lastT.s.length <= 3 && rest.length >= 2)) ? lastT : null;
       const pn = first.s.toUpperCase().replace(/^[^A-Z0-9]+|[^A-Z0-9]+$/g, ''), desc = rest.filter((t) => t !== qt).map((t) => t.w).join(' ').replace(/\s+/g, ' ').trim().slice(0, 140), k = normPn(pn);
       const why = sold.has(k) ? '' : !/[A-Za-z]{3}/.test(desc) ? 'no description beside it' : chassis ? (qt ? '' : 'no quantity beside it') : ecatDoubt(pn, desc, false), qty = qt ? +qt.s || 1 : 1, had = seen.get(k);
-      if (had) { had.qty += qty; if (where && had.where && !had.where.split(', ').includes(where)) had.where += ', ' + where; continue; }
-      const row = { pn, desc, qty, group, where, sure: !why, why }; seen.set(k, row); out.push(row); continue;
+      if (had) { had.qty += qty; if (where && had.where && !had.where.split(', ').includes(where)) had.where += ', ' + where; prevRow = open(desc) && !open(had.desc) ? { desc } : null; continue; }
+      const row = { pn, desc, qty, group, where, sure: !why, why }; seen.set(k, row); out.push(row); prevRow = row; continue;
     }
     // 2. the part number: from its column when there is one; otherwise one of the first words on the line
     const pick = pnCol >= 0 ? c.find(inCol) : c.find((t) => r.toks.indexOf(t) <= 2);
-    if (!pick) { if (!ECAT_SKIP.test(line) && /[A-Za-z]{3}/.test(line) && line.length <= 70 && !c.length && !/\d{5,}/.test(line) && (line === line.toUpperCase() || r.toks.length <= 5) && !/^[\d*]/.test(line)) group = line.replace(/\s+/g, ' ').replace(/[:\-–*]+$/, '').trim(); continue; }
+    if (!pick) { if (!ECAT_SKIP.test(line) && /[A-Za-z]{3}/.test(line) && line.length <= 70 && !c.length && !/\d{5,}/.test(line) && (line === line.toUpperCase() || r.toks.length <= 5) && !/^[\d*#(]/.test(line) && !/\)$/.test(line)) group = line.replace(/\s+/g, ' ').replace(/[:\-–*]+$/, '').trim(); continue; }
     const pn = pick.s.toUpperCase().replace(/^[^A-Z0-9]+|[^A-Z0-9]+$/g, '');
     if (ECAT_SKIP.test(line) && !ECAT_PACCAR.test(pn)) continue;
     const after = r.toks.filter((t) => t.at > pick.at), isInt = (t) => /^\d{1,3}(\.0+)?$/.test(t.s);
@@ -114,7 +120,7 @@ function ecatReview(truckId, parsed, from) {
     } });
 }
 CHANGE['ecat-line'] = (el) => { if (ECAT_PLAN) ECAT_PLAN.lines[+el.dataset.ix].on = el.checked; };
-PICK.ecat = { accept: 'application/pdf,.pdf,text/plain,.txt,.csv', multiple: true, got: async (files, data) => { let text = ''; sheet('Reading the ECAT list', '<div class="muted">Reading ' + files.length + (files.length === 1 ? ' file' : ' files') + '.</div>'); for (const f of files) text += '\n' + (/\.pdf$/i.test(f.name) || f.type === 'application/pdf' ? await pdfToText(await f.arrayBuffer()) : await f.text()); ecatReview(data.truck, parseEcat(text), files.length === 1 ? files[0].name : files.length + ' files'); } };
+PICK.ecat = { accept: 'application/pdf,.pdf,text/plain,.txt,.csv', multiple: true, got: async (files, data) => { let text = ''; sheet('Reading the ECAT list', '<div class="muted">Reading ' + files.length + (files.length === 1 ? ' file' : ' files') + '.</div>'); for (const f of files) text += '\n' + (/\.pdf$/i.test(f.name) || f.type === 'application/pdf' ? await pdfToText(await f.arrayBuffer(), true) : await f.text()); ecatReview(data.truck, parseEcat(text), files.length === 1 ? files[0].name : files.length + ' files'); } };
 Object.assign(ACT, {
   'ecat-vin': (el) => { const t = DB.get(el.dataset.id); if (!t) return; if (!t.f.vin) return toast('This truck has no VIN yet. Add it with Edit.'); ecatGo(t.f.vin, 'VIN'); },
   'ecat-pn': (el) => ecatGo(el.dataset.pn, 'Part number'),
@@ -130,9 +136,10 @@ function buildRows(t) {
   const build = t.f.build || [], words = (S.f.bq || '').toLowerCase().split(/\s+/).filter(Boolean), ix = partIndex(), flat = (x) => x.replace(/[^a-z0-9]/g, '');
   const rows = build.filter((b) => { const text = (b.pn + ' ' + b.desc + ' ' + b.group + ' ' + (b.where || '')).toLowerCase(), f = flat(text); return words.every((w) => text.includes(w) || (flat(w).length >= 3 && f.includes(flat(w)))); }); let last = null;
   return (rows.length ? rows.slice(0, S.limit).map((b) => { const g = b.group !== last ? '<div class="group"><span>' + esc((last = b.group) || 'Parts') + '</span></div>' : '', p = ix.byPn.get(normPn(b.pn));
-    return g + '<div class="row">' + (p ? '<button class="grow" data-a="open" data-t="part" data-id="' + p.id + '">' : '<span class="grow">') + '<div class="t pn">' + esc(b.pn) + '</div><div class="s two">' + esc(b.desc + (b.where ? '  (' + b.where.toLowerCase() + ')' : '')) + '</div>' + (p ? '</button>' : '</span>') + '<span class="r">' + (b.qty > 1 ? '<span class="num">×' + b.qty + '</span> ' : '') + (p ? (p.f.price ? '<span class="num">' + money(p.f.price) + '</span>' : pill('in your parts', 'ok')) : '') + '</span>' + (p ? '' : '<button class="btn sm" data-a="ecat-part" data-id="' + t.id + '" data-pn="' + esc(b.pn) + '" title="Add this one to your parts list">' + ic('plus') + '<span>Add to my parts</span></button>') + '<button class="icon-btn" data-a="ecat-drop" data-id="' + t.id + '" data-pn="' + esc(b.pn) + '" aria-label="Take off the list" title="Take off this truck\'s list">' + ic('x') + '</button></div>'; }).join('') + (rows.length > S.limit ? '<button class="more" data-a="more">Show more (' + (rows.length - S.limit) + ' left)</button>' : '') : '<div class="empty">Nothing on this truck matches “' + esc(S.f.bq || '') + '”.</div>') +
+    return g + '<div class="row">' + (p ? '<button class="grow" data-a="open" data-t="part" data-id="' + p.id + '">' : '<span class="grow">') + '<div class="t pn">' + esc(b.pn) + '</div><div class="s two">' + esc(b.desc + (b.where ? '  (' + b.where.toLowerCase() + ')' : '')) + '</div>' + (p ? '</button>' : '</span>') + '<span class="r">' + (b.qty > 1 ? '<span class="num">×' + b.qty + '</span> ' : '') + (p ? (p.f.price ? '<span class="num">' + money(p.f.price) + '</span>' : pill('in your parts', 'ok')) : '') + '</span>' + (p ? '' : '<button class="btn sm" data-a="ecat-part" data-id="' + t.id + '" data-pn="' + esc(b.pn) + '" title="Add this one to your parts list">' + ic('plus') + '<span>Add to my parts</span></button>') + '<button class="icon-btn" data-a="ecat-drop" data-id="' + t.id + '" data-pn="' + esc(b.pn) + '" aria-label="Take off the list" title="Take off this truck\'s list">' + ic('x') + '</button></div>'; }).join('') + (rows.length > S.limit ? '<button class="more-btn" data-a="build-more">Show more (' + (rows.length - S.limit) + ' left)</button>' : '') : '<div class="empty">Nothing on this truck matches “' + esc(S.f.bq || '') + '”.</div>') +
     '<div class="group"><span>' + (words.length ? rows.length + ' of ' + build.length + ' match' : build.length + ' on this truck') + '</span></div>';
 }
+ACT['build-more'] = () => { S.limit += 300; const t = S.sel && DB.get(S.sel.id), box = $('build-list'); if (t && box) box.innerHTML = buildRows(t); };
 // the find box redraws only the list under it, so typing keeps its place
 INPUT.bq = (el) => { S.f.bq = el.value; S.limit = 120; const t = S.sel && DB.get(S.sel.id), box = $('build-list'); if (t && box) box.innerHTML = buildRows(t); };
 // parts an earlier ECAT import put in your parts list: never sold, so safe to take back out

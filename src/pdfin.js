@@ -102,14 +102,15 @@ function parseInvoiceText(text) {
 // ---------- PDF -> lines of text ----------
 // Text pieces are grouped into rows by height on the page, then laid out left to right by
 // position, so columns that are far apart on paper stay far apart in the text.
-function layoutText(items, tol) {
+// wide: where two pieces sit clearly apart on the page (separate boxes of a table), keep at least two spaces between them even when the text before ran long
+function layoutText(items, tol, wide) {
   tol = tol || 2;
   const its = items.filter((i) => i.s && i.s.trim()).sort((a, b) => Math.abs(b.y - a.y) > tol ? b.y - a.y : a.x - b.x);
   const ws = its.filter((i) => i.w > 0 && i.s.length > 1).map((i) => i.w / i.s.length).sort((a, b) => a - b), cw = ws.length ? ws[ws.length >> 1] : 5;
   const rows = []; let cur = null, y = 0;
   for (const it of its) { if (!cur || Math.abs(it.y - y) > tol) { cur = []; rows.push(cur); y = it.y; } cur.push(it); }
   for (const r of rows) r.sort((a, b) => a.x - b.x);
-  return rows.map((r) => { let s = ''; for (const it of r) { const col = Math.round(it.x / cw); s += s ? ' '.repeat(Math.max(1, col - s.length)) : ' '.repeat(Math.max(0, col)); s += it.s.replace(/\s+$/, ''); } return s.replace(/\s+$/, ''); }).join('\n');
+  return rows.map((r) => { let s = ''; let pv = null; for (const it of r) { const col = Math.round(it.x / cw), far = wide && pv && pv.w > 0 && it.x - (pv.x + pv.w) > cw * 1.5; pv = it; s += s ? ' '.repeat(Math.max(far ? 2 : 1, col - s.length)) : ' '.repeat(Math.max(0, col)); s += it.s.replace(/\s+$/, ''); } return s.replace(/\s+$/, ''); }).join('\n');
 }
 const PDFLIB = '__PDFLIB__';
 let _pdfLib = null;
@@ -121,9 +122,9 @@ function pdfLib() {
   _pdfLib.catch(() => { _pdfLib = null; });
   return _pdfLib;
 }
-async function pdfToText(buf) {
+async function pdfToText(buf, wide) {
   const lib = await pdfLib(), doc = await lib.getDocument({ data: new Uint8Array(buf.slice(0)) }).promise, pages = [];
-  for (let p = 1; p <= doc.numPages; p++) { const tc = await (await doc.getPage(p)).getTextContent(); pages.push(layoutText(tc.items.filter((i) => i.str !== undefined).map((i) => ({ s: i.str, x: i.transform[4], y: i.transform[5], w: i.width || 0 })))); }
+  for (let p = 1; p <= doc.numPages; p++) { const tc = await (await doc.getPage(p)).getTextContent(); pages.push(layoutText(tc.items.filter((i) => i.str !== undefined).map((i) => ({ s: i.str, x: i.transform[4], y: i.transform[5], w: i.width || 0 })), 0, wide)); }
   return pages.join('\n');
 }
 
