@@ -142,11 +142,55 @@ function typeLinks(html, type, pageUrl) {
 // dependable than reading a web page, so they are asked first for prices and are the source for the truck-model lists.
 const SHOPIFY_SHOPS = [['All Pro Diesel', 'allprodiesel.net'], ['Diesel Parts Direct', 'www.dieselpartsdirect.com'], ['Iowa 80', 'www.iowa80.com']];
 // null means the shop did not answer; an empty list means it answered and has nothing
+// catalogue shops: the built-in ones, plus shops a web search turned up that run the same kind of catalogue and stated a price (learned, kept on this device)
+let LEARNED_SHOPS = [];
+const allShops = () => SHOPIFY_SHOPS.concat(LEARNED_SHOPS.filter((x) => !SHOPIFY_SHOPS.some((y) => y[1] === x[1])));
+const shopRank = (name) => { const s = typeof SHOP_SCORE !== 'undefined' && SHOP_SCORE[name]; return s ? num(s.hit) : 0; };
+function learnShop(url) {
+  let host; try { host = new URL(url).host; } catch (_) { return; } if (allShops().some((x) => x[1] === host)) return;
+  LEARNED_SHOPS.push([host.replace(/^www\./, ''), host]); if (LEARNED_SHOPS.length > 12) { LEARNED_SHOPS.sort((a, b) => shopRank(b[0]) - shopRank(a[0])); LEARNED_SHOPS.length = 12; }
+  if (typeof DISK !== 'undefined' && DISK) DISK.kvSet('shopsLearned', LEARNED_SHOPS);
+}
+// ---------- dealer numbers: PACCAR adds the maker's code to the end of a vendor's number (5679573CUM is Cummins 5679573) ----------
+// The codes are learned from your own knowledge pages (a supplier page whose parts share an ending), plus three that say it themselves.
+const SUFFIX_SEED = { CUM: 'Cummins', CAT: 'Caterpillar', MMM: '3M' };
+const sfxOf = (pn) => { const m = /^(.*\d)-?([A-Z]{3})$/.exec(String(pn || '').toUpperCase().trim()); return m && normPn(m[1]).length >= 4 ? { base: m[1].replace(/-$/, ''), sfx: m[2] } : null; };
+const cleanBrand = (s) => String(s || '').replace(/\([^)]*\)/g, ' ').replace(/\b(inc|llc|ltd|corp|co|mfg|company|corporation|heavy duty truck program|division of.*)\b\.?/gi, ' ').replace(/[,.;:]+/g, ' ').replace(/\s+/g, ' ').trim().split(' ').slice(0, 3).join(' ');
+let _sfx = null, _sfxN = -1;
+function dealerSuffixes() {
+  const ms = DB.all('misc'); if (_sfx && _sfxN === ms.length) return _sfx; const votes = new Map();
+  for (const m of ms) { if (!/knowledge/i.test(m.f.db || '')) continue; const x = m.f.x || {}, parts = String(x['Related Parts'] || x.Parts || '').split(/[,;\s]+/).filter(Boolean); if (!parts.length) continue;
+    const who = cleanBrand(String(x['Related Companies'] || '').split(/[;,]/)[0] || String(m.f.name || '').split(/\s[—–-]\s/)[0]); if (!who) continue;
+    const c = new Map(); for (const p of parts) { const s = sfxOf(p); if (s) c.set(s.sfx, (c.get(s.sfx) || 0) + 1); }
+    for (const [s, n] of c) if (n >= 2 && n >= parts.length * 0.6) { const v = votes.get(s) || new Map(); v.set(who, (v.get(who) || 0) + n); votes.set(s, v); } }
+  const out = {}; for (const [s, v] of votes) out[s] = [...v].sort((a, b) => b[1] - a[1])[0][0];
+  _sfxN = ms.length; return (_sfx = Object.assign(out, SUFFIX_SEED));
+}
+function dealerBase(pn) {
+  const s = sfxOf(pn); if (!s) return null; const brand = dealerSuffixes()[s.sfx]; if (!brand) return null;
+  return { base: s.base, brand, re: new RegExp('(?<![A-Za-z0-9])' + brand.split(' ')[0].replace(/[.*+?^${}()|[\]\\]/g, '\\$&') + '(?![A-Za-z0-9])', 'i') };
+}
+// ---------- a truck's VIN, read by the public NHTSA decoder: fills in year, make, model and engine where they are blank ----------
+const vinWord = (s) => String(s || '').trim().toLowerCase().replace(/\b[a-z]/g, (c) => c.toUpperCase());
+async function decodeVin(vin) {
+  const v = String(vin || '').toUpperCase().replace(/[^A-Z0-9]/g, ''); if (v.length !== 17) return null;
+  const r = await politeGet('https://vpic.nhtsa.dot.gov/api/vehicles/DecodeVinValues/' + v + '?format=json', false, true); let o; try { o = JSON.parse(r.text).Results[0]; } catch (_) { return null; } if (!o || !(o.Make || o.ModelYear)) return null;
+  const eng = [vinWord(o.EngineManufacturer), o.EngineModel, o.DisplacementL ? (Math.round(+o.DisplacementL * 10) / 10) + 'L' : ''].filter(Boolean).join(' ');
+  return { year: +o.ModelYear || '', make: vinWord(o.Make), model: String(o.Model || '').trim(), engine: eng, body: String(o.BodyClass || '').trim(), gvwr: String(o.GVWR || '').replace(/\s+/g, ' ').trim(), drive: String(o.DriveType || '').trim(), brakes: String(o.BrakeSystemType || '').trim(), fuel: String(o.FuelTypePrimary || '').trim(), built: [o.PlantCity, o.PlantState].filter(Boolean).map(vinWord).join(', ') };
+}
+async function fillTruck(id) {
+  const t = DB.get(id); if (!t || !t.f.vin) return null; const d = await decodeVin(t.f.vin); if (!d) return null;
+  const patch = { vinInfo: d, vinAt: Date.now() }; for (const k of ['year', 'make', 'model', 'engine']) if (!t.f[k] && d[k]) patch[k] = d[k];
+  DB.put('truck', id, patch); return d;
+}
+// trucks with a VIN that has never been read, a few at a time
+async function fillTrucks(max) { let n = 0; for (const t of DB.all('truck')) { if (n >= (max || 15)) break; if (!t.f.vin || t.f.vinAt || String(t.f.vin).replace(/[^A-Za-z0-9]/g, '').length !== 17 || Store.isSample(t.id)) continue; try { if (!(await fillTruck(t.id))) DB.put('truck', t.id, { vinAt: Date.now() }); } catch (_) {} n++; } return n; }
 async function shopSearch(host, q, limit) { const r = await politeGet('https://' + host + '/search/suggest.json?q=' + encodeURIComponent(q) + '&resources[type]=product&resources[limit]=' + (limit || 6), false, true); try { const ps = JSON.parse(r.text).resources.results.products; return Array.isArray(ps) ? ps : null; } catch (_) { return null; } }
 async function shopProduct(host, path) { const r = await politeGet('https://' + host + String(path).split('?')[0] + '.js', false, true); try { const o = JSON.parse(r.text); return o && o.variants ? o : null; } catch (_) { return null; } }
 const shopImage = (o) => { let i = o.featured_image || (o.images || [])[0] || ''; if (i && typeof i === 'object') i = i.src || i.url || ''; i = String(i || ''); return i.startsWith('//') ? 'https:' + i : /^https:/.test(i) ? i : ''; };
 // one shop's price and details for an exact part number
-async function shopSite(name, host, pn) {
+async function shopSite(name, host, pn, alt) {
+  if (alt) { const r = await shopSite(name, host, pn); if (r.state !== 'not listed') return r; const r2 = await shopSite(name, host, alt.base); if (r2.state === 'found' && alt.re.test(((r2.info || {}).brand || '') + ' ' + (r2.offers[0].title || ''))) { r2.offers.forEach((o) => { o.alt = true; }); return r2; } return r; }
   const key = normPn(pn), re = pnRegex(pn), ps = await shopSearch(host, pn, 5); if (!ps) return { site: name, state: 'no answer', offers: [] };
   for (const p of ps.filter((x) => re.test(String(x.title || '')) || re.test(String(x.handle || '').replace(/-/g, ' '))).slice(0, 2).concat(ps.slice(0, 1)).filter((x, i, a) => a.indexOf(x) === i).slice(0, 2)) {
     const o = await shopProduct(host, p.url); if (!o) continue; const v = (o.variants || []).find((x) => normPn(x.sku) === key) || (re.test(String(o.title || '')) ? o.variants[0] : null); if (!v) continue;
@@ -165,7 +209,7 @@ async function discoverType(model, type, dbg) {
   const words = type.toLowerCase().split(/[\s-]+/).filter((w) => w.length > 1 && !KIND_FILLER.has(w));
   const isKind = (t) => { t = String(t || '').toLowerCase().replace(/-/g, ' '); const k = listingKind(t); return !k.used && !k.core && words.every((w) => (KIND_ALSO[w] || [w]).some((x) => t.includes(x) || t.includes(x.replace(/s$/, '')))); };
   let cands = [], silent = 0;
-  for (const [name, host] of SHOPIFY_SHOPS) {
+  for (const [name, host] of allShops()) {
     let ps = await shopSearch(host, model + ' ' + type); if (!ps) { silent++; if (dbg) dbg.push(name + ' no answer'); continue; }
     if (!ps.some((p) => isKind(p.title) && shortRe.test(p.title))) ps = ps.concat((await shopSearch(host, short + ' ' + type)) || []);
     const seen = new Set(), hits = ps.filter((p) => { if (seen.has(p.url) || !isKind(p.title)) return false; seen.add(p.url); return true; }).map((p) => ({ p, named: shortRe.test(String(p.title || '')) ? 2 : shortRe.test(htmlToText(p.body || '')) ? 1 : 0 })).sort((a, b) => b.named - a.named).slice(0, 2);
@@ -181,9 +225,9 @@ async function discoverType(model, type, dbg) {
   }
   const seen = new Set(); cands = cands.sort((a, b) => b.score - a.score).filter((c) => { const k = normPn(c.pn); if (seen.has(k)) return false; seen.add(k); return true; }).slice(0, 4);
   if (cands.some((c) => c.score >= 1)) cands = cands.filter((c) => c.score >= 1);   // when a listing names the truck, ones that only match by kind are dropped
-  const refused = silent === SHOPIFY_SHOPS.length, best = cands[0] || {}, pick = ({ pn, name, brand, price, url, site, maker }) => ({ pn, name, brand, price, url, site, maker });
+  const refused = silent === allShops().length, best = cands[0] || {}, pick = ({ pn, name, brand, price, url, site, maker }) => ({ pn, name, brand, price, url, site, maker });
   if (!refused) DB.put('modelpart', mpId(model, type), Object.assign({ model, type, group, at: Date.now(), found: cands.length, sure: !!(best.score >= 1), alts: cands.slice(1).map(pick) }, cands.length ? pick(best) : { pn: '', name: '', brand: '', price: '', url: '', site: '', maker: false }));
-  return { n: cands.length, refused, pn: best.pn || '', links: SHOPIFY_SHOPS.length - silent };
+  return { n: cands.length, refused, pn: best.pn || '', links: allShops().length - silent };
 }
 const kindOf = (t) => listingKind(t);
 if (typeof window !== 'undefined') window.__discoverCheck = async (model, type) => { const t0 = Date.now(), dbg = [], r = await discoverType(model, type, dbg), f = (DB.get(mpId(model, type)) || { f: {} }).f; return JSON.stringify({ secs: Math.round((Date.now() - t0) / 1000), refused: r.refused, links: r.links, pages: dbg, found: r.n, pn: f.pn, name: f.name, price: f.price, site: f.site, sure: f.sure, alts: (f.alts || []).map((a) => a.pn + ' ' + a.site) }); };
@@ -197,7 +241,7 @@ TOOL.modelcat = () => {
     '<div class="chips">' + all.map(([m]) => chip('mmake', m === all[0][0] ? '' : m, m)).join('') + '</div>';
   if (!model) return head + (canFetch() ? '<div class="row-btns"><button class="btn ink" data-a="model-run" data-make="' + esc(make) + '"' + dis + '>Look up every ' + esc(make === 'Other trucks of yours' ? 'one of these' : make) + ' model</button><button class="btn" data-a="model-run" data-make="*"' + dis + '>Every model, every make</button></div>' : '') +
     '<div class="list">' + models.map((m) => { const rows = modelRows(m), done = rows.filter((x) => x.r).length, found = rows.filter((x) => x.r && x.r.f.pn).length; return '<button class="row" data-a="filter" data-k="mmodel" data-v="' + esc(m) + '">' + kico('truck') + '<span class="grow"><div class="t">' + esc(m) + '</div><div class="s">' + (done ? found + ' part numbers found, ' + done + ' of ' + TYPE_LIST.length + ' kinds looked up' : 'Not looked up yet') + '</div></span>' + ic('next') + '</button>'; }).join('') + '</div>' +
-    '<div class="muted small">For each model the app searches the catalogues of ' + SHOPIFY_SHOPS.map((x) => x[0]).join(', ') + ' for ' + TYPE_LIST.length + ' kinds of part that get replaced most (filters, brakes, belts, lights and so on) and keeps the part number listed for that truck. A model takes about ten minutes. Many parts depend on the engine as much as the truck, so treat these as a starting list and check before ordering.</div>';
+    '<div class="muted small">For each model the app searches the catalogues of ' + allShops().map((x) => x[0]).join(', ') + ' for ' + TYPE_LIST.length + ' kinds of part that get replaced most (filters, brakes, belts, lights and so on) and keeps the part number listed for that truck. A model takes about ten minutes. Many parts depend on the engine as much as the truck, so treat these as a starting list and check before ordering.</div>';
   const rows = modelRows(model), found = rows.filter((x) => x.r && x.r.f.pn), notMine = found.filter((x) => !parts.has(normPn(x.r.f.pn))); let last = '';
   return head + '<div class="bar"><button class="btn sm" data-a="filter" data-k="mmodel" data-v="">' + ic('back') + 'Models</button><h2 class="grow">' + esc(model) + '</h2></div>' +
     '<div class="row-btns">' + (canFetch() ? '<button class="btn ink" data-a="model-run" data-model="' + esc(model) + '"' + dis + '>' + (rows.some((x) => x.r) ? 'Look up the rest (' + rows.filter((x) => !x.r).length + ')' : 'Look up its ' + TYPE_LIST.length + ' common parts') + '</button>' : '') + (notMine.length ? '<button class="btn" data-a="model-addall" data-model="' + esc(model) + '">Add all ' + notMine.length + ' to my parts</button>' : '') + '</div>' +

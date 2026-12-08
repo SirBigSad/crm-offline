@@ -4,8 +4,8 @@
 // Each shop's score is kept. One that has refused several times and never answered once is skipped in the automatic runs;
 // a check you start yourself on a part still asks everyone, and one answer puts a shop back in.
 let SHOP_SCORE = {};
-function shopSeen(name, state) { if (!name) return; const s = SHOP_SCORE[name] || (SHOP_SCORE[name] = { ok: 0, bad: 0 }); if (state === 'blocked' || state === 'no answer') s.bad++; else { s.ok++; s.bad = 0; } if (typeof DISK !== 'undefined' && DISK) DISK.kvSet('shopScore', SHOP_SCORE); }
-const shopDead = (name) => { const s = SHOP_SCORE[name]; return !!s && s.ok === 0 && s.bad >= 4; };
+function shopSeen(name, state) { if (!name) return; const s = SHOP_SCORE[name] || (SHOP_SCORE[name] = { ok: 0, bad: 0 }); s.at = Date.now(); if (state === 'blocked' || state === 'no answer') s.bad++; else { s.ok++; s.bad = 0; if (state === 'found') s.hit = (s.hit || 0) + 1; } if (typeof DISK !== 'undefined' && DISK) DISK.kvSet('shopScore', SHOP_SCORE); }
+const shopDead = (name) => { const s = SHOP_SCORE[name]; return !!s && s.ok === 0 && s.bad >= 4 && Date.now() - num(s.at) < 7 * 864e5; };     // a shop that never answers is left alone for a week, then given another try
 
 // ---------- one screen for everything the web filled in ----------
 const FILLED_LABEL = { desc: 'What it is', brand: 'Brand', category: 'Category' };
@@ -52,4 +52,4 @@ function fuzzySearch(q, limit) {
   return out;
 }
 
-async function loadPolish() { try { SHOP_SCORE = (await DISK.kvGet('shopScore')) || {}; } catch (_) {} }
+async function loadPolish() { try { SHOP_SCORE = (await DISK.kvGet('shopScore')) || {}; LEARNED_SHOPS = ((await DISK.kvGet('shopsLearned')) || []).filter((x) => Array.isArray(x) && /^[a-z0-9.-]+$/i.test(String(x[1] || ''))); } catch (_) {} }
