@@ -118,7 +118,7 @@ const firstBlock = (async () => {
     return { status: 404, text: '' }; };
   X.setHost({ web: shopFake });
   const d = await X.discoverType('Kenworth T680', 'cabin air filter'); assert.equal(d.pn, 'PA5682'); const mp = db.get(X.mpId('Kenworth T680', 'cabin air filter'));
-  assert.deepEqual([mp.f.pn, mp.f.brand, mp.f.price, mp.f.group, mp.f.sure, mp.f.site, mp.f.maker, mp.f.alts.map((a) => a.pn)], ['PA5682', 'Baldwin', 31.5, 'Filters', true, 'All Pro Diesel', true, ['88-441']]);
+  assert.deepEqual([mp.f.pn, mp.f.brand, mp.f.price, mp.f.group, mp.f.sure, mp.f.site, mp.f.maker, mp.f.alts.map((a) => a.pn)], ['PA5682', 'Baldwin', 31.5, 'Filters', true, 'All Pro Diesel', true, []]);
   // the same shops give a price for an exact number, with its details
   const ss = await X.shopSite('All Pro Diesel', 'allprodiesel.net', 'PA5682'); assert.deepEqual([ss.state, ss.offers[0].price, ss.offers[0].how, ss.info.brand, ss.info.image], ['found', 31.5, 'listed price', 'Baldwin', 'https://cdn.example/pa5682.jpg']); assert.deepEqual(ss.info.more.xrefs, ['AF55839']); assert.deepEqual(ss.info.more.fits.models, ['Kenworth T680', 'Kenworth T880', 'Peterbilt 579']);
   assert.equal((await X.shopSite('Iowa 80', 'www.iowa80.com', 'PA5682')).state, 'not listed');

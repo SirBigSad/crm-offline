@@ -180,6 +180,7 @@ async function discoverType(model, type, dbg) {
     }
   }
   const seen = new Set(); cands = cands.sort((a, b) => b.score - a.score).filter((c) => { const k = normPn(c.pn); if (seen.has(k)) return false; seen.add(k); return true; }).slice(0, 4);
+  if (cands.some((c) => c.score >= 1)) cands = cands.filter((c) => c.score >= 1);   // when a listing names the truck, ones that only match by kind are dropped
   const refused = silent === SHOPIFY_SHOPS.length, best = cands[0] || {}, pick = ({ pn, name, brand, price, url, site, maker }) => ({ pn, name, brand, price, url, site, maker });
   if (!refused) DB.put('modelpart', mpId(model, type), Object.assign({ model, type, group, at: Date.now(), found: cands.length, sure: !!(best.score >= 1), alts: cands.slice(1).map(pick) }, cands.length ? pick(best) : { pn: '', name: '', brand: '', price: '', url: '', site: '', maker: false }));
   return { n: cands.length, refused, pn: best.pn || '', links: SHOPIFY_SHOPS.length - silent };
