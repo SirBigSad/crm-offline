@@ -35,7 +35,7 @@ h1 { font-size: 30px; } h2 { font-size: 22px; } h3 { font-size: 18px; color: var
 svg.i { width: 22px; height: 22px; flex: none; fill: none; stroke: currentColor; stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; }
 
 /* ---------- shell ---------- */
-#app { height: 100%; display: grid; grid-template-columns: 208px minmax(0, 1fr); grid-template-rows: auto minmax(0, 1fr); grid-template-areas: "rail top" "rail work"; }
+#app { height: 100%; display: grid; grid-template-columns: 208px minmax(0, 1fr); grid-template-rows: auto auto minmax(0, 1fr); grid-template-areas: "rail top" "rail jobs" "rail work"; }
 #rail { grid-area: rail; background: var(--surface); border-right: 1px solid var(--line); display: flex; flex-direction: column; padding: 14px 10px; gap: 2px; overflow-y: auto; }
 .brand { font: 700 22px/1 var(--display); letter-spacing: .04em; padding: 4px 10px 14px; display: flex; align-items: baseline; gap: 6px; }
 .brand i { width: 10px; height: 10px; background: var(--red); display: inline-block; }
@@ -64,7 +64,7 @@ svg.i { width: 22px; height: 22px; flex: none; fill: none; stroke: currentColor;
 .back { display: none; }
 
 @media (max-width: 899px) {
-  #app { grid-template-columns: minmax(0, 1fr); grid-template-rows: auto minmax(0, 1fr) auto; grid-template-areas: "top" "work" "tabs"; }
+  #app { grid-template-columns: minmax(0, 1fr); grid-template-rows: auto auto minmax(0, 1fr) auto; grid-template-areas: "top" "jobs" "work" "tabs"; }
   #rail { display: none; }
   #top { padding: 8px 12px; }
   #top h1 { font-size: 22px; }
@@ -320,3 +320,27 @@ a.lnk { color: var(--k, var(--steel)); font-weight: 600; text-decoration: underl
 .row.swiping:not(.sw-right)::before { right: auto; left: 100%; justify-content: flex-start; }
 .row.swiping.sw-go::before { color: #fff; background: var(--ink); }
 .row { touch-action: pan-y; }
+
+/* sections on a record fold */
+section.fold > h2, section.fold > .bar > h2 { cursor: pointer; display: flex; align-items: center; gap: 6px; user-select: none; }
+section.fold .chev { display: inline-flex; color: var(--muted); transition: transform .15s; transform: rotate(90deg); }
+section.fold .chev svg { width: 16px; height: 16px; }
+section.fold.closed .chev { transform: none; }
+section.fold.closed > :not(h2):not(.bar), section.fold.closed > .bar > :not(h2) { display: none; }
+@media (prefers-reduced-motion: reduce) { section.fold .chev { transition: none; } }
+/* one strip for long jobs */
+#jobs { grid-area: jobs; display: grid; gap: 1px; background: var(--line); border-bottom: 1px solid var(--line); }
+#jobs .job { display: flex; align-items: center; gap: 10px; padding: 8px 14px; background: var(--steel-bg); color: var(--steel); font-size: 14px; min-width: 0; }
+#jobs .job .grow { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+#jobs .spin { width: 14px; height: 14px; flex: none; border: 2px solid currentColor; border-right-color: transparent; border-radius: 50%; animation: spin 0.9s linear infinite; }
+@keyframes spin { to { transform: rotate(360deg); } }
+@media (prefers-reduced-motion: reduce) { #jobs .spin { animation: none; } }
+.why { margin-top: -4px; }
+.empty .row-btns { justify-content: center; margin-top: 12px; }
+
+#top h1 { min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+a.tile { color: inherit; text-decoration: none; }
+@media (max-width: 899px) { .bar > .chips.grow { flex-wrap: nowrap; overflow-x: auto; scrollbar-width: none; padding-bottom: 2px; } .bar > .chips.grow::-webkit-scrollbar { display: none; } .bar > .chips.grow .chip { flex: none; } }
+
+/* on a record on the phone, the sync status shrinks to its dot so the title has room */
+@media (max-width: 899px) { #top.in-rec .sync { width: 34px; padding: 0; font-size: 0; justify-content: center; gap: 0; } }

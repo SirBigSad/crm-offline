@@ -77,14 +77,14 @@ function render() {
   const s = settings();
   $('app').innerHTML =
     '<nav id="rail"><div class="brand"><i></i><div>CRM OFFLINE<small>' + esc(s.shop) + '</small></div></div>' + TABS.slice(0, -1).map(navBtn).join('') + '<div class="rail-gap"></div>' + navBtn(TABS[TABS.length - 1]) + '</nav>' +
-    '<header id="top" class="' + (S.searching ? 'searching' : '') + '">' +
+    '<header id="top" class="' + (S.searching ? 'searching' : '') + (S.sel ? ' in-rec' : '') + '">' +
       (S.sel && !isWide() ? '<button class="icon-btn back" data-a="back" aria-label="Back">' + ic('back') + '</button>' : '') +
       '<h1 class="narrow-only grow">' + esc(S.sel && !isWide() ? TYPE_LABEL[S.sel.t] || '' : titleFor()) + '</h1>' +
       '<div class="search">' + ic('search') + '<input id="q" type="search" placeholder="Search customers, part numbers, invoices, VINs" value="' + esc(S.q) + '" data-i="q" autocomplete="off"></div>' +
       '<button class="icon-btn narrow-only" data-a="search" aria-label="Search">' + ic(S.searching ? 'x' : 'search') + '</button>' +
       '<button class="icon-btn" data-a="scan" aria-label="Scan with the camera" title="Scan a label, barcode or VIN">' + ic('cam') + '</button>' +
       '<span class="grow wide-only"></span><button class="btn go wide-only" data-a="add">' + ic('plus') + 'Add</button>' +
-      '<button class="sync ' + sc + '" data-a="sync" title="Sync now">' + esc(st) + '</button></header>' +
+      '<button class="sync ' + sc + '" data-a="sync" title="Sync status">' + esc(st) + '</button></header><div id="jobs"' + (JOBS.size ? '' : ' hidden') + '>' + jobsHtml() + '</div>' +
     '<div id="work" class="' + (solo && !S.sel ? 'solo' : '') + (S.sel ? ' has-detail' : '') + '"><main id="main" data-key="' + esc(S.tab + '|' + S.q) + '"></main>' + (solo && !S.sel ? '' : '<aside id="detail"></aside>') + '</div>' +
     '<nav id="tabs">' + PHONE_TABS.map((id) => { if (id === 'ADD') return '<button class="tab add" data-a="add" aria-label="Add"><span>' + ic('plus') + '</span></button>'; const t = id === 'more' ? ['more', 'More', 'more'] : TABS.find((x) => x[0] === id); const on = id === 'more' ? !PHONE_TABS.includes(S.tab) : S.tab === id; return '<button class="tab' + (on ? ' on' : '') + '" data-a="go" data-tab="' + id + '">' + ic(t[2]) + t[1] + (c[id] ? '<span class="count">' + c[id] + '</span>' : '') + '</button>'; }).join('') + '</nav>';
   renderMain(); renderDetail();
@@ -96,6 +96,7 @@ function renderDetail() {
   const el = $('detail'); if (!el) return;
   const r = S.sel && (S.sel.t === 'day' ? true : DB.get(S.sel.id));
   el.innerHTML = '<div class="col">' + (r && DETAIL[S.sel.t] ? DETAIL[S.sel.t](r) + (SECTIONS[S.sel.t] || []).map((fn) => fn(r)).join('') : '<div class="empty">' + (S.sel ? 'This record was deleted.' : 'Pick something from the list to see it here.') + '</div>') + '</div>';
+  foldSections();
 }
 let _rq = 0; function renderSoon() { if (_rq) return; _rq = requestAnimationFrame(() => { _rq = 0; const a = document.activeElement; if (a && a.closest && a.closest('#main') && /INPUT|TEXTAREA/.test(a.tagName)) { if (!a.value && a.id) { render(); const again = $(a.id); if (again) again.focus(); } else renderDetail(); return; } render(); }); }   // never redraw under someone who is typing
 
@@ -265,4 +266,5 @@ async function syncNow(loud) {
   if (loud) toast(r.ok ? (r.got || r.sent ? 'Synced. ' + r.sent + ' sent, ' + r.got + ' received.' : 'Everything is up to date') : r.error);
   return r;
 }
-function paintChip() { const el = document.querySelector('.sync'); if (!el) return; const [c, t] = syncChip(); el.className = 'sync ' + c; el.textContent = t; }
+let _syncJobT = 0;
+function paintChip() { const el = document.querySelector('.sync'); if (!el) return; const [c, t] = syncChip(); el.className = 'sync ' + c; el.textContent = t; if (SY && SY.busy) { if (!_syncJobT) _syncJobT = setTimeout(() => { if (SY && SY.busy) job('sync', syncNote || 'Syncing'); }, 2500); else if (JOBS.has('sync')) job('sync', syncNote || 'Syncing'); } else { clearTimeout(_syncJobT); _syncJobT = 0; if (JOBS.has('sync')) job('sync', ''); } }

@@ -189,13 +189,13 @@ async function priceRun(pns, scope) {
   if (RUN.on || !canFetch() || !pns.length) return; Object.assign(RUN, { on: true, stop: false, done: 0, total: pns.length, now: '', scope: scope || '', t0: Date.now() }); if (scope === 'all') DISK.kvSet('lookupAll', 1);
   let refusedRow = 0;
   try { for (const pn of pns) { if (RUN.stop) break; RUN.now = Array.isArray(pn) ? pn.join(', ') : pn; paintRun(); try { const s = Array.isArray(pn) ? await discoverType(pn[0], pn[1]) : await lookupPart(pn, false); refusedRow = s.refused ? refusedRow + 1 : 0; } catch (e) { ERRORS.push('lookup ' + pn + ': ' + (e && e.message)); } RUN.done++; paintRun();
-    if (refusedRow >= 5 && !RUN.stop) { RUN.rest = Date.now() + 10 * 60000; paintRun(); await nap(10 * 60000); RUN.rest = 0; refusedRow = 0; } } } finally { RUN.on = false; tellHost(false); DB.flush(); }
+    if (refusedRow >= 5 && !RUN.stop) { RUN.rest = Date.now() + 10 * 60000; paintRun(); await nap(10 * 60000); RUN.rest = 0; refusedRow = 0; } } } finally { RUN.on = false; tellHost(false); job('lookup', ''); DB.flush(); }
   if (scope === 'all' && (RUN.stop || !lookupQueue('all', 1).length)) DISK.kvSet('lookupAll', 0);
   if (scope === 'modelcat' && (RUN.stop || !modelQueue((await DISK.kvGet('modelRun')) || []).length)) DISK.kvSet('modelRun', 0);
   if (S.tab === 'insights' && (S.tool === 'pricecheck' || S.tool === 'modelcat')) renderMain(); else renderSoon();
   if (scope !== 'auto') toast('Lookup ' + (RUN.stop ? 'stopped' : 'finished') + ', ' + RUN.done + (RUN.done === 1 ? ' part' : ' parts')); else if (RUN.done) toast('Looked up ' + RUN.done + ' new ' + (RUN.done === 1 ? 'part' : 'parts'));
 }
-function paintRun() { const el = $('price-run'); if (el) el.innerHTML = runHtml(); if (RUN.on && RUN.total > 3) tellHost(true); }
+function paintRun() { const el = $('price-run'); if (el) el.innerHTML = runHtml(); if (RUN.on && RUN.total > 3) tellHost(true); job('lookup', RUN.on && RUN.total > 1 ? (RUN.rest ? 'Lookups paused for a breather' : 'Looking up ' + RUN.now + ', ' + RUN.done + ' of ' + RUN.total) : '', 'price-stop'); }
 const runHtml = () => { if (!RUN.on) return ''; const per = RUN.done ? (Date.now() - RUN.t0) / RUN.done : 0, left = per ? (RUN.total - RUN.done) * per / 60000 : 0; return '<div class="banner" style="background:var(--steel-bg);color:var(--steel)"><span class="grow">' + (RUN.rest ? 'The search engines asked for a breather. Carrying on at ' + new Date(RUN.rest).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' }) + '. ' : 'Looking up ' + esc(RUN.now) + '. ') + RUN.done + ' of ' + RUN.total + ' done' + (left ? ', about ' + (left >= 90 ? Math.round(left / 60) + ' hours' : Math.max(1, Math.round(left)) + ' minutes') + ' left' : '') + '.</span><button class="btn sm" data-a="price-stop">Stop</button></div>'; };
 // new parts look themselves up: a moment after one is added, and when the app starts
 let _autoT = 0;

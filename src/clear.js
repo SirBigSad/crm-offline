@@ -1,0 +1,51 @@
+// ===== clear.js — clearer screens: the same header and actions on every record, sections that fold, reasons beside flags,
+// empty screens that say what to do, one place for progress, and a sync status that explains itself =====
+
+// ---------- why a customer's health is what it is ----------
+function healthWhy(e) {
+  if (!e || e.health == null) return ''; const days = e.last ? daysBetween(e.last.slice(0, 10), today()) : null, bits = [];
+  if (days != null) bits.push(days === 0 ? 'ordered today' : days + (days === 1 ? ' day' : ' days') + ' since the last order' + (e.cycle ? ', usually every ' + Math.round(e.cycle) : ''));
+  if (e.count12 != null) bits.push(e.count12 + (e.count12 === 1 ? ' invoice' : ' invoices') + ' in 12 months'); if (e.spend12) bits.push(moneyShort(e.spend12) + ' spent');
+  return bits.join(', ');
+}
+
+// ---------- trucks get the same header and actions as every other record ----------
+DETAIL.truck = (t) => {
+  const f = t.f, c = f.company && DB.get(f.company);
+  return recHead('truck', 'Truck', titleOf(t), (f.unit ? pill('Unit ' + f.unit) : '') + (c ? '<button class="btn sm quiet" style="padding:0" data-a="open" data-t="company" data-id="' + c.id + '">' + esc(c.f.name) + '</button>' : ''), '<button class="icon-btn" data-a="edit" data-t="truck" data-id="' + t.id + '" aria-label="Edit">' + ic('edit') + '</button>') +
+    '<div class="row-btns actions">' + (c ? '<button class="btn ink" data-a="new" data-k="quote" data-co="' + c.id + '">' + ic('quote') + 'Quote</button><button class="btn" data-a="new" data-k="log" data-co="' + c.id + '">' + ic('log') + 'Log</button>' : '') + (f.vin ? '<button class="btn" data-a="copy" data-text="' + esc(f.vin) + '">' + ic('copy') + 'Copy VIN</button>' : '') + '</div>' +
+    kv([['VIN', f.vin], ['Year', f.year], ['Make', f.make], ['Model', f.model], ['Engine', f.engine]].concat(Object.entries(f.x || {})));
+};
+ACT['inv-requote'] = (el) => { const i = DB.get(el.dataset.id), lines = (DB.by('line', 'invoice').get(i.id) || []).filter((l) => !l.f.core).map((l) => ({ pn: l.f.pn, desc: l.f.desc, qty: l.f.qty, price: l.f.price })); quoteSheet(null, { company: i.f.company, lines }); };
+
+// ---------- sections on a record fold away, and remember it ----------
+let FOLD = {};
+function foldSections() {
+  const d = $('detail'); if (!d || !S.sel) return;
+  d.querySelectorAll('.col > section').forEach((sec) => {
+    const h = sec.querySelector(':scope > h2, :scope > .bar > h2'); if (!h || sec.dataset.fold) return; const name = h.childNodes[0] ? String(h.childNodes[0].textContent || '').trim() : ''; if (!name) return;
+    const key = S.sel.t + '|' + name, rows = sec.querySelectorAll('.row').length; sec.dataset.fold = key; sec.classList.add('fold'); if (FOLD[key]) sec.classList.add('closed');
+    if (rows && !h.querySelector('.muted')) h.insertAdjacentHTML('beforeend', ' <span class="muted">' + rows + '</span>');
+    h.insertAdjacentHTML('afterbegin', '<span class="chev" aria-hidden="true">' + ic('next') + '</span>'); h.setAttribute('role', 'button'); h.setAttribute('tabindex', '0'); h.setAttribute('aria-expanded', FOLD[key] ? 'false' : 'true'); h.dataset.a = 'fold';
+  });
+}
+ACT.fold = (el) => { const sec = el.closest('section.fold'); if (!sec) return; const shut = !sec.classList.contains('closed'); sec.classList.toggle('closed', shut); el.setAttribute('aria-expanded', shut ? 'false' : 'true'); FOLD[sec.dataset.fold] = shut ? 1 : 0; if (DISK) DISK.kvSet('fold', FOLD); };
+
+// ---------- one place for progress on long jobs ----------
+const JOBS = new Map();
+function job(id, text, stop) { if (text) JOBS.set(id, { text, stop: stop || '' }); else JOBS.delete(id); paintJobs(); }
+function jobsHtml() { return [...JOBS].map(([id, j]) => '<div class="job"><span class="spin" aria-hidden="true"></span><span class="grow">' + esc(j.text) + '</span>' + (j.stop ? '<button class="btn sm" data-a="' + j.stop + '">Stop</button>' : '') + '</div>').join(''); }
+function paintJobs() { const el = $('jobs'); if (el) { const h = jobsHtml(); if (el.innerHTML !== h) el.innerHTML = h; el.hidden = !h; } }
+
+// ---------- the sync status explains itself ----------
+function syncSheet() {
+  const n = DB.pending(), photos = SY ? SY.blobOut.length : 0, line = (k, v) => '<div class="bar"><span class="muted grow">' + k + '</span><b style="text-align:right">' + v + '</b></div>';
+  const state = !SY ? 'Sync is off. Everything is saved on this device only.' : SY.busy ? (syncNote || 'Syncing now') + '.' : SY.error ? 'The last sync did not finish.' : n + photos ? 'Changes are waiting to go out.' : 'Everything is up to date.';
+  sheet('Sync', '<div style="font-size:18px;font-weight:600">' + esc(state) + '</div>' + (SY && SY.error ? '<div class="banner"><span class="grow">' + esc(SY.error) + '</span></div><div class="muted small">Your changes are safe on this device and will go out on the next sync that works. Check the connection first; if the message mentions the key or the repository, open Settings and save them again.</div>' : '') +
+    (SY ? line('Last synced', esc(SY.lastOk ? ago(SY.lastOk) : 'not yet')) + line('Changes waiting to send', String(n)) + (photos ? line('Photos waiting to send', String(photos)) : '') + line('This device', esc(DB.dev)) : '') +
+    '<div class="row-btns">' + (SY ? '<button class="btn ink" data-a="sync-now">Sync now</button>' : '') + '<button class="btn" data-a="sync-settings">' + (SY ? 'Sync settings' : 'Turn on sync') + '</button></div>' +
+    '<div class="muted small">Phone and PC each save their changes to your private repository and pick up the other\'s from there. Edits merge field by field, so the same record can be changed on both.</div>');
+}
+Object.assign(ACT, { sync: () => syncSheet(), 'sync-now': () => { closeSheet(); syncNow(true); }, 'sync-settings': () => { closeSheet(); go('settings'); } });
+
+async function loadClear() { try { FOLD = (await DISK.kvGet('fold')) || {}; } catch (_) {} }
