@@ -111,10 +111,10 @@ function searchLinks(html, pn) {
     if (u.protocol !== 'https:' || SKIP_HOSTS.test(u.host) || /\.(pdf|jpe?g|png|gif)$/i.test(u.pathname)) return;
     const host = u.host.replace(/^www\./, ''); if (seen.has(host)) return; seen.add(host); out.push(u.toString()); if (re && re.test(htmlToText(block || '') + ' ' + decodeURIComponent(u.pathname))) hits.add(u.toString());
   };
-  const tag = /<a\b[^>]*\bresult__a\b[^>]*>/gi; while ((m = tag.exec(html))) { const h = /href\s*=\s*["']([^"']+)["']/i.exec(m[0]); if (h) add(h[1], html.slice(m.index, m.index + 1600)); }
-  const bing = /<li[^>]*class="[^"]*\bb_algo\b[^"]*"[\s\S]{0,900}?<a[^>]*href="(https:[^"]+)"/gi; while ((m = bing.exec(html))) add(m[1], html.slice(m.index, m.index + 1600));
+  const tag = /<a\b[^>]*\bresult__a\b[^>]*>/gi; while ((m = tag.exec(html))) { const h = /href\s*=\s*["']([^"']+)["']/i.exec(m[0]); if (h) { const nx = html.indexOf('result__a', m.index + m[0].length); add(h[1], html.slice(m.index, nx > 0 ? Math.min(nx, m.index + 1600) : m.index + 1600)); } }
+  const bing = /<li[^>]*class="[^"]*\bb_algo\b[^"]*"[\s\S]{0,900}?<a[^>]*href="(https:[^"]+)"/gi; while ((m = bing.exec(html))) { const nx = html.indexOf('b_algo', m.index + 20); add(m[1], html.slice(m.index, nx > 0 ? Math.min(nx, m.index + 1600) : m.index + 1600)); }
   if (!re) return out;
-  return hits.size ? out.filter((u) => hits.has(u)) : out.slice(0, 2);
+  return out.filter((u) => hits.has(u));
 }
 // what a shop's page says the part is: used to fill in blank descriptions and to find a picture
 function productInfo(html, pn) {
@@ -177,7 +177,7 @@ async function lookupPart(pn, deep, onStep) {
   return sum;
 }
 // the app checking itself against the live web (the PC build prints this)
-if (typeof window !== 'undefined') window.__shopProbe = async (hosts, pn) => { const out = []; for (const h of hosts) { let w = 'no'; try { const ps = await shopSearch(h, pn, 3); if (ps) { const ps2 = ps.length ? ps : await shopSearch(h, 'oil filter', 3); w = 'catalogue ok, ' + ps.length + ' for ' + pn + ((ps2 || [])[0] ? ', e.g. ' + String(ps2[0].title).slice(0, 50) : ', empty'); } } catch (_) {} out.push(h + ': ' + w); } return out.join('\n'); };
+if (typeof window !== 'undefined') window.__shopProbe = async (hosts, pn) => { const out = []; for (const h of hosts) { let w = 'no'; try { const ps = await shopSearch(h, pn, 3); if (ps) { const ps2 = ps.length ? ps : await shopSearch(h, 'oil filter', 3); const d0 = ps[0] ? await shopProduct(h, ps[0].url) : null, s0 = await shopSite(h, h, pn); w = 'catalogue ok, ' + ps.length + ' for ' + pn + (ps[0] ? ', product file ' + (d0 ? 'ok' : 'no') + ', price in the answer ' + (ps[0].price || 'none') + ', read as ' + (s0.offers[0] ? s0.offers[0].unit : s0.state) : '') + ((ps2 || [])[0] ? ', e.g. ' + String(ps2[0].title).slice(0, 50) : ', empty'); } } catch (_) {} out.push(h + ': ' + w); } return out.join('\n'); };
 if (typeof window !== 'undefined') window.__vinCheck = async (vin) => { const d = await decodeVin(vin); return d ? [d.year, d.make, d.model, d.engine, d.gvwr].join(' | ') : 'nothing'; };
 if (typeof window !== 'undefined') window.__lookupCheck = async (pn, deep) => { const t0 = Date.now(), s = await lookupPart(pn, deep), r = priceRec(pn).f; return JSON.stringify({ secs: Math.round((Date.now() - t0) / 1000), searched: r.searched, via: r.via || '', refused: s.refused, shops: s.n, confirmed: !!s.confirmed, low: s.low, med: s.med, name: r.web ? r.web.name : '', image: !!(r.web && r.web.image), sites: r.sites.map((x) => x.site + ': ' + (x.offers[0] ? x.offers[0].unit + ' ' + x.offers[0].how : x.state)) }); };
 // ---------- many parts ----------

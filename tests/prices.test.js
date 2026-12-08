@@ -77,7 +77,7 @@ const firstBlock = (async () => {
   ok('lookup: search, quick read, hidden browser for a shop that refuses, blanks filled in, your own words kept');
   // a price only printed near the number is shown but never compared with yours
   const p2 = db.put('part', null, { pn: 'QQ-7001', price: 744 });
-  X.setHost({ web: async (u) => /duckduckgo|bing\.com/.test(u) ? { status: 200, text: '<a class="result__a" href="https://loose.example/q">q</a>' + ' '.repeat(2000) } : /loose/.test(u) ? { status: 200, text: '<div>QQ-7001 and friends</div><div>Hose kit $329.99</div>' + ' '.repeat(2000) } : { status: 403, text: '' } });
+  X.setHost({ web: async (u) => /duckduckgo|bing\.com/.test(u) ? { status: 200, text: '<a class="result__a" href="https://loose.example/q">QQ-7001 hose</a>' + ' '.repeat(2000) } : /loose/.test(u) ? { status: 200, text: '<div>QQ-7001 and friends</div><div>Hose kit $329.99</div>' + ' '.repeat(2000) } : { status: 403, text: '' } });
   sum = await X.lookupPart('QQ-7001', false); assert.equal(sum.n, 1); assert.equal(sum.confirmed, false); assert.equal(X.priceVerdict('QQ-7001'), null); assert.equal(db.get(p2.id).f.desc, undefined);
   // the truck-model run: parts billed to trucks of each model, most used first, skipping what was just checked
   { const mp = X.modelParts(100); assert.ok(mp.models >= 1); assert.ok(mp.parts.length >= 3); assert.ok(mp.parts[0].n >= mp.parts[1].n); const q = X.lookupQueue('models'); assert.equal(q.length, mp.parts.length); db.put('price', 'price-' + q[0].replace(/[^A-Za-z0-9]/g, '').toUpperCase(), { pn: q[0], at: Date.now(), n: 0 }); assert.equal(X.lookupQueue('models').length, q.length - 1); }
@@ -101,7 +101,7 @@ const secondBlock = (async () => {
   ok('fitment, cross-references and specs read from a product page, without the usual false hits');
   // end to end: a lookup stores them, puts the other numbers where search finds them, and the part page data is there
   const part = db.put('part', null, { pn: 'ZY-5520', desc: 'Slack adjuster' });
-  X.setHost({ web: async (u) => /duckduckgo|bing\.com/.test(u) ? { status: 200, text: '<a class="result__a" href="https://shop.example/zy5520">r</a>' + ' '.repeat(2000) } : { status: 200, text: page + ' '.repeat(2000) } });
+  X.setHost({ web: async (u) => /duckduckgo|bing\.com/.test(u) ? { status: 200, text: '<a class="result__a" href="https://shop.example/zy5520">ZY-5520 part</a>' + ' '.repeat(2000) } : { status: 200, text: page + ' '.repeat(2000) } });
   await X.lookupPart('ZY-5520', false); const w = X.priceRec('ZY-5520').f.web, pf = db.get(part.id).f;
   assert.equal(w.specs.length, 4); assert.deepEqual(w.xrefs, ['40010211', 'R801074']); assert.equal(pf.xref, '40010211, R801074'); assert.deepEqual(pf.fitsModels, ['Kenworth T680', 'Peterbilt 579']);
   assert.ok(X.searchAll('R801074').some((r) => r.id === part.id)); ok('a lookup keeps them with the part; searching a number it replaces finds your part');
@@ -199,5 +199,11 @@ const secondBlock = (async () => {
     // a VIN fills in what is blank and leaves what you typed
     const tk = d.put('truck', null, { vin: '1XKYD49X5NJ481207', model: 'T680 Next Gen' }); const info = await X.fillTruck(tk.id), tf = d.get(tk.id).f;
     assert.equal(info.make, 'Kenworth'); assert.equal(tf.year, 2022); assert.equal(tf.make, 'Kenworth'); assert.equal(tf.model, 'T680 Next Gen'); assert.equal(tf.engine, 'Paccar MX-13 12.9L'); assert.equal(tf.vinInfo.built, 'Chillicothe, Ohio'); assert.equal(await X.decodeVin('SHORT'), null); }
+  { const page = '<a class="result__a" href="https://junk.example/a">Health advice</a><a class="result__snippet">nothing about parts</a><a class="result__a" href="https://parts.example/lf14000nn">Fleetguard filter</a><a class="result__snippet">LF14000NN Nanonet in stock</a><a class="result__a" href="https://other.example/x">Other</a>';
+    assert.deepEqual(X.searchLinks(page, 'LF14000NN'), ['https://parts.example/lf14000nn']); assert.equal(X.searchLinks(page).length, 3); assert.deepEqual(X.searchLinks(page, 'ZZ-0001'), []); }
+  { X.setHost({ web: async (u) => /suggest/.test(u) ? { status: 200, text: JSON.stringify({ resources: { results: { products: [{ title: 'Fleetguard LF14000NN Nanonet Oil Filter', handle: 'fleetguard-lf14000nn', url: '/products/fleetguard-lf14000nn?_pos=1', price: '46.98', vendor: 'Fleetguard', body: '<p>Fits Cummins ISX</p>' }, { title: 'Some other filter', handle: 'other', url: '/products/other', price: '9.00' }] } } }) } : /\.json$/.test(new URL(u).pathname) && /thin2/.test(u) ? { status: 200, text: JSON.stringify({ product: { title: 'Fleetguard LF14000NN', vendor: 'Fleetguard', body_html: 'x', variants: [{ sku: 'LF14000NN', price: '44.10' }] } }) } : { status: 404, text: 'Not found' }, sleep: async () => {} });
+    let r = await X.shopSite('Thin', 'thin.example', 'LF14000NN'); assert.equal(r.state, 'found'); assert.equal(r.offers[0].unit, 46.98); assert.equal(r.info.brand, 'Fleetguard');       // no product file: the search answer's own price
+    r = await X.shopSite('Thin2', 'thin2.example', 'LF14000NN'); assert.equal(r.offers[0].unit, 44.1);                                                                              // the other product file, prices in dollars
+    r = await X.shopSite('Thin', 'thin.example', 'LF9999'); assert.equal(r.state, 'not listed'); }
   ok('ECAT: a printed or pasted parts list is read, kept once on the truck, and found by searching the truck model');
 })().catch((e) => { console.error(e); process.exit(1); });

@@ -140,7 +140,7 @@ function typeLinks(html, type, pageUrl) {
 // ---------- parts shops that answer a search of their own catalogue ----------
 // These shops run on a platform that gives search results, and each product's details, as plain data. That is far more
 // dependable than reading a web page, so they are asked first for prices and are the source for the truck-model lists.
-const SHOPIFY_SHOPS = [['All Pro Diesel', 'allprodiesel.net'], ['Diesel Parts Direct', 'www.dieselpartsdirect.com'], ['Iowa 80', 'www.iowa80.com'], ['KLM Performance', 'klmperformance.com']];
+const SHOPIFY_SHOPS = [['All Pro Diesel', 'allprodiesel.net'], ['Diesel Parts Direct', 'www.dieselpartsdirect.com'], ['Iowa 80', 'www.iowa80.com'], ['KLM Performance', 'klmperformance.com'], ['Diesel Oil Filters', 'www.dieseloilfilters.com'], ['Diesel Power Products', 'www.dieselpowerproducts.com']];
 // null means the shop did not answer; an empty list means it answered and has nothing
 // catalogue shops: the built-in ones, plus shops a web search turned up that run the same kind of catalogue and stated a price (learned, kept on this device)
 let LEARNED_SHOPS = [];
@@ -186,14 +186,23 @@ async function fillTruck(id) {
 // trucks with a VIN that has never been read, a few at a time
 async function fillTrucks(max) { let n = 0; for (const t of DB.all('truck')) { if (n >= (max || 15)) break; if (!t.f.vin || t.f.vinAt || String(t.f.vin).replace(/[^A-Za-z0-9]/g, '').length !== 17 || Store.isSample(t.id)) continue; try { if (!(await fillTruck(t.id))) DB.put('truck', t.id, { vinAt: Date.now() }); } catch (_) {} n++; } return n; }
 async function shopSearch(host, q, limit) { const r = await politeGet('https://' + host + '/search/suggest.json?q=' + encodeURIComponent(q) + '&resources[type]=product&resources[limit]=' + (limit || 6), false, true); try { const ps = JSON.parse(r.text).resources.results.products; return Array.isArray(ps) ? ps : null; } catch (_) { return null; } }
-async function shopProduct(host, path) { const r = await politeGet('https://' + host + String(path).split('?')[0] + '.js', false, true); try { const o = JSON.parse(r.text); return o && o.variants ? o : null; } catch (_) { return null; } }
+async function shopProduct(host, path) {
+  const base = 'https://' + host + String(path).split('?')[0];
+  try { const o = JSON.parse((await politeGet(base + '.js', false, true)).text); if (o && o.variants) return o; } catch (_) {}
+  // some shops do not hand out that file; the other form has the same facts with prices in dollars
+  try { const o = JSON.parse((await politeGet(base + '.json', false, true)).text).product; if (o && o.variants) return { title: o.title, vendor: o.vendor, type: o.product_type, description: o.body_html, images: (o.images || []).map((i) => i && i.src).filter(Boolean), variants: o.variants.map((v) => ({ sku: v.sku, price: Math.round(num(v.price) * 100) })) }; } catch (_) {}
+  return null;
+}
 const shopImage = (o) => { let i = o.featured_image || (o.images || [])[0] || ''; if (i && typeof i === 'object') i = i.src || i.url || ''; i = String(i || ''); return i.startsWith('//') ? 'https:' + i : /^https:/.test(i) ? i : ''; };
 // one shop's price and details for an exact part number
 async function shopSite(name, host, pn, alt) {
   if (alt) { const r = await shopSite(name, host, pn); if (r.state !== 'not listed') return r; const r2 = await shopSite(name, host, alt.base); if (r2.state === 'found' && alt.re.test(((r2.info || {}).brand || '') + ' ' + (r2.offers[0].title || ''))) { r2.offers.forEach((o) => { o.alt = true; }); return r2; } return r; }
   const key = normPn(pn), re = pnRegex(pn), ps = await shopSearch(host, pn, 5); if (!ps) return { site: name, state: 'no answer', offers: [] };
   for (const p of ps.filter((x) => re.test(String(x.title || '')) || re.test(String(x.handle || '').replace(/-/g, ' '))).slice(0, 2).concat(ps.slice(0, 1)).filter((x, i, a) => a.indexOf(x) === i).slice(0, 2)) {
-    const o = await shopProduct(host, p.url); if (!o) continue; const v = (o.variants || []).find((x) => normPn(x.sku) === key) || (re.test(String(o.title || '')) ? o.variants[0] : null); if (!v) continue;
+    let o = await shopProduct(host, p.url);
+    // no product file at all: the search answer itself carries the title and price, and counts when its title shows this exact number
+    if (!o && num(p.price) > 0 && (re.test(String(p.title || '')) || re.test(String(p.handle || '').replace(/-/g, ' ')))) o = { title: p.title, vendor: p.vendor, type: p.type, description: p.body, featured_image: p.featured_image || p.image, variants: [{ sku: '', price: Math.round(num(p.price_min || p.price) * 100) }], thin: true };
+    if (!o) continue; const v = (o.variants || []).find((x) => normPn(x.sku) === key) || (re.test(String(o.title || '')) ? o.variants[0] : null); if (!v) continue;
     const title = String(o.title || '').replace(/\s+/g, ' ').trim(), price = Math.round(num(v.price)) / 100, kind = listingKind(title), url = 'https://' + host + String(p.url).split('?')[0], desc = htmlToText(o.description || '');
     if (!(price >= 1 && price <= 100000)) continue;
     return { site: name, state: 'found', offers: [Object.assign({ price, unit: kind.pack ? Math.round(price / kind.pack * 100) / 100 : price, title: title.slice(0, 140), url, how: 'listed price' }, kind)],
