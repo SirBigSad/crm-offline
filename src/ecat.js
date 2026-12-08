@@ -6,7 +6,7 @@
 // Nothing here signs in to ECAT or reads it by itself.
 
 const ecatUrl = () => String(settings().ecatUrl || '').trim();
-function ecatGo(text, what) { copyText(text); const u = ecatUrl(); if (!u) return ecatSetup(text, what); toast(what + ' copied. Paste it into ECAT.'); window.open(u, '_blank', 'noopener'); }
+function ecatGo(text, what) { const u = ecatUrl(); if (!u) return ecatSetup(text, what); copyText(text); toast(what + ' copied. Paste it into ECAT.'); window.open(u, '_blank', 'noopener'); }   // the address is asked for first, so nothing else is on screen in its way
 function ecatSetup(text, what) {
   sheet('Where is ECAT?', '<div class="muted">Paste the web address you sign in to ECAT at. It is saved once, and the ECAT buttons open it in your browser.</div>' + field({ k: 'url', label: 'ECAT web address', ph: 'https://' }, ecatUrl()), { saveLabel: 'Save and open', onSave: (v) => { const u = v.url.trim(); if (!/^https:\/\/[^\s]+\.[^\s]+/.test(u)) return 'Paste the full address, starting with https://'; setSetting({ ecatUrl: u }); closeSheet(); if (text) ecatGo(text, what); else toast('Saved'); } });
 }
