@@ -108,10 +108,12 @@ function mapPage(kind, dbTitle, pg) {
     case 'truck': if (!f.vin && /^[A-HJ-NPR-Z0-9]{11,17}$/i.test(P.title)) f.vin = P.title; else if (P.title && P.title !== f.vin) f.label = P.title; break;
     default: f.name = P.title; f.db = dbTitle; f.rels = P.rels;
   }
-  if (P.body && !f.notes) f.notes = P.body;
+  // the page's own text: it becomes the notes, after anything a Notes field already held
+  let bodied = false; if (P.body) { const have = String(f.notes || '').trim(); if (!have) { f.notes = P.body; bodied = true; } else if (!P.body.includes(have) && !have.includes(P.body.slice(0, 200))) { f.notes = have + '\n\n' + P.body; bodied = true; } else if (P.body.length > have.length) { f.notes = P.body; bodied = true; } }
   if (P.gone) f._del = true;
   const stamp = Clock.at(P.edited || 1, 'notion'), m = {};
   for (const k in f) m[k] = stamp;
+  if (bodied) m.notes = Clock.at((P.edited || 1) + 1000, 'notion');     // a second import that brings the page text wins over the first one's empty notes, but never over your own later edits
   return { id: P.id, t: kind === 'misc' ? 'misc' : kind, f, m };
 }
 
@@ -149,11 +151,49 @@ function importFiles(files) {
   return report;
 }
 
+// ---------- the text written inside a Notion page ----------
+// A page's fields come with the list it belongs to; what is written in the page itself has to be asked for page by page.
+// It comes back as blocks, turned here into the plain lines the app shows: "# heading", "- bullet", "[ ] tick box".
+const nRich = (a) => (a || []).map((s) => s.plain_text || (s.text && s.text.content) || '').join('');
+function blockLine(b) {
+  const type = b && b.type, o = (b && b[type]) || {}, txt = nRich(o.rich_text);
+  switch (type) {
+    case 'paragraph': return txt;
+    case 'heading_1': return '# ' + txt; case 'heading_2': return '## ' + txt; case 'heading_3': return '### ' + txt;
+    case 'bulleted_list_item': case 'numbered_list_item': case 'toggle': return '- ' + txt;
+    case 'to_do': return (o.checked ? '[x] ' : '[ ] ') + txt;
+    case 'quote': case 'callout': case 'code': return txt;
+    case 'divider': return '---';
+    case 'table_row': return (o.cells || []).map(nRich).join(' | ');
+    case 'child_page': case 'child_database': return o.title ? '- ' + o.title : '';
+    case 'image': case 'file': case 'pdf': case 'video': return nRich(o.caption) || '';
+    case 'bookmark': case 'embed': case 'link_preview': return o.url || '';
+    case 'equation': return o.expression || '';
+    default: return txt || '';
+  }
+}
+// all of a page's text; lists inside lists, toggles, tables and columns are followed four levels down
+async function notionBody(get, id, depth) {
+  const out = []; let cur;
+  do {
+    const j = await get('blocks/' + id + '/children?page_size=100' + (cur ? '&start_cursor=' + encodeURIComponent(cur) : ''));
+    for (const b of (j && j.results) || []) {
+      const line = blockLine(b), pad = b.type === 'table_row' || !depth ? '' : '  '.repeat(Math.min(depth, 3)); if (line !== '' || b.type === 'paragraph') out.push(line ? pad + line : '');
+      if (b.has_children && (depth || 0) < 4 && b.type !== 'child_page' && b.type !== 'child_database') { const inner = await notionBody(get, b.id, (depth || 0) + (/list_item|toggle|to_do/.test(b.type) ? 1 : 0)); if (inner) out.push(inner); }
+    }
+    cur = j && j.has_more ? j.next_cursor : undefined;
+  } while (cur);
+  return out.join('\n').replace(/\n{3,}/g, '\n\n').replace(/^\n+|\s+$/g, '');
+}
+// which lists keep what matters in the page itself: knowledge, deals, notes and the other small lists
+const bodyWanted = (title) => { const k = dbKind(title); return k === 'misc' || k === 'note' || /knowledge|deal|note|playbook|procedure|how to|reference/i.test(title); };
+
 // Straight from Notion with the same token the old app used. Needs the phone or PC app
 // (a plain web page is not allowed to talk to Notion).
-async function importFromNotion(token, httpJson, progress) {
+async function importFromNotion(token, httpJson, progress, opts) {
+  opts = opts || {};
   const call = async (path, body, tries) => {
-    const res = await httpJson('https://api.notion.com/v1/' + path, { method: 'POST', headers: { Authorization: 'Bearer ' + token, 'Notion-Version': '2022-06-28', 'Content-Type': 'application/json' }, body: JSON.stringify(body) });
+    const res = await httpJson('https://api.notion.com/v1/' + path, body === undefined ? { method: 'GET', headers: { Authorization: 'Bearer ' + token, 'Notion-Version': '2022-06-28' } } : { method: 'POST', headers: { Authorization: 'Bearer ' + token, 'Notion-Version': '2022-06-28', 'Content-Type': 'application/json' }, body: JSON.stringify(body) });
     if (res.status === 429 && (tries || 0) < 5) { await new Promise((r) => setTimeout(r, 1500 * ((tries || 0) + 1))); return call(path, body, (tries || 0) + 1); }
     if (res.status === 401) throw new Error('Notion did not accept that token.');
     if (res.status < 200 || res.status >= 300) throw new Error('Notion answered ' + res.status + (res.json && res.json.message ? ': ' + res.json.message : ''));
@@ -161,15 +201,19 @@ async function importFromNotion(token, httpJson, progress) {
   };
   const dbs = []; let cur;
   do { const j = await call('search', { filter: { property: 'object', value: 'database' }, page_size: 100, start_cursor: cur }); for (const d of j.results || []) dbs.push({ id: d.id, title: (d.title || []).map((s) => s.plain_text || '').join('') || 'Untitled' }); cur = j.has_more ? j.next_cursor : undefined; } while (cur);
-  const report = [];
+  const report = [], get = (path) => call(path);
   for (const d of dbs) {
-    let n = 0; cur = undefined;
+    const text = bodyWanted(d.title); if (opts.textOnly && !text) continue;
+    let n = 0, withText = 0; cur = undefined;
     do {
       progress(d.title + ': ' + n + ' records');
-      const j = await call('databases/' + d.id + '/query', { page_size: 100, start_cursor: cur });
-      importNotionDb(d.title, j.results || []); n += (j.results || []).length; cur = j.has_more ? j.next_cursor : undefined;
+      const j = await call('databases/' + d.id + '/query', { page_size: 100, start_cursor: cur }), pages = j.results || [];
+      // these lists keep their substance inside each page, so the page text is read too
+      if (text) for (const pg of pages) { progress(d.title + ': reading page ' + (++n) + (pg.archived ? '' : '')); try { const body = await notionBody(get, pg.id, 0); if (body) { pg.blocksText = body; withText++; } } catch (e) { if (/401|token/i.test(String(e && e.message))) throw e; } }
+      else n += pages.length;
+      importNotionDb(d.title, pages, text); cur = j.has_more ? j.next_cursor : undefined;
     } while (cur);
-    report.push({ name: d.title, what: d.title, kind: dbKind(d.title), n });
+    report.push({ name: d.title, what: d.title + (text ? ', ' + withText + ' with page text' : ''), kind: dbKind(d.title), n });
   }
   return report;
 }

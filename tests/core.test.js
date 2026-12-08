@@ -205,3 +205,25 @@ const tick = () => new Promise((r) => setTimeout(r, 2));
 })().catch((e) => { console.error(e); process.exit(1); });
 {
 }
+
+// ---------- Notion: the text inside a page is read for knowledge lists, and a second import fills in what the first left empty ----------
+(async () => {
+  const d = new X.Store('nt', new X.MemDisk()); X.setDB(d);
+  const rt = (t) => [{ plain_text: t }], page = (id, title, notes) => ({ id, last_edited_time: '2026-05-01T10:00:00.000Z', properties: Object.assign({ Name: { type: 'title', title: rt(title) } }, notes == null ? {} : { Notes: { type: 'rich_text', rich_text: rt(notes) } }) });
+  const blocks = { k1: [{ id: 'b1', type: 'heading_2', heading_2: { rich_text: rt('Torque specs') } }, { id: 'b2', type: 'paragraph', paragraph: { rich_text: rt('Wheel nuts 450 to 500 ft lb.') } }, { id: 'b3', type: 'bulleted_list_item', has_children: true, bulleted_list_item: { rich_text: rt('Hub piloted') } }, { id: 'b5', type: 'to_do', to_do: { checked: true, rich_text: rt('Re-torque after 50 miles') } }, { id: 'b6', type: 'table', has_children: true, table: {} }],
+    b3: [{ id: 'b4', type: 'bulleted_list_item', bulleted_list_item: { rich_text: rt('22 mm studs') } }], b6: [{ id: 'r1', type: 'table_row', table_row: { cells: [rt('Size'), rt('Torque')] } }, { id: 'r2', type: 'table_row', table_row: { cells: [rt('M22'), rt('475')] } }], k2: [] };
+  let gets = 0, queried = [];
+  const http = async (url, o) => { const path = url.replace('https://api.notion.com/v1/', ''); let m;
+    if (path === 'search') return { status: 200, json: { results: [{ id: 'dbK', title: rt('Industry Knowledge') }, { id: 'dbC', title: rt('Companies') }] } };
+    if ((m = /^databases\/(\w+)\/query/.exec(path))) { queried.push(m[1]); return { status: 200, json: { results: m[1] === 'dbK' ? [page('k1', 'Wheel torque'), page('k2', 'Empty page', 'Short note')] : [page('c1', 'Acme Hauling')] } }; }
+    if ((m = /^blocks\/(\w+)\/children/.exec(path))) { assert.equal(o.method, 'GET'); gets++; return { status: 200, json: { results: blocks[m[1]] || [] } }; }
+    return { status: 404, json: {} }; };
+  // the first import, as it used to be: titles only
+  X.importNotionDb('Industry Knowledge', [page('k1', 'Wheel torque'), page('k2', 'Empty page', 'Short note')]); const id1 = d.all('misc').find((r) => r.f.name === 'Wheel torque').id; assert.ok(!d.get(id1).f.notes);
+  d.put('misc', d.all('misc').find((r) => r.f.name === 'Empty page').id, { notes: 'My own words' });
+  const rep = await X.importFromNotion('tok', http, () => {}, { textOnly: true });
+  assert.deepEqual(queried, ['dbK']); assert.equal(d.all('company').length, 0);                                    // the big lists are left alone
+  assert.equal(d.get(id1).f.notes, '## Torque specs\nWheel nuts 450 to 500 ft lb.\n- Hub piloted\n  - 22 mm studs\n[x] Re-torque after 50 miles\nSize | Torque\nM22 | 475');
+  assert.equal(d.all('misc').find((r) => r.f.name === 'Empty page').f.notes, 'My own words'); assert.equal(d.all('misc').length, 2); assert.match(rep[0].what, /1 with page text/);
+  ok('Notion page text is read for knowledge lists; importing again fills in the text without doubling records or touching your edits');
+})().catch((e) => { console.error(e); process.exit(1); });
