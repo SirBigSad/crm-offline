@@ -171,6 +171,8 @@ function dealerBase(pn) {
   return { base: s.base, brand, re: new RegExp('(?<![A-Za-z0-9])' + brand.split(' ')[0].replace(/[.*+?^${}()|[\]\\]/g, '\\$&') + '(?![A-Za-z0-9])', 'i') };
 }
 // ---------- a truck's VIN, read by the public NHTSA decoder: fills in year, make, model and engine where they are blank ----------
+// the ninth character of a North American VIN is a check on the other sixteen: true, false, or null when it is not a 17-character VIN
+function vinOk(vin) { const v = String(vin || '').toUpperCase().replace(/[^A-Z0-9]/g, ''); if (v.length !== 17 || /[IOQ]/.test(v)) return v.length === 17 ? false : null; const val = '0123456789.ABCDEFGH..JKLMN.P.R..STUVWXYZ', w = [8, 7, 6, 5, 4, 3, 2, 10, 0, 9, 8, 7, 6, 5, 4, 3, 2]; let sum = 0; for (let i = 0; i < 17; i++) { const c = v[i], n = /\d/.test(c) ? +c : 'ABCDEFGH'.includes(c) ? 'ABCDEFGH'.indexOf(c) + 1 : 'JKLMN'.includes(c) ? 'JKLMN'.indexOf(c) + 1 : c === 'P' ? 7 : c === 'R' ? 9 : 'STUVWXYZ'.indexOf(c) + 2; sum += n * w[i]; } const chk = sum % 11; return v[8] === (chk === 10 ? 'X' : String(chk)); }
 const vinWord = (s) => String(s || '').trim().toLowerCase().replace(/\b[a-z]/g, (c) => c.toUpperCase());
 async function decodeVin(vin) {
   const v = String(vin || '').toUpperCase().replace(/[^A-Z0-9]/g, ''); if (v.length !== 17) return null;

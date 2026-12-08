@@ -453,3 +453,5 @@ html.desk #toast { bottom: 40px; }
 html.desk #work.solo #main:has(table.desk) [data-c=csort] { display: none; }
 table.desk td :not(.pill) { font-size: inherit; } table.desk td .pn { letter-spacing: .01em; }
 table.desk th:first-child { width: 17%; } table.desk th.wide:first-child { width: 24%; }
+
+.row.faded { opacity: .55; }

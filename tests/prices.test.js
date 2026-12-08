@@ -205,5 +205,6 @@ const secondBlock = (async () => {
     let r = await X.shopSite('Thin', 'thin.example', 'LF14000NN'); assert.equal(r.state, 'found'); assert.equal(r.offers[0].unit, 46.98); assert.equal(r.info.brand, 'Fleetguard');       // no product file: the search answer's own price
     r = await X.shopSite('Thin2', 'thin2.example', 'LF14000NN'); assert.equal(r.offers[0].unit, 44.1);                                                                              // the other product file, prices in dollars
     r = await X.shopSite('Thin', 'thin.example', 'LF9999'); assert.equal(r.state, 'not listed'); }
+  assert.equal(X.vinOk('1M8GDM9AXKP042788'), true); assert.equal(X.vinOk('1M8GDM9A1KP042788'), false); assert.equal(X.vinOk('SHORT'), null); assert.equal(X.vinOk('1M8GDM9AXKP04278O'), false);
   ok('ECAT: a printed or pasted parts list is read, kept once on the truck, and found by searching the truck model');
 })().catch((e) => { console.error(e); process.exit(1); });

@@ -159,6 +159,8 @@ function editRec(t, id, preset) {
       if (t === 'core' && !r) { out.direction = 'Owed by Customer'; out.opened = today(); }
       if (t === 'company' && r && addrOf({ f: out }) !== addrOf(r)) { out.lat = ''; out.lng = ''; }
       const rec = DB.put(t, id, out); closeSheet(); if (!id && DETAIL[t]) openRec(t, rec.id); else render(); toast(id ? 'Saved' : 'Added');
+      // a truck with a VIN that has never been read gets its year, make, model and engine filled in by itself
+      if (t === 'truck' && out.vin && (!r || r.f.vin !== out.vin || !r.f.vinAt) && typeof fillTruck === 'function' && canFetch() && vinOk(out.vin) !== false) fillTruck(rec.id).then((d) => { if (d) { render(); toast('VIN read: ' + [d.year, d.make, d.model].filter(Boolean).join(' ')); } }).catch(() => {});
     },
     onDelete: r ? () => { DB.del(id); closeSheet(); if (S.sel && S.sel.id === id) S.sel = S.stack.pop() || null; render(); toast('Deleted', () => { DB.restore(id); render(); }); } : null,
   });
