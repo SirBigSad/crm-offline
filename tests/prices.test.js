@@ -84,7 +84,7 @@ const firstBlock = (async () => {
   ok('an unconfirmed price is kept apart: no verdict against your price, nothing filled in');
 })().catch((e) => { console.error(e); process.exit(1); });
 // ---------- research: cross-references, fitment, specs, and common parts for a truck model ----------
-(async () => {
+const secondBlock = (async () => {
   await firstBlock;
   assert.equal(X.TYPE_LIST.length, 100);
   // trucks and engines: a bare "579" or "LT" is not a truck unless the make is in front of it
@@ -139,4 +139,22 @@ const firstBlock = (async () => {
     r = X.modelSearch('kenworth t680'); assert.ok(r.rows.length >= 3); assert.ok(!r.rows.some((e) => e.part && e.part.id === other.id)); assert.deepEqual(X.modelSearch('t680 zzzz').rows, []); }
   ok('search by truck model: "t680 fender" finds parts that fit, parts invoiced for those trucks, and the common-parts list');
   ok('common parts for a truck model: found by kind, ranked by whether the page names the truck, added to your parts once');
+})().catch((e) => { console.error(e); process.exit(1); });
+// ---------- ECAT: a printed parts list read back onto the truck ----------
+(async () => {
+  await secondBlock;
+  const d2 = new X.Store('ecat', new X.MemDisk()); X.setDB(d2);
+  // columns as a PDF print gives them: callout, part number, description, quantity; headings between sections; page furniture ignored
+  const printed = ['Kenworth Truck Company                         Printed 12/08/2026   Page 1 of 3', 'VIN 1XKYD49X5NJ481207   Chassis NJ481207', '', 'Item   Part Number        Description                          Qty', 'HOOD AND FENDERS', '1      L29-1035-200       FENDER ASSY, LH COMPOSITE             1', '2      L29-1035-201       FENDER ASSY, RH COMPOSITE             1', '3      K066-4120          BRACKET, FENDER SUPPORT               4', '', 'CAB AIR FILTRATION', '1      P27-1057           FILTER, CABIN AIR                     1', '2      K066-4120          BRACKET, FENDER SUPPORT               2', 'Page 2 of 3'].join('\n');
+  const p = X.parseEcat(printed); assert.equal(p.vin, '1XKYD49X5NJ481207');
+  assert.deepEqual(p.lines.map((l) => [l.pn, l.desc, l.qty, l.group]), [['L29-1035-200', 'FENDER ASSY, LH COMPOSITE', 1, 'HOOD AND FENDERS'], ['L29-1035-201', 'FENDER ASSY, RH COMPOSITE', 1, 'HOOD AND FENDERS'], ['K066-4120', 'BRACKET, FENDER SUPPORT', 6, 'HOOD AND FENDERS'], ['P27-1057', 'FILTER, CABIN AIR', 1, 'CAB AIR FILTRATION']]);
+  // a pasted list with single spaces or tabs between columns
+  assert.deepEqual(X.parseEcat('L29-1035-200\tFender assy LH\t1\nK066-4120 Bracket fender support 4\nNot a part line at all').lines.map((l) => [l.pn, l.desc, l.qty]), [['L29-1035-200', 'Fender assy LH', 1], ['K066-4120', 'Bracket fender support', 4]]);
+  assert.deepEqual(X.parseEcat('Printed 12/08/2026\nPage 1 of 2\nKenworth Truck Company').lines, []);
+  // filed on the truck once, however many times the same list is added; a part you carry learns it fits the model; search by model finds it
+  const tk = d2.put('truck', null, { make: 'Kenworth', model: 'T680', vin: '1XKYD49X5NJ481207' }), mine = d2.put('part', null, { pn: 'P27-1057', desc: 'Cabin air filter' });
+  assert.equal(X.fileEcat(tk.id, p.lines), 4); assert.equal(X.fileEcat(tk.id, p.lines), 0); assert.equal(d2.get(tk.id).f.build.length, 4); assert.deepEqual(d2.get(mine.id).f.fitsModels, ['Kenworth T680']);
+  const r = X.modelSearch('t680 fender'); assert.deepEqual(r.rows.map((e) => [e.build.pn, !!e.part, e.on]), [['L29-1035-200', false, 1], ['L29-1035-201', false, 1], ['K066-4120', false, 1]]);
+  assert.deepEqual(X.modelSearch('t680 cabin').rows.map((e) => e.part.f.pn), ['P27-1057']);
+  ok('ECAT: a printed or pasted parts list is read, kept once on the truck, and found by searching the truck model');
 })().catch((e) => { console.error(e); process.exit(1); });
