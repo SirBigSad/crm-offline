@@ -90,9 +90,9 @@ function autoLink() {
   return n;
 }
 let _alT = 0;
-function autoLinkSoon(ms) { clearTimeout(_alT); _alT = setTimeout(() => { try { if (autoLink()) renderSoon(); } catch (e) { oops(e, 'Auto-linking'); } }, ms == null ? 1500 : ms); }
-function autoLinked() { const out = []; for (const t of ['activity', 'note']) for (const r of DB.all(t)) if (r.f.autoCo && r.f.company) out.push(r); for (const i of DB.all('invoice')) if (i.f.autoTruck && i.f.truck) out.push(i); return out.sort((a, b) => num(b.f.autoAt) - num(a.f.autoAt)); }
-function undoAutoLink(id) { const r = DB.get(id); if (!r) return; DB.put(r.t, id, r.t === 'invoice' ? { truck: '', autoTruck: false, noAuto: true } : { company: '', autoCo: false, noAuto: true }); }
+function autoLinkSoon(ms) { clearTimeout(_alT); _alT = setTimeout(() => { try { const linked = autoLink(), won = autoWin(), cores = autoCores(); if (linked + won + cores) renderSoon(); if (won) toast(won + (won === 1 ? ' quote' : ' quotes') + ' closed as won from ' + (won === 1 ? 'an invoice' : 'invoices') + '. See Insights, Automatic links, to undo any.'); } catch (e) { oops(e, 'Auto-linking'); } }, ms == null ? 1500 : ms); }
+function autoLinked() { const out = []; for (const t of ['activity', 'note']) for (const r of DB.all(t)) if (r.f.autoCo && r.f.company) out.push(r); for (const i of DB.all('invoice')) if (i.f.autoTruck && i.f.truck) out.push(i); for (const q of DB.all('quote')) if (q.f.autoWon && q.f.wonInvoice) out.push(q); return out.sort((a, b) => num(b.f.autoAt) - num(a.f.autoAt)); }
+function undoAutoLink(id) { const r = DB.get(id); if (!r) return; if (r.t === 'quote') { DB.put('quote', id, { status: 'Open', closed: '', wonInvoice: '', autoWon: false, noAuto: true }); return; } DB.put(r.t, id, r.t === 'invoice' ? { truck: '', autoTruck: false, noAuto: true } : { company: '', autoCo: false, noAuto: true }); }
 
 // parts that show up on the same invoices as this one
 function boughtWith(pn) {

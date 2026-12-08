@@ -171,4 +171,12 @@ const tick = () => new Promise((r) => setTimeout(r, 2));
   assert.ok(JSON.stringify(X.scanMatches(['RH6000'], '')).includes(one.id));
   const a = d.put('activity', null, { type: 'Call', text: 'no date on this one' }); assert.equal(X.datelessLogs(), 1); assert.equal(d.get(a.id).f.date, X.today()); assert.equal(d.get(a.id).f.done, false); assert.equal(X.datelessLogs(), 0);
   ok('visit brief: parts bought on a rhythm come due; an exact invoice number is found by typing or scanning; undated logs get their day');
+  // an invoice with the quoted parts closes the quote; one for other parts, or dated before the quote, does not
+  const q1 = d.put('quote', null, { company: co.id, date: X.shiftDate(t0, -10), status: 'Open', total: 9, lines: [{ pn: 'RH-ONCE', qty: 1, price: 9 }] }), q2 = d.put('quote', null, { company: co.id, date: X.shiftDate(t0, -10), status: 'Open', total: 50, lines: [{ pn: 'ZZ-NEVER', qty: 1, price: 50 }] }), q3 = d.put('quote', null, { company: co.id, date: X.shiftDate(t0, -2), status: 'Open', total: 9, lines: [{ pn: 'RH-ONCE', qty: 1, price: 9 }] });
+  assert.equal(X.autoWin(), 1); assert.deepEqual([d.get(q1.id).f.status, d.get(q1.id).f.wonInvoice, d.get(q2.id).f.status, d.get(q3.id).f.status], ['Won', one.id, 'Open', 'Open']); assert.equal(X.autoWin(), 0);
+  d.put('quote', q1.id, { status: 'Open', wonInvoice: '', autoWon: false, noAuto: true }); assert.equal(X.autoWin(), 0);          // reopened by hand: left alone
+  // a typed core charge becomes a core to chase, once
+  d.put('line', null, { invoice: one.id, company: co.id, pn: 'RH-100#', desc: 'CORE CHARGE', qty: 1, price: 35, total: 35, date: X.shiftDate(t0, -5) }); assert.equal(X.autoCores(), 1); assert.equal(X.autoCores(), 0); assert.deepEqual(X.coresOwed(co.id).map((c) => [c.f.pn, c.f.amount]), [['RH-100', 35]]);
+  assert.deepEqual(X.buyersOf('RH-100').map((e) => [e.id, e.n, e.qty, e.price]), [[co.id, 3, 6, 20]]);
+  ok('invoices feed the rest: the matching quote closes as won, a core charge becomes a core, and a part knows who buys it');
 }

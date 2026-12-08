@@ -89,3 +89,56 @@ function wrapUp(stop) {
 
 // logs saved by builds 11 to 24 were missing their date: give each one the day it was written
 function datelessLogs() { let n = 0; for (const a of DB.all('activity')) { if (a.f.date || Store.isSample(a.id)) continue; const at = parseInt(String(a.m.text || a.m.type || '').slice(0, 9), 36); if (at > 1e12) { DB.put('activity', a.id, Object.assign({ date: dstr(new Date(at)) }, a.f.done == null ? { done: false } : {})); n++; } } return n; }
+
+// ---------- invoices feed the rest of the app ----------
+// An invoice that carries the parts of an open quote for the same customer closes that quote as won.
+function autoWin() {
+  let n = 0; const byCo = DB.by('invoice', 'company'), byInv = DB.by('line', 'invoice');
+  for (const q of DB.all('quote')) {
+    if ((q.f.status || 'Open') !== 'Open' || q.f.noAuto || !q.f.company || !(q.f.lines || []).length || !q.f.date) continue;
+    const want = new Set(q.f.lines.map((l) => normPn(l.pn)).filter((k) => k.length >= 3)); if (!want.size) continue; const from = q.f.date.slice(0, 10), until = shiftDate(from, 90);
+    const hit = (byCo.get(q.f.company) || []).filter((i) => i.f.date && i.f.date.slice(0, 10) >= from && i.f.date.slice(0, 10) <= until).sort((a, b) => a.f.date < b.f.date ? -1 : 1).find((i) => { const have = new Set((byInv.get(i.id) || []).map((l) => normPn(l.f.pn))); let m = 0; for (const k of want) if (have.has(k)) m++; return m >= Math.max(1, Math.ceil(want.size / 2)); });
+    if (hit) { DB.put('quote', q.id, { status: 'Won', closed: hit.f.date.slice(0, 10), wonInvoice: hit.id, autoWon: true, autoAt: Date.now() }); n++; }
+  }
+  return n;
+}
+// A core charge typed on an invoice becomes a core to chase, the way imported invoices already work.
+function autoCores() {
+  let n = 0; const cores = DB.all('core');
+  for (const l of DB.all('line')) {
+    if (l.f.coreSeen || !(l.f.core || /\bCORE (CHARGE|DEPOSIT)\b/i.test(l.f.desc || '') || /#$/.test(String(l.f.pn || '').trim())) || !(num(l.f.total) > 0) || !l.f.company) continue;
+    const pn = String(l.f.pn || '').replace(/[#*]+$/, ''), k = normPn(pn), day = (l.f.date || '').slice(0, 10), inv = l.f.invoice && DB.get(l.f.invoice);
+    if (!cores.some((c) => c.f.company === l.f.company && normPn(c.f.pn) === k && (c.f.opened || '').slice(0, 10) === day)) { DB.put('core', null, { desc: 'Core, ' + pn, pn, company: l.f.company, direction: 'Owed by Customer', status: 'Open', amount: num(l.f.total), opened: day, due: shiftDate(day || today(), 30), notes: 'Billed on ' + ((inv && inv.f.number) || 'an invoice'), autoCore: true }); n++; }
+    DB.put('line', l.id, { coreSeen: true });
+  }
+  return n;
+}
+SECTIONS.quote.unshift((q) => { const i = q.f.autoWon && q.f.wonInvoice && DB.get(q.f.wonInvoice); return i ? '<div class="banner"><span class="grow">Marked won by itself: invoice ' + esc(i.f.number || '') + ' on ' + esc(niceDate(i.f.date)) + ' carries these parts.</span><button class="btn sm" data-a="open" data-t="invoice" data-id="' + i.id + '">See it</button><button class="btn sm" data-a="win-undo" data-id="' + q.id + '">Not this one</button></div>' : ''; });
+SECTIONS.invoice.unshift((i) => { const qs = DB.all('quote').filter((q) => q.f.wonInvoice === i.id); return qs.length ? '<div class="list">' + qs.map((q) => row('quote', q.id, q.f.title || 'Quote', 'Closed as won by this invoice', '<span class="num">' + money(q.f.total) + '</span>', true)).join('') + '</div>' : ''; });
+ACT['win-undo'] = (el) => { DB.put('quote', el.dataset.id, { status: 'Open', closed: '', wonInvoice: '', autoWon: false, noAuto: true }); render(); toast('Quote reopened. It will be left alone from now on.'); };
+
+// ---------- a competitor's deal: who to call ----------
+function buyersOf(pn) {
+  const by = new Map(); for (const s of partIndex().sold.get(normPn(pn)) || []) { if (!s.company) continue; let e = by.get(s.company); if (!e) by.set(s.company, e = { id: s.company, n: 0, qty: 0, last: '', price: 0 }); e.n++; e.qty += s.qty; if ((s.date || '') >= e.last) { e.last = s.date || ''; if (s.price) e.price = s.price; } }
+  return [...by.values()].filter((e) => DB.get(e.id)).sort((a, b) => b.qty - a.qty);
+}
+SECTIONS.misc.push((r) => {
+  if (!/deal/i.test(r.f.db || '')) return ''; const d = dealOf(r); if (!d.part) return ''; const rows = buyersOf(d.part.f.pn); if (!rows.length) return '<div class="muted small">None of your customers has bought ' + esc(d.part.f.pn) + ' yet.</div>';
+  return '<section class="col" style="gap:8px"><h2>Customers who buy this <span class="muted">' + rows.length + '</span></h2><div class="muted small">Most bought first. These are the ones this deal could reach.</div><div class="list">' + rows.slice(0, 20).map((e) => { const under = d.price && e.price ? e.price - d.price : 0; return '<div class="row"><span class="tone ' + (under > 0.005 ? 'bad' : under < -0.005 ? 'ok' : '') + '"></span><button class="grow" data-a="open" data-t="company" data-id="' + e.id + '"><div class="t">' + esc(coName(e.id)) + '</div><div class="s wrap">' + esc(e.n + (e.n === 1 ? ' time' : ' times') + ', last ' + niceDate(e.last) + (e.price ? ' at ' + money(e.price) : '') + (under > 0.005 ? '. The deal is ' + money(under) + ' under that' : under < -0.005 ? '. You are already ' + money(-under) + ' under the deal' : '')) + '</div></button><span class="quick"><button class="btn" data-a="new" data-k="log" data-co="' + e.id + '" title="Log a call or visit">' + ic('log') + '<span>Log</span></button></span></div>'; }).join('') + '</div></section>';
+});
+
+// ---------- search that answers: a customer's name plus what you are looking for ----------
+const ANSWER_SKIP = new Set(['the', 'and', 'for', 'buy', 'buys', 'bought', 'did', 'does', 'what', 'when', 'last', 'pay', 'paid', 'price', 'order', 'ordered', 'get', 'got', 'any', 'their', 'they', 'from', 'with', 'how', 'much', 'many', 'of', 'on', 'in', 'to', 'a', 'an']);
+function answerSearch(q) {
+  q = String(q || '').trim(); if (q.length < 5 || !/\s/.test(q)) return null;
+  const cased = q.replace(/(^|\s)([a-z])/g, (m, a, b) => a + b.toUpperCase()), ms = findMentions(cased).filter((m) => m.t === 'company'), ids = [...new Set(ms.map((m) => m.id))]; if (ids.length !== 1) return null;
+  let rest = cased; for (const m of ms.slice().reverse()) rest = rest.slice(0, m.start) + ' ' + rest.slice(m.end);
+  const words = rest.toLowerCase().split(/[^a-z0-9.\-\/]+/).filter((w) => w.length > 1 && !ANSWER_SKIP.has(w)).map((w) => w.length > 3 ? w.replace(/s$/, '') : w); if (!words.length) return null;
+  const ix = partIndex(), rows = usualParts(ids[0]).map((u) => { const p = ix.byPn.get(u.k); return { u, p, text: ((p ? p.f.pn + ' ' + (p.f.desc || '') + ' ' + (p.f.category || '') + ' ' + (p.f.brand || '') : '') + ' ' + u.k + ' ' + (u.desc || '')).toLowerCase() }; }).filter((x) => words.every((w) => x.text.includes(w) || x.text.replace(/[^a-z0-9]/g, '').includes(w.replace(/[^a-z0-9]/g, ''))));
+  return { company: DB.get(ids[0]), words, rows: rows.slice(0, 12) };
+}
+function answerHtml(q) {
+  const a = answerSearch(q); if (!a || !a.company) return '';
+  return '<section class="col" style="gap:8px"><div class="bar"><h2 class="grow">' + esc(a.company.f.name) + ': ' + esc(a.words.join(' ')) + '</h2><button class="btn sm quiet" data-a="open" data-t="company" data-id="' + a.company.id + '">Open customer</button></div>' +
+    (a.rows.length ? '<div class="list">' + a.rows.map(({ u, p }) => '<button class="row" data-a="open-pn" data-pn="' + esc(p ? p.f.pn : u.k) + '">' + kico('part') + '<span class="grow"><div class="t pn">' + esc(p ? p.f.pn : u.k) + '</div><div class="s two">' + esc((p && p.f.desc) || u.desc || '') + '</div></span><span class="r"><div class="num">' + money(u.price) + '</div><div class="s">' + u.n + (u.n === 1 ? ' time' : ' times') + ', last ' + esc(niceDate(u.last)) + '</div></span></button>').join('') + '</div>' : '<div class="list"><div class="empty">They have not bought anything matching that.</div></div>') + '</section>';
+}
