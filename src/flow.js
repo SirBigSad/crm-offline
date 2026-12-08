@@ -49,7 +49,7 @@ function partsDue(coId) {
 }
 function visitSuggest(c) {
   const due = partsDue(c.id), trucks = [], above = [], seen = new Set(due.map((d) => normPn(d.pn)));
-  for (const t of DB.by('truck', 'company').get(c.id) || []) for (const d of truckDue(t.id).due.filter((x) => x.dueIn <= 30).slice(0, 4)) { const k = normPn(d.pn); if (seen.has(k)) continue; seen.add(k); const lp = lastPrice(d.pn, c.id), p = partIndex().byPn.get(k); trucks.push({ pn: d.pn, desc: d.desc || (p && p.f.desc) || '', qty: 1, price: (lp.mine || lp.any || {}).price || (p && p.f.price) || '', why: titleOf(t) + ', ' + (d.dueIn <= 0 ? 'due now' : 'due in about ' + Math.round(d.dueIn) + ' days') }); }
+  for (const t of DB.by('truck', 'company').get(c.id) || []) for (const d of truckDue(t.id).due.filter((x) => x.dueIn <= 30 && !dueSkipped(t, x.pn)).slice(0, 4)) { const k = normPn(d.pn); if (seen.has(k)) continue; seen.add(k); const lp = lastPrice(d.pn, c.id), p = partIndex().byPn.get(k); trucks.push({ pn: d.pn, desc: d.desc || (p && p.f.desc) || '', qty: 1, price: (lp.mine || lp.any || {}).price || (p && p.f.price) || '', why: titleOf(t) + ', ' + (d.dueIn <= 0 ? 'due now' : 'due in about ' + Math.round(d.dueIn) + ' days') }); }
   for (const u of usualParts(c.id).slice(0, 15)) { const v = priceVerdict(u.k); if (v && v.gap > 0.1) { const p = partIndex().byPn.get(u.k); above.push((p ? p.f.pn : u.k) + ': they pay ' + money(u.price) + ', online middle price ' + money(v.med)); } }
   return { due, trucks: trucks.slice(0, 8), above: above.slice(0, 5) };
 }

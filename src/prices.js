@@ -142,12 +142,12 @@ async function lookupPart(pn, deep, onStep) {
   // 1. search the web for the exact number and open the shops that come up
   const srch = await webSearch('"' + pn + '"' + (brand ? ' ' + brand : '') + ' price'), found = srch.links;
   // parts shops whose own catalogue search answers directly: the surest source, asked first
-  for (const [name, host] of SHOPIFY_SHOPS) jobs.push([name, 'shop:' + host, false]);
+  for (const [name, host] of SHOPIFY_SHOPS) if (deep || !shopDead(name)) jobs.push([name, 'shop:' + host, false]);
   for (const url of found.filter((u) => !SHOPIFY_SHOPS.some((x) => new URL(u).host === x[1])).slice(0, deep ? 7 : 5)) jobs.push([siteName(url), url, false]);
   // 2. on a full check, or when the search turned up little, also ask the big truck-parts shops directly, in the browser
-  const direct = deep ? PRICE_SITES : found.length < 2 ? PRICE_SITES.slice(0, 4) : [];
+  const direct = deep ? PRICE_SITES : found.length < 2 ? PRICE_SITES.filter(([n]) => !shopDead(n)).slice(0, 4) : [];
   for (const [name, mk] of direct) if (!jobs.some((j) => j[0] === name)) jobs.push([name, mk(pn, brand), true]);
-  const total = jobs.length, worker = async () => { while (jobs.length) { const [name, url, pb] = jobs.shift(); try { sites.push(url.startsWith('shop:') ? await shopSite(name, url.slice(5), pn) : await checkSite(name, url, pn, pb)); } catch (_) { sites.push({ site: name, state: 'no answer', offers: [] }); } if (onStep) onStep(++done, total, name); } };
+  const total = jobs.length, worker = async () => { while (jobs.length) { const [name, url, pb] = jobs.shift(); try { const res = url.startsWith('shop:') ? await shopSite(name, url.slice(5), pn) : await checkSite(name, url, pn, pb); shopSeen(name, res.state); sites.push(res); } catch (_) { sites.push({ site: name, state: 'no answer', offers: [] }); } if (onStep) onStep(++done, total, name); } };
   await Promise.all([worker(), worker()]);
   const sum = priceSummary(sites), old = priceRec(pn), hist = ((old && old.f.hist) || []).slice(-11); if (sum.n && sum.confirmed) hist.push([Date.now(), sum.med, sum.low]);
   const infos = sites.map((s) => s.info).filter(Boolean).sort((a, b) => (b.sure ? 1 : 0) - (a.sure ? 1 : 0) || b.desc.length - a.desc.length), info = infos[0] || null;
@@ -158,7 +158,7 @@ async function lookupPart(pn, deep, onStep) {
   // cross-references and fitment also go on the part itself, in their own fields, so search and truck pages can use them
   if (part && (R.xrefs.length || R.fits.models.length)) { const cur = DB.get(part.id).f, x = R.xrefs.join(', '), fm = [...new Set((cur.fitsModels || []).concat(R.fits.models))]; if (x && x !== cur.xref || fm.length !== (cur.fitsModels || []).length) DB.put('part', part.id, Object.assign({ fitsModels: fm }, x ? { xref: x } : {})); }
   // 4. a picture, if the part has none
-  if (part && HOST.webBytes && !photosOf(part.id).length) { const img = (infos.find((i) => i.image) || {}).image; if (img) { try { const r = await HOST.webBytes(img); if (r && r.status === 200 && r.text && r.text.length > 1000) { const im = await loadImage('data:image/jpeg;base64,' + r.text); if (Math.min(im.naturalWidth, im.naturalHeight) >= 120 && !photosOf(part.id).length) { const ph = await addPhoto('part', part.id, im); DB.put('photo', ph.id, { auto: true, src: img, from: siteName(img) }); } } } catch (_) {} } }
+  if (part && HOST.webBytes && !part.f.noAutoPhoto && !photosOf(part.id).length) { const img = (infos.find((i) => i.image) || {}).image; if (img) { try { const r = await HOST.webBytes(img); if (r && r.status === 200 && r.text && r.text.length > 1000) { const im = await loadImage('data:image/jpeg;base64,' + r.text); if (Math.min(im.naturalWidth, im.naturalHeight) >= 120 && !photosOf(part.id).length) { const ph = await addPhoto('part', part.id, im); DB.put('photo', ph.id, { auto: true, src: img, from: siteName(img) }); } } } catch (_) {} } }
   sum.refused = srch.refused;
   return sum;
 }

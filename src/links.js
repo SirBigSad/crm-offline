@@ -61,14 +61,14 @@ let _mxRev = -1, _mx = null;
 function mentionIndex() {
   if (_mxRev === DB.rev && _mx) return _mx;
   const m = new Map();
-  for (const t in LX_TEXT) for (const r of DB.all(t)) { const text = LX_TEXT[t](r.f); if (!text || String(text).length < 3) continue; for (const id of new Set(findMentions(text).map((x) => x.id))) { if (id === r.id) continue; let a = m.get(id); if (!a) m.set(id, a = []); a.push(r); } }
+  for (const t in LX_TEXT) for (const r of DB.all(t)) { const text = LX_TEXT[t](r.f); if (!text || String(text).length < 3) continue; const skip = r.f.noLink || []; for (const id of new Set(findMentions(text).map((x) => x.id))) { if (id === r.id || skip.includes(id)) continue; let a = m.get(id); if (!a) m.set(id, a = []); a.push(r); } }
   _mxRev = DB.rev; _mx = m; return m;
 }
 function mentionedIn(r) {
   const direct = (s) => s.f.company === r.id || s.f.invoice === r.id || s.f.truck === r.id;      // already shown in that record's own lists
   const src = (mentionIndex().get(r.id) || []).filter((s) => !direct(s)).sort((a, b) => (b.f.date || b.f.at || '') > (a.f.date || a.f.at || '') ? 1 : -1);
   if (!src.length) return '';
-  return '<section class="col" style="gap:8px"><h2>Mentioned in <span class="muted">' + src.length + '</span></h2><div class="list">' + src.slice(0, 12).map((s) => { const openT = s.t === 'activity' ? null : s.t; return '<div class="row">' + kico(s.t) + '<span class="grow"><div class="t" style="font-weight:500">' + esc(titleOf(s).slice(0, 80)) + '</div><div class="s wrap">' + linkify(String(LX_TEXT[s.t](s.f) || '').slice(0, 160), r.id) + '</div></span>' + (openT ? '<button class="icon-btn" data-a="open" data-t="' + openT + '" data-id="' + s.id + '" aria-label="Open">' + ic('next') + '</button>' : '<button class="icon-btn" data-a="log-edit" data-id="' + s.id + '" aria-label="Open">' + ic('next') + '</button>') + '</div>'; }).join('') + '</div></section>';
+  return '<section class="col" style="gap:8px"><h2>Mentioned in <span class="muted">' + src.length + '</span></h2><div class="list">' + src.slice(0, 12).map((s) => { const openT = s.t === 'activity' ? null : s.t; return '<div class="row">' + kico(s.t) + '<span class="grow"><div class="t" style="font-weight:500">' + esc(titleOf(s).slice(0, 80)) + '</div><div class="s wrap">' + linkify(String(LX_TEXT[s.t](s.f) || '').slice(0, 160), r.id) + '</div></span>' + '<button class="btn sm quiet" data-a="link-not" data-src="' + s.id + '" data-id="' + r.id + '" title="This is not about ' + esc(titleOf(r).slice(0, 40)) + '">Not this</button>' + (openT ? '<button class="icon-btn" data-a="open" data-t="' + openT + '" data-id="' + s.id + '" aria-label="Open">' + ic('next') + '</button>' : '<button class="icon-btn" data-a="log-edit" data-id="' + s.id + '" aria-label="Open">' + ic('next') + '</button>') + '</div>'; }).join('') + '</div></section>';
 }
 
 // ---------- links the app fills in by itself ----------

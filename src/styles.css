@@ -356,3 +356,8 @@ a.tile { color: inherit; text-decoration: none; }
 .keys kbd { font: inherit; font-weight: 600; padding: 2px 8px; border: 1px solid var(--line); border-bottom-width: 2px; border-radius: 6px; background: var(--bg); white-space: nowrap; }
 #drop { position: fixed; inset: 0; z-index: 60; display: grid; place-items: center; background: rgba(10, 14, 16, .55); pointer-events: none; }
 #drop > div { padding: 22px 30px; border: 2px dashed #fff; border-radius: 14px; color: #fff; font-size: 22px; font-weight: 600; }
+
+/* photo viewer: tap to zoom, then drag around */
+.zoom { overflow: auto; max-height: 70vh; max-height: 70dvh; border-radius: 6px; background: var(--sunk); -webkit-overflow-scrolling: touch; }
+.zoom img { display: block; width: 100%; max-width: none; cursor: zoom-in; }
+.zoom.in img { width: 260%; cursor: zoom-out; }

@@ -179,4 +179,11 @@ const tick = () => new Promise((r) => setTimeout(r, 2));
   d.put('line', null, { invoice: one.id, company: co.id, pn: 'RH-100#', desc: 'CORE CHARGE', qty: 1, price: 35, total: 35, date: X.shiftDate(t0, -5) }); assert.equal(X.autoCores(), 1); assert.equal(X.autoCores(), 0); assert.deepEqual(X.coresOwed(co.id).map((c) => [c.f.pn, c.f.amount]), [['RH-100', 35]]);
   assert.deepEqual(X.buyersOf('RH-100').map((e) => [e.id, e.n, e.qty, e.price]), [[co.id, 3, 6, 20]]);
   ok('invoices feed the rest: the matching quote closes as won, a core charge becomes a core, and a part knows who buys it');
+  // polish: a slipped key still finds it; a shop that never answers is dropped until it does; a dismissed due part stays dismissed
+  assert.ok(X.near('rhythm', 'rhytm') && X.near('rhythm', 'rhyhtm') && X.near('hauling', 'haulimg') && !X.near('hauling', 'holding') && !X.near('cat', 'car'));
+  assert.equal(X.searchAll('rhytm', 5).length, 0); assert.deepEqual(X.fuzzySearch('rhytm haulng').map((r) => r.id), [co.id]); assert.deepEqual(X.fuzzySearch('zzzzzz'), []);
+  for (let n = 0; n < 4; n++) X.shopSeen('Stonewall', 'blocked'); assert.equal(X.shopDead('Stonewall'), true); X.shopSeen('Stonewall', 'not listed'); assert.equal(X.shopDead('Stonewall'), false); X.shopSeen('Sometimes', 'found'); for (let n = 0; n < 9; n++) X.shopSeen('Sometimes', 'blocked'); assert.equal(X.shopDead('Sometimes'), false);
+  const tk = d.put('truck', null, { company: co.id, make: 'Kenworth', model: 'T680', dueSkip: { RH100: 'never', RHONCE: X.shiftDate(t0, -1) } }); assert.equal(X.dueSkipped(d.get(tk.id), 'RH-100'), true); assert.equal(X.dueSkipped(d.get(tk.id), 'RH-ONCE'), false);
+  d.put('part', part.id, { desc: 'From a shop', brand: 'Acme', webFilled: ['desc', 'brand'] }); assert.deepEqual(X.webFilledParts().map((p) => p.id), [part.id]); X.webClear(part.id); assert.deepEqual([d.get(part.id).f.desc, d.get(part.id).f.brand, d.get(part.id).f.noAutoPhoto], ['', '', true]); assert.equal(X.webFilledParts().length, 0);
+  ok('polish: close-match search, shops that never answer are skipped, dismissed due parts, clearing what the web filled in');
 }

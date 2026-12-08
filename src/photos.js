@@ -43,7 +43,7 @@ function photoStrip(ownerType, ownerId) {
 const thumbOf = (ownerId) => { const p = (DB.by('photo', 'owner').get(ownerId) || [])[0]; return p ? '<img class="thumb" src="' + esc(p.f.thumb) + '" alt="">' : ''; };
 ACT['photo-open'] = async (el) => {
   const p = DB.get(el.dataset.id); if (!p) return;
-  sheet('Photo', '<img id="photo-big" src="' + esc(p.f.thumb) + '" alt="" style="width:100%;border-radius:6px;background:var(--sunk)"><div class="muted small" id="photo-note">' + esc(niceDate(dstr(new Date(num(p.f.at) || Date.now())))) + '</div>', { big: true, onDelete: () => { DB.del(p.id); DISK.blobDel(p.id); closeSheet(); render(); toast('Photo deleted'); } });
+  sheet('Photo', '<div class="zoom"><img id="photo-big" data-a="photo-zoom" src="' + esc(p.f.thumb) + '" alt=""></div><div class="muted small" id="photo-note">' + esc(niceDate(dstr(new Date(num(p.f.at) || Date.now()))) + (p.f.auto ? '. Found on ' + (p.f.from || 'a shop page') + ' by a lookup' : '') + '. Tap the picture to zoom.') + '</div>' + (p.f.auto ? '<div><button class="btn sm" data-a="photo-wrong" data-id="' + p.id + '" data-owner="' + esc(p.f.owner || p.f.ownerId || '') + '">Wrong picture</button></div>' : ''), { big: true, onDelete: () => { DB.del(p.id); DISK.blobDel(p.id); closeSheet(); render(); toast('Photo deleted'); } });
   const d = await photoData(p.id), img = $('photo-big'); if (!img) return;
   if (d) img.src = d; else $('photo-note').textContent = 'The full-size photo is on the other device and has not synced here yet.';
 };
