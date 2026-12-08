@@ -50,10 +50,10 @@ let n = 0; const ok = (name) => console.log('  ok ' + (++n) + ' ' + name);
   assert.equal(X.planPdf(X.parseInvoiceText(invText.replace(/LAKELAND AGGREGATES/g, 'HARTKE HLG DBA H&H').replace('40147', '').replace('KP180001', 'KP180003')), 'z.pdf').company, hartke.id);
   // an open quote for the same parts is offered as won; unticked lines are left out; a stop is added; undo puts it all back
   const q = db.put('quote', null, { title: 'Q-test', company: lake.id, status: 'Open', date: '2026-12-01', total: 2041, lines: [{ pn: '3030Q', qty: 4, price: 139 }, { pn: 'A22-6100', qty: 1, price: 1485 }] });
-  const p5 = X.planPdf(inv, 'again.pdf'); assert.equal(p5.won, q.id); p5.lines[3].on = false; const stopsBefore = X.stopsOn('2026-12-08').length;
-  X.filePlan(p5, 'b5', { stopDay: '2026-12-08' }); const inv5 = db.all('invoice').find((i) => i.f.batch === 'b5');
-  assert.equal(db.get(q.id).f.status, 'Won'); assert.equal(db.by('line', 'invoice').get(inv5.id).length, 3); assert.equal(inv5.f.total, 2560.16); assert.equal(X.stopsOn('2026-12-08').length, stopsBefore + 1); assert.match(X.stopsOn('2026-12-08').pop().f.note, /Invoice KP180001, 3 lines/);
-  X.undoBatch('b5'); assert.equal(db.get(q.id).f.status, 'Open'); assert.equal(X.stopsOn('2026-12-08').length, stopsBefore); assert.ok(!db.all('invoice').some((i) => i.f.batch === 'b5'));
+  const p5 = X.planPdf(inv, 'again.pdf'); assert.equal(p5.won, q.id); p5.lines[3].on = false; const stopsBefore = X.stopsOn('2031-03-03').length;
+  X.filePlan(p5, 'b5', { stopDay: '2031-03-03' }); const inv5 = db.all('invoice').find((i) => i.f.batch === 'b5');
+  assert.equal(db.get(q.id).f.status, 'Won'); assert.equal(db.by('line', 'invoice').get(inv5.id).length, 3); assert.equal(inv5.f.total, 2560.16); assert.equal(X.stopsOn('2031-03-03').length, stopsBefore + 1); assert.match(X.stopsOn('2031-03-03').pop().f.note, /Invoice KP180001, 3 lines/);
+  X.undoBatch('b5'); assert.equal(db.get(q.id).f.status, 'Open'); assert.equal(X.stopsOn('2031-03-03').length, stopsBefore); assert.ok(!db.all('invoice').some((i) => i.f.batch === 'b5'));
   ok('plan matches the customer, flags new parts and bad totals; filing opens and closes cores; undo removes it');
   console.log('all ' + n + ' passed');
 })().catch((e) => { console.error('FAILED', e); process.exit(1); });
