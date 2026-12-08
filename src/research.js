@@ -157,11 +157,13 @@ async function shopSite(name, host, pn) {
   }
   return { site: name, state: 'not listed', offers: [] };
 }
+// words in a part's kind that listings often leave out, and other words shops use for the same thing
+const KIND_FILLER = new Set(['assembly', 'kit', 'automatic', 'absorber', 'rebuild', 'wheel', 'door']), KIND_ALSO = { headlight: ['headlight', 'headlamp'], light: ['light', 'lamp'], shock: ['shock'], drier: ['drier', 'dryer'], spring: ['spring', 'bag'], tensioner: ['tensioner'], 'u': ['u joint', 'ujoint', 'universal joint'], joint: ['joint'], cam: ['cam'], mirror: ['mirror'], pads: ['pad'] };
 // the usual part of one kind for one truck model, from those shops' catalogues
 async function discoverType(model, type, dbg) {
   const group = (TYPE_LIST.find((x) => x[1] === type) || ['Other'])[0], short = model.split(' ').slice(1).join(' ') || model, shortRe = new RegExp('(?<![A-Za-z0-9])' + rxOf(short) + '(?![A-Za-z0-9])', 'i');
-  const words = type.toLowerCase().split(/[\s-]+/).filter((w) => w.length > 1), need = words.length <= 2 ? words.length : words.length - 1;
-  const isKind = (t) => { t = String(t || '').toLowerCase().replace(/-/g, ' '); const k = listingKind(t); return !k.used && !k.core && words.filter((w) => t.includes(w) || t.includes(w.replace(/s$/, ''))).length >= need; };
+  const words = type.toLowerCase().split(/[\s-]+/).filter((w) => w.length > 1 && !KIND_FILLER.has(w));
+  const isKind = (t) => { t = String(t || '').toLowerCase().replace(/-/g, ' '); const k = listingKind(t); return !k.used && !k.core && words.every((w) => (KIND_ALSO[w] || [w]).some((x) => t.includes(x) || t.includes(x.replace(/s$/, '')))); };
   let cands = [], silent = 0;
   for (const [name, host] of SHOPIFY_SHOPS) {
     let ps = await shopSearch(host, model + ' ' + type); if (!ps) { silent++; if (dbg) dbg.push(name + ' no answer'); continue; }
@@ -169,9 +171,12 @@ async function discoverType(model, type, dbg) {
     const seen = new Set(), hits = ps.filter((p) => { if (seen.has(p.url) || !isKind(p.title)) return false; seen.add(p.url); return true; }).map((p) => ({ p, named: shortRe.test(String(p.title || '')) ? 2 : shortRe.test(htmlToText(p.body || '')) ? 1 : 0 })).sort((a, b) => b.named - a.named).slice(0, 2);
     if (dbg) dbg.push(name + ' ' + ps.length + ' results, ' + hits.length + ' of this kind');
     for (const { p, named } of hits) {
-      const o = await shopProduct(host, p.url); if (!o) continue; const pn = String((o.variants[0] || {}).sku || '').trim(), title = String(o.title || p.title || '').replace(/\s+/g, ' ').trim(); if (normPn(pn).length < 4 || pn.length > 24 || !/\d/.test(pn) || /\s/.test(pn)) continue;
-      const price = Math.round(num((o.variants[0] || {}).price)) / 100, maker = normPn(title).includes(normPn(pn)), fit = named || (shortRe.test(htmlToText(o.description || '')) ? 1 : 0);
-      cands.push({ pn: pn.toUpperCase(), name: title.slice(0, 140), brand: String(o.vendor || '').slice(0, 50), price: price > 0 && price < 100000 ? price : '', url: 'https://' + host + String(p.url).split('?')[0], site: name, maker, score: fit + (maker ? 0.5 : 0) + (kindOf(title).reman ? -0.5 : 0) });
+      const o = await shopProduct(host, p.url), title = String((o && o.title) || p.title || '').replace(/\s+/g, ' ').trim(), okPn = (x) => normPn(x).length >= 4 && x.length <= 24 && /\d/.test(x) && !/\s/.test(x);
+      // the shop's stock number if it has one; otherwise the part number written in the listing's title
+      let pn = String((o && (o.variants[0] || {}).sku) || '').trim(); if (!okPn(pn)) pn = (title.match(/\b(?=[A-Z0-9-]*\d)(?=[A-Z0-9-]*[A-Z])[A-Z0-9][A-Z0-9-]{4,19}\b/) || [''])[0];
+      if (dbg) dbg.push('  ' + (o ? 'sku "' + String((o.variants[0] || {}).sku || '') + '"' : 'no details') + ' -> ' + (pn || 'none') + ' | ' + title.slice(0, 70)); if (!okPn(pn) || (!o && !p.price)) continue;
+      const price = o ? Math.round(num((o.variants[0] || {}).price)) / 100 : num(p.price), maker = normPn(title).includes(normPn(pn)), fit = named || (o && shortRe.test(htmlToText(o.description || '')) ? 1 : 0);
+      cands.push({ pn: pn.toUpperCase(), name: title.slice(0, 140), brand: String((o && o.vendor) || p.vendor || '').slice(0, 50), price: price > 0 && price < 100000 ? price : '', url: 'https://' + host + String(p.url).split('?')[0], site: name, maker, score: fit + (maker ? 0.5 : 0) + (kindOf(title).reman ? -0.5 : 0) });
     }
   }
   const seen = new Set(); cands = cands.sort((a, b) => b.score - a.score).filter((c) => { const k = normPn(c.pn); if (seen.has(k)) return false; seen.add(k); return true; }).slice(0, 4);
