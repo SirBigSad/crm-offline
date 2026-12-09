@@ -9,10 +9,10 @@ The two lists of 100 (1-100 polish and optimisation, 101-200 workflow and UI/UX)
 - Round 4 and 5 (build 49): 21, 24, 28, 64, 69, 72, 75, 177
 - Round 6 and 7 (build 51): 34, 35, 113, 197
 - Round 8 (build 52): 57, 137, 138, 140
-- Round 9 (build 53): 42, 44, 45
+- Round 9 and 10 (build 54): 2 (lists load the next stretch as you scroll), 3, 5, 42, 44, 45
 
 ## Already in the app before the lists
-12, 16, 53, 71, 119, 121, 122, 126, 139, 132, 141, 144, 145, 153 (partly), 155, 181, 185, 167, 173, 183, 190
+1, 12, 16, 53, 71, 119, 121, 122, 126, 139, 132, 141, 144, 145, 153 (partly), 155, 181, 185, 167, 173, 183, 190
 
 ## Needs something from the user
 - 48: a real ECAT Chassis Print PDF to tune the reader against

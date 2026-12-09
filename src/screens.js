@@ -318,7 +318,8 @@ CHANGE.ql = (el) => { if (el.dataset.k !== 'pn') return; const i = +el.dataset.i
 // ---------- wiring ----------
 function wire() {
   document.addEventListener('click', (e) => { const el = e.target.closest('[data-a]'); if (!el) { if (e.target.id === 'sheet') closeSheet(); return; } const fn = ACT[el.dataset.a]; if (fn) { if (el.tagName !== 'A') e.preventDefault(); fn(el, e); } });
-  document.addEventListener('input', (e) => { const k = e.target.dataset && e.target.dataset.i; if (k && INPUT[k]) INPUT[k](e.target); });
+  // typing redraws at once on ordinary data; on a very large set the search and filter boxes wait for a short pause so every keystroke does not redraw thousands of rows
+  let typeT = 0; document.addEventListener('input', (e) => { const k = e.target.dataset && e.target.dataset.i; if (!k || !INPUT[k]) return; if ((k === 'q' || k === 'lf' || k === 'bq') && DB.recs.size > 8000) { clearTimeout(typeT); const el = e.target; typeT = setTimeout(() => INPUT[k](el), 110); } else INPUT[k](e.target); });
   document.addEventListener('change', (e) => { const d = e.target.dataset || {}, k = d.c || d.i; if (k && CHANGE[k]) CHANGE[k](e.target); });
   document.addEventListener('keydown', (e) => {
     if (e.key === 'Escape') { if (CAM) closeCamera(); else if (SHEET) closeSheet(); else if (S.q) { S.q = ''; S.searching = false; render(); } }

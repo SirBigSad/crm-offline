@@ -50,7 +50,9 @@ function wireComfort() {
     if ((e.ctrlKey || e.metaKey) && !e.altKey && (e.key === '=' || e.key === '+' || e.key === '-' || e.key === '0')) { e.preventDefault(); setLook({ size: e.key === '0' ? 1 : LOOK.size + (e.key === '-' ? -0.05 : 0.05) }); toast('Text size ' + Math.round(LOOK.size * 100) + '%'); return; }
     if (e.key === 'Escape' && e.target.matches && e.target.matches('input[data-i="lf"]') && e.target.value) { e.preventDefault(); e.stopPropagation(); ACT['lf-clear'](e.target); }
   }, true);
-  let tick = 0; const onScroll = () => { if (tick) return; tick = setTimeout(() => { tick = 0; paintTop(); }, 150); };
+  // nearing the end of a long list loads the next stretch by itself, so Show more rarely needs a tap
+  const autoMore = () => { const b = document.querySelector('#main .more-btn, #build-list .more-btn'); if (!b || $('sheet') && $('sheet').hidden === false) return; const r = b.getBoundingClientRect(); if (r.top > 0 && r.top < window.innerHeight + 500) b.click(); };
+  let tick = 0; const onScroll = () => { if (tick) return; tick = setTimeout(() => { tick = 0; paintTop(); autoMore(); }, 150); };
   window.addEventListener('scroll', onScroll, { passive: true, capture: true });
   window.addEventListener('online', paintOffline); window.addEventListener('offline', paintOffline);
   setTimeout(() => { if (!$('sheet-wrap') || $('sheet-wrap').hidden !== false) whatsNew(false); }, 1500);
