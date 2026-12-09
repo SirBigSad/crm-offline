@@ -155,10 +155,10 @@ async function lookupPart(pn, deep, onStep) {
   if (deep || listed() < 2) {
     const srch = await webSearch(alt ? '"' + alt.base + '" ' + alt.brand + ' price' : '"' + pn + '"' + (brand ? ' ' + brand : '') + ' price', alt ? alt.base : pn); found = srch.links; refused = srch.refused; searched = found.length;
     if (deep && alt && found.length < 3) { const s2 = await webSearch('"' + pn + '"', pn); found = found.concat(s2.links).filter((u, i, a) => a.findIndex((x) => new URL(x).host === new URL(u).host) === i); searched = found.length; }
-    const isShop = (u) => allShops().some((x) => new URL(u).host === x[1]), links = found.filter((u) => !isShop(u) && (deep || !shopDead(siteName(u)))).sort((a, b) => shopRank(siteName(b)) - shopRank(siteName(a))).slice(0, deep ? 7 : 5);
+    const isShop = (u) => allShops().some((x) => new URL(u).host === x[1]), links = found.filter((u) => !isShop(u) && !shopBanned(siteName(u)) && (deep || !shopDead(siteName(u)))).sort((a, b) => shopRank(siteName(b)) - shopRank(siteName(a))).slice(0, deep ? 7 : 5);
     await run(links.map((u) => [siteName(u), u, false]), deep ? 0 : 3);
     // on a full check, or when all of that turned up nothing, also ask the big truck-parts shops directly, in the browser
-    const direct = deep ? PRICE_SITES : found.length < 2 && !listed() ? PRICE_SITES.filter(([n]) => !shopDead(n)).slice(0, 4) : [];
+    const direct = (deep ? PRICE_SITES : found.length < 2 && !listed() ? PRICE_SITES.filter(([n]) => !shopDead(n)).slice(0, 4) : []).filter(([n]) => !shopBanned(n));
     await run(direct.filter(([n]) => !sites.some((x) => x.site === n)).map(([n, mk]) => [n, mk(alt ? alt.base : pn, alt ? alt.brand : brand), true]), deep ? 0 : 3);
   }
   const sum = priceSummary(sites), old = priceRec(pn), hist = ((old && old.f.hist) || []).slice(-11); if (sum.n && sum.confirmed) hist.push([Date.now(), sum.med, sum.low]);

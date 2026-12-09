@@ -143,8 +143,10 @@ function typeLinks(html, type, pageUrl) {
 const SHOPIFY_SHOPS = [['All Pro Diesel', 'allprodiesel.net'], ['Diesel Parts Direct', 'www.dieselpartsdirect.com'], ['Iowa 80', 'www.iowa80.com'], ['KLM Performance', 'klmperformance.com'], ['Diesel Oil Filters', 'www.dieseloilfilters.com'], ['Diesel Power Products', 'www.dieselpowerproducts.com']];
 // null means the shop did not answer; an empty list means it answered and has nothing
 // catalogue shops: the built-in ones, plus shops a web search turned up that run the same kind of catalogue and stated a price (learned, kept on this device)
-let LEARNED_SHOPS = [];
-const allShops = () => SHOPIFY_SHOPS.concat(LEARNED_SHOPS.filter((x) => !SHOPIFY_SHOPS.some((y) => y[1] === x[1])));
+let LEARNED_SHOPS = [], SHOP_BAN = [], SFX_USER = {};
+// a shop you marked "never ask" is left out of every lookup, by its name or its web address
+const shopBanned = (name) => SHOP_BAN.includes(String(name || '').toLowerCase());
+const allShops = () => SHOPIFY_SHOPS.concat(LEARNED_SHOPS.filter((x) => !SHOPIFY_SHOPS.some((y) => y[1] === x[1]))).filter((x) => !shopBanned(x[0]));
 const shopRank = (name) => { const s = typeof SHOP_SCORE !== 'undefined' && SHOP_SCORE[name]; return s ? num(s.hit) : 0; };
 function learnShop(url) {
   let host; try { host = new URL(url).host; } catch (_) { return; } if (allShops().some((x) => x[1] === host)) return;
@@ -164,7 +166,8 @@ function dealerSuffixes() {
     const c = new Map(); for (const p of parts) { const s = sfxOf(p); if (s) c.set(s.sfx, (c.get(s.sfx) || 0) + 1); }
     for (const [s, n] of c) if (n >= 2 && n >= parts.length * 0.6) { const v = votes.get(s) || new Map(); v.set(who, (v.get(who) || 0) + n); votes.set(s, v); } }
   const out = {}; for (const [s, v] of votes) out[s] = [...v].sort((a, b) => b[1] - a[1])[0][0];
-  _sfxN = ms.length; return (_sfx = Object.assign(out, SUFFIX_SEED));
+  _sfxN = ms.length; _sfx = Object.assign(out, SUFFIX_SEED, SFX_USER); for (const k in _sfx) if (!_sfx[k]) delete _sfx[k];      // your own corrections win; an ending you removed stays removed
+  return _sfx;
 }
 function dealerBase(pn) {
   const s = sfxOf(pn); if (!s) return null; const brand = dealerSuffixes()[s.sfx]; if (!brand) return null;
