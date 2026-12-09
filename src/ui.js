@@ -145,7 +145,7 @@ function resolveCompany(v) {
 const FORMS = {
   company: { label: 'customer', fields: [{ k: 'name', label: 'Name' }, { k: 'type', label: 'Type', type: 'select', options: ['Customer', 'Prospect', 'Vendor', 'Other'] }, { k: 'phone', label: 'Phone', type: 'tel' }, { k: 'email', label: 'Email', type: 'email' }, { k: 'address', label: 'Street address' }, { k: 'city', label: 'City' }, { k: 'state', label: 'State' }, { k: 'zip', label: 'ZIP' }, { k: 'account', label: 'Account number' }, { k: 'dock', label: 'Gate or dock note', ph: 'Dock 2, gate code, who to ask for' }, { k: 'notes', label: 'Notes', type: 'textarea' }] },
   contact: { label: 'contact', fields: [{ k: 'name', label: 'Name' }, { k: 'company', type: 'company' }, { k: 'role', label: 'Role' }, { k: 'phone', label: 'Phone', type: 'tel' }, { k: 'email', label: 'Email', type: 'email' }] },
-  part: { label: 'part', fields: [{ k: 'pn', label: 'Part number' }, { k: 'desc', label: 'What it is' }, { k: 'brand', label: 'Brand' }, { k: 'category', label: 'Category' }, { k: 'price', label: 'List price', type: 'number' }, { k: 'aka', label: 'Also known as' }, { k: 'superTo', label: 'Replaced by part number' }, { k: 'notes', label: 'Notes', type: 'textarea' }] },
+  part: { label: 'part', fields: [{ k: 'pn', label: 'Part number' }, { k: 'desc', label: 'What it is' }, { k: 'brand', label: 'Brand' }, { k: 'category', label: 'Category' }, { k: 'price', label: 'List price', type: 'number' }, { k: 'cost', label: 'Your cost (optional, for margin on quotes)', type: 'number' }, { k: 'aka', label: 'Also known as' }, { k: 'superTo', label: 'Replaced by part number' }, { k: 'notes', label: 'Notes', type: 'textarea' }] },
   truck: { label: 'truck', fields: [{ k: 'company', type: 'company' }, { k: 'unit', label: 'Unit number' }, { k: 'vin', label: 'VIN' }, { k: 'year', label: 'Year', type: 'number' }, { k: 'make', label: 'Make' }, { k: 'model', label: 'Model' }, { k: 'notes', label: 'Notes', type: 'textarea' }] },
   core: { label: 'core', fields: [{ k: 'company', type: 'company' }, { k: 'desc', label: 'What is owed' }, { k: 'pn', label: 'Part number' }, { k: 'amount', label: 'Core value', type: 'number' }, { k: 'due', label: 'Due back', type: 'date' }, { k: 'status', label: 'Status', type: 'select', options: ['Open', 'Returned'] }] },
   login: { label: 'login', fields: [{ k: 'name', label: 'Site or system' }, { k: 'username', label: 'User name' }, { k: 'password', label: 'Password' }] },
@@ -208,6 +208,7 @@ function fillLine(i) {
   else if (p && p.f.price && (l.price === '' || l.price == null)) { l.price = p.f.price; hints.push('List price'); }
   if (p && p.f.price && num(l.price) && Math.abs(num(p.f.price) - num(l.price)) > 0.005) hints.push('Your list price ' + money(p.f.price));
   const online = priceRec(l.pn); if (online && online.f.n && online.f.confirmed) hints.push('Online middle price ' + money(online.f.med));
+  if (p && num(p.f.cost) > 0 && num(l.price) > 0) hints.push('Margin ' + Math.round((1 - num(p.f.cost) / num(l.price)) * 100) + '% on your cost of ' + money(p.f.cost));
   l.hint = hints.join('. ');
   const have = new Set(SHEET.lines.map((x) => normPn(x.pn))); l.also = boughtWith(l.pn).filter((b) => !have.has(b.k)).slice(0, 3).map((b) => { const bp = partIndex().byPn.get(b.k); return { pn: bp ? bp.f.pn : b.k, desc: (bp && bp.f.desc) || '' }; });
 }

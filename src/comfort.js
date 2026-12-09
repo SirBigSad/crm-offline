@@ -3,6 +3,8 @@ let LOOK = { size: 1, hc: false }, SEEN_BUILD = '';
 const BUILD_NO = '__BUILD__';
 // what changed lately, newest first: shown once after an update
 const WHATS_NEW = [
+  'Quotes show the pipeline at the top, mark a price below what the customer last paid, show margin when a part has your cost, and set a follow-up when you copy one to send.',
+  'Insights has a Shops and dealer endings screen: switch a shop off, or teach the app an ending.',
   'Search now reaches your knowledge pages and shows the words that matched. Recent searches are offered when the box is empty.',
   'Knowledge has topic chips. Follow-ups can be moved to a later day or marked "called, no answer" in one tap.',
   'A form closed by accident offers back what you typed. People have Text and Email buttons.',
