@@ -88,7 +88,7 @@ function render() {
       '<button class="sync ' + sc + '" data-a="sync" title="Sync status">' + esc(st) + '</button></header><div id="jobs"' + (JOBS.size ? '' : ' hidden') + '>' + jobsHtml() + '</div>' +
     '<div id="work" class="' + (solo && !S.sel ? 'solo' : '') + (S.sel ? ' has-detail' : '') + '"><main id="main" data-key="' + esc(S.tab + '|' + S.q) + '"></main>' + (solo && !S.sel ? '' : (S.sel && deskOk() ? '<div id="split" title="Drag to resize. Double-click to reset."></div>' : '') + '<aside id="detail"></aside>') + '</div>' +
     '<nav id="tabs">' + PHONE_TABS.map((id) => { if (id === 'ADD') return '<button class="tab add" data-a="add" aria-label="Add"><span>' + ic('plus') + '</span></button>'; const t = id === 'more' ? ['more', 'More', 'more'] : TABS.find((x) => x[0] === id); const on = id === 'more' ? !PHONE_TABS.includes(S.tab) : S.tab === id; return '<button class="tab' + (on ? ' on' : '') + '" data-a="go" data-tab="' + id + '">' + ic(t[2]) + t[1] + (c[id] ? '<span class="count">' + c[id] + '</span>' : '') + '</button>'; }).join('') + '</nav>';
-  renderMain(); renderDetail(); deskAfter();
+  renderMain(); renderDetail(); deskAfter(); comfortAfter();
   if (keep) $('main').scrollTop = keep;
   if (refocus) { const q = $('q'); q.focus(); q.setSelectionRange(q.value.length, q.value.length); }
 }
@@ -97,7 +97,7 @@ function renderDetail() {
   const el = $('detail'); if (!el) return;
   const r = S.sel && (S.sel.t === 'day' ? true : DB.get(S.sel.id));
   el.innerHTML = '<div class="col">' + (r && DETAIL[S.sel.t] ? DETAIL[S.sel.t](r) + (SECTIONS[S.sel.t] || []).map((fn) => fn(r)).join('') : '<div class="empty">' + (S.sel ? 'This record was deleted.' : 'Pick something from the list to see it here.') + '</div>') + '</div>';
-  foldSections(); deskAfter();
+  foldSections(); deskAfter(); comfortAfter();
 }
 let _rq = 0; function renderSoon() { if (_rq) return; _rq = requestAnimationFrame(() => { _rq = 0; const a = document.activeElement; if (a && a.closest && a.closest('#main') && /INPUT|TEXTAREA/.test(a.tagName)) { if (!a.value && a.id) { render(); const again = $(a.id); if (again) again.focus(); } else renderDetail(); return; } render(); }); }   // never redraw under someone who is typing
 

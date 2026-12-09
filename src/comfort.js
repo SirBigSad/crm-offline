@@ -1,0 +1,86 @@
+// ===== comfort.js — reading comfort (text size, contrast), small conveniences that work on every screen, what's new, and a health check =====
+let LOOK = { size: 1, hc: false }, SEEN_BUILD = '';
+const BUILD_NO = '__BUILD__';
+// what changed lately, newest first: shown once after an update
+const WHATS_NEW = [
+  'Text size and a high-contrast option under Settings, Look. On PC, Ctrl with plus, minus or zero does the same.',
+  'Filter boxes have a clear button, and an empty result offers to clear the filter.',
+  'Press and hold (or right-click) any detail on a record to copy it.',
+  'A button to jump back to the top of a long list.',
+  'A health check under Insights: storage, sync, and what is waiting.',
+  'Price checks ask parts catalogues first and understand dealer numbers such as 5679573CUM.',
+  'A truck\'s VIN is read by itself when you save it, and a mistyped VIN is flagged.',
+  'Cores show their age in days; quotes can be duplicated; expired deals fade.',
+];
+function applyLook() { const h = document.documentElement; h.style.zoom = LOOK.size && LOOK.size !== 1 ? String(LOOK.size) : ''; h.classList.toggle('hc', !!LOOK.hc); }
+async function loadComfort() { try { LOOK = Object.assign(LOOK, (await DISK.kvGet('look')) || {}); SEEN_BUILD = (await DISK.kvGet('seenBuild')) || ''; } catch (_) {} if (typeof document !== 'undefined') applyLook(); }
+function setLook(patch) { Object.assign(LOOK, patch); LOOK.size = Math.max(0.85, Math.min(1.4, Math.round(num(LOOK.size || 1) * 20) / 20)); applyLook(); DISK.kvSet('look', LOOK); }
+const SIZES = [[0.9, 'Small'], [1, 'Normal'], [1.1, 'Large'], [1.25, 'Larger']];
+const lookHtml = () => '<div class="muted small" style="margin-top:4px">Text size</div><div class="seg" style="max-width:420px">' + SIZES.map(([v, l]) => '<button class="' + (Math.abs(LOOK.size - v) < 0.03 ? 'on' : '') + '" data-a="look-size" data-v="' + v + '">' + l + '</button>').join('') + '</div>' +
+  '<label class="bar" style="margin-top:4px;flex-wrap:nowrap;align-items:flex-start"><input type="checkbox" style="flex:none;margin-top:3px" data-c="look-hc"' + (LOOK.hc ? ' checked' : '') + '><span>Stronger contrast, for sunlight and bright cabs</span></label>';
+
+// after every draw: clear buttons on filter boxes, a way out of an empty filter, the top button
+function comfortAfter() {
+  for (const inp of document.querySelectorAll('input[data-i="lf"]')) {
+    const nx = inp.nextElementSibling, has = nx && nx.classList.contains('clr'); if (!inp.value && has) nx.remove();
+    if (inp.value && !has) inp.insertAdjacentHTML('afterend', '<button class="icon-btn clr" data-a="lf-clear" data-k="' + esc(inp.dataset.k) + '" aria-label="Clear the filter" title="Clear the filter (Esc)">' + ic('x') + '</button>');
+    const empty = inp.value && $('list') && $('list').querySelector('.empty'); if (empty && !empty.querySelector('[data-a="lf-clear"]')) empty.insertAdjacentHTML('beforeend', '<div style="margin-top:10px"><button class="btn sm" data-a="lf-clear" data-k="' + esc(inp.dataset.k) + '">Clear the filter</button></div>');
+  }
+  paintTop(); paintOffline();
+}
+const scroller = () => (isWide() ? $('main') : document.scrollingElement || document.documentElement);
+function paintTop() { let b = $('totop'); if (!b) { b = document.createElement('button'); b.id = 'totop'; b.dataset.a = 'to-top'; b.setAttribute('aria-label', 'Back to the top'); b.innerHTML = ic('next'); b.hidden = true; document.body.appendChild(b); } const s = scroller(); b.hidden = !(s && s.scrollTop > 1400); }
+function paintOffline() { let b = $('offline'); const off = typeof navigator !== 'undefined' && navigator.onLine === false; if (!b && off) { b = document.createElement('div'); b.id = 'offline'; b.setAttribute('role', 'status'); b.textContent = 'No connection. Everything here still works; sync and lookups wait until you are back online.'; document.body.appendChild(b); } if (b) b.hidden = !off; }
+function whatsNew(force) {
+  if (!force && (SEEN_BUILD === BUILD_NO || !SEEN_BUILD)) { if (!SEEN_BUILD) { SEEN_BUILD = BUILD_NO; DISK.kvSet('seenBuild', BUILD_NO); } return; }
+  SEEN_BUILD = BUILD_NO; DISK.kvSet('seenBuild', BUILD_NO);
+  sheet('What\'s new', '<div class="muted">Build ' + esc(BUILD_NO) + '</div><ul class="news">' + WHATS_NEW.map((t) => '<li>' + esc(t) + '</li>').join('') + '</ul>');
+}
+function wireComfort() {
+  AFTER_MAIN.push(comfortAfter);
+  document.addEventListener('contextmenu', (e) => { const dd = e.target.closest && e.target.closest('.kv dd'); if (!dd || e.target.closest('a,button,input,textarea')) return; const t = dd.textContent.trim(); if (!t) return; e.preventDefault(); copyText(t, 'Copied: ' + (t.length > 40 ? t.slice(0, 40) + '…' : t)); });
+  document.addEventListener('keydown', (e) => {
+    if ((e.ctrlKey || e.metaKey) && !e.altKey && (e.key === '=' || e.key === '+' || e.key === '-' || e.key === '0')) { e.preventDefault(); setLook({ size: e.key === '0' ? 1 : LOOK.size + (e.key === '-' ? -0.05 : 0.05) }); toast('Text size ' + Math.round(LOOK.size * 100) + '%'); return; }
+    if (e.key === 'Escape' && e.target.matches && e.target.matches('input[data-i="lf"]') && e.target.value) { e.preventDefault(); e.stopPropagation(); ACT['lf-clear'](e.target); }
+  }, true);
+  let tick = 0; const onScroll = () => { if (tick) return; tick = setTimeout(() => { tick = 0; paintTop(); }, 150); };
+  window.addEventListener('scroll', onScroll, { passive: true, capture: true });
+  window.addEventListener('online', paintOffline); window.addEventListener('offline', paintOffline);
+  setTimeout(() => { if (!$('sheet-wrap') || $('sheet-wrap').hidden !== false) whatsNew(false); }, 1500);
+}
+Object.assign(ACT, {
+  'look-size': (el) => { setLook({ size: num(el.dataset.v) }); renderMain(); },
+  'lf-clear': (el) => { const k = el.dataset.k; S.f[k] = ''; S.limit = 120; renderMain(); deskAfter(); comfortAfter(); const inp = document.querySelector('input[data-i="lf"][data-k="' + k + '"]'); if (inp && isWide()) inp.focus(); },
+  'to-top': () => { const s = scroller(); if (s) s.scrollTo({ top: 0, behavior: 'smooth' }); },
+  'whats-new': () => whatsNew(true),
+});
+CHANGE['look-hc'] = (el) => setLook({ hc: el.checked });
+
+// ---------- health check: is this device's copy in good shape ----------
+let _health = null;
+async function healthFacts() {
+  const out = { est: null }; try { if (navigator.storage && navigator.storage.estimate) out.est = await navigator.storage.estimate(); } catch (_) {}
+  try { out.persist = navigator.storage && navigator.storage.persisted ? await navigator.storage.persisted() : null; } catch (_) {}
+  return out;
+}
+const mb = (n) => n >= 1073741824 ? (Math.round(n / 107374182.4) / 10) + ' GB' : n >= 1048576 ? (Math.round(n / 104857.6) / 10) + ' MB' : Math.round(n / 1024) + ' KB';
+TOOL.devhealth = () => {
+  if (!_health) { healthFacts().then((h) => { _health = h; if (S.tool === 'devhealth') renderMain(); }); }
+  const counts = {}; for (const r of DB.recs.values()) if (!r.f._del) counts[r.t] = (counts[r.t] || 0) + 1;
+  const names = { company: 'Customers', contact: 'People', truck: 'Trucks', part: 'Parts', invoice: 'Invoices', line: 'Invoice lines', quote: 'Quotes', activity: 'Log entries', note: 'Notes', core: 'Cores', misc: 'Knowledge and lists', price: 'Price checks', photo: 'Photos', stop: 'Stops' };
+  const rows = Object.entries(counts).sort((a, b) => b[1] - a[1]).map(([t, n]) => [names[t] || t, n.toLocaleString()]);
+  const cfg = typeof SYNC_CFG !== 'undefined' && SYNC_CFG, est = _health && _health.est, vins = DB.all('truck').filter((t) => t.f.vin && !Store.isSample(t.id) && vinOk(t.f.vin) === false).length, noDate = DB.all('activity').filter((a) => !a.f.date).length;
+  const checks = [
+    [cfg && cfg.repo ? 'ok' : 'warn', 'Sync', cfg && cfg.repo ? 'Set up with ' + cfg.repo + (typeof SY !== 'undefined' && SY && SY.last ? ', last synced ' + ago(SY.last) : '') : 'Not set up: this device is the only copy of your data'],
+    [typeof navigator !== 'undefined' && navigator.onLine === false ? 'warn' : 'ok', 'Connection', typeof navigator !== 'undefined' && navigator.onLine === false ? 'Offline right now' : 'Online'],
+    [est && est.quota && est.usage / est.quota > 0.8 ? 'bad' : 'ok', 'Storage', est ? mb(est.usage || 0) + ' used of about ' + mb(est.quota || 0) + ' allowed' : 'Not reported on this device'],
+    [_health && _health.persist === false ? 'warn' : 'ok', 'Kept safe from clean-up', _health && _health.persist === true ? 'Yes' : _health && _health.persist === false ? 'The device may clear it if space runs very low; sync is your safety net' : 'Not reported'],
+    [vins ? 'warn' : 'ok', 'VINs', vins ? vins + ' with a wrong check character, probably mistyped' : 'All add up'],
+    [noDate ? 'warn' : 'ok', 'Log entries', noDate ? noDate + ' without a date' : 'All dated'],
+    ['ok', 'Lookups', (typeof LEARNED_SHOPS !== 'undefined' ? allShops().length : 0) + ' parts catalogues asked directly, ' + Object.keys(dealerSuffixes()).length + ' dealer endings known'],
+    ['ok', 'Build', BUILD_NO],
+  ];
+  return '<div class="list">' + checks.map(([tone, k, v]) => '<div class="row"><span class="grow"><div class="t">' + esc(k) + '</div><div class="s">' + esc(v) + '</div></span>' + pill(tone === 'ok' ? 'fine' : tone === 'warn' ? 'look' : 'act', tone === 'ok' ? 'ok' : tone) + '</div>').join('') + '</div>' +
+    '<h2>What is stored here</h2>' + kv(rows) + '<div class="row-btns"><button class="btn" data-a="whats-new">What\'s new in this build</button></div>';
+};
+{ const g = TOOL_GROUPS[TOOL_GROUPS.length - 1][1], row = ['devhealth', 'Health check', 'Storage, sync, and anything that needs a look on this device', 'ins', 'check']; g.push(row); TOOL_BY_ID.devhealth = row; }
