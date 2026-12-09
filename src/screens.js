@@ -252,7 +252,7 @@ Object.assign(ACT, {
   edit: (el) => editRec(el.dataset.t, el.dataset.id), 'edit-quote': (el) => quoteSheet(el.dataset.id), 'edit-inv': (el) => invoiceSheet(el.dataset.id), 'log-edit': (el) => logSheet({ id: el.dataset.id }),
   new: (el) => { const k = el.dataset.k, co = el.dataset.co || ''; closeSheet(); if (k === 'log') logSheet({ company: co }); else if (k === 'stop') stopSheet(co); else if (k === 'quote') quoteSheet(null, { company: co }); else if (k === 'invoice') invoiceSheet(null, { company: co }); else if (k === 'noteq') { go('notes'); $('note-new').focus(); } else editRec(k, null, { company: co }); },
   'sheet-close': () => closeSheet(), 'sheet-delete': () => SHEET.onDelete(),
-  'sheet-save': () => { const err = SHEET.onSave(vals()); if (err) toast(err); },
+  'sheet-save': () => { SHEET_SAVING = true; let err; try { err = SHEET.onSave(vals()); } finally { SHEET_SAVING = false; } if (err) toast(err); },
   seg: (el) => { el.parentElement.querySelectorAll('button').forEach((b) => b.classList.toggle('on', b === el)); document.querySelector('#sheet [name=type]').value = el.dataset.v; },
   fu: (el) => { $('f-followUp').value = shiftDate(today(), +el.dataset.n); },
   co: (el) => { const box = el.closest('.typeahead'); box.querySelector('[name=companyName]').value = el.dataset.name; box.querySelector('[name=company]').value = el.dataset.id; $('co-opts').hidden = true; if (SHEET && SHEET.lines) { SHEET.lines.forEach((l, i) => { l.hint = ''; fillLine(i); }); $('ql').innerHTML = linesHtml(); } },

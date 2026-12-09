@@ -3,6 +3,10 @@ let LOOK = { size: 1, hc: false }, SEEN_BUILD = '';
 const BUILD_NO = '__BUILD__';
 // what changed lately, newest first: shown once after an update
 const WHATS_NEW = [
+  'Search now reaches your knowledge pages and shows the words that matched. Recent searches are offered when the box is empty.',
+  'Knowledge has topic chips. Follow-ups can be moved to a later day or marked "called, no answer" in one tap.',
+  'A form closed by accident offers back what you typed. People have Text and Email buttons.',
+  'On today\'s stops the phone screen stays awake while deliveries are left.',
   'Text size and a high-contrast option under Settings, Look. On PC, Ctrl with plus, minus or zero does the same.',
   'Filter boxes have a clear button, and an empty result offers to clear the filter.',
   'Press and hold (or right-click) any detail on a record to copy it.',
@@ -26,7 +30,7 @@ function comfortAfter() {
     if (inp.value && !has) inp.insertAdjacentHTML('afterend', '<button class="icon-btn clr" data-a="lf-clear" data-k="' + esc(inp.dataset.k) + '" aria-label="Clear the filter" title="Clear the filter (Esc)">' + ic('x') + '</button>');
     const empty = inp.value && $('list') && $('list').querySelector('.empty'); if (empty && !empty.querySelector('[data-a="lf-clear"]')) empty.insertAdjacentHTML('beforeend', '<div style="margin-top:10px"><button class="btn sm" data-a="lf-clear" data-k="' + esc(inp.dataset.k) + '">Clear the filter</button></div>');
   }
-  paintTop(); paintOffline();
+  paintTop(); paintOffline(); paintWake();
 }
 const scroller = () => (isWide() ? $('main') : document.scrollingElement || document.documentElement);
 function paintTop() { let b = $('totop'); if (!b) { b = document.createElement('button'); b.id = 'totop'; b.dataset.a = 'to-top'; b.setAttribute('aria-label', 'Back to the top'); b.innerHTML = ic('next'); b.hidden = true; document.body.appendChild(b); } const s = scroller(); b.hidden = !(s && s.scrollTop > 1400); }
@@ -93,3 +97,18 @@ Object.assign(ACT, {
   'fu-move': (el) => fuMove(el.dataset.id, el.dataset.to),
   'fu-noanswer': (el) => fuMove(el.dataset.id, el.dataset.to, 'Called, no answer'),
 });
+
+// ---------- a form closed by accident: what you typed is kept for ten minutes and offered back when the same form opens again ----------
+let SHEET_SAVING = false, DRAFT = null, _dirty = false, _sheetTitle = '';
+function keepDraft() { if (typeof SHEET === 'undefined' || !SHEET || !SHEET.onSave || SHEET_SAVING || !_dirty || !$('sheet') || $('sheet').hidden) { _dirty = false; return; } const v = vals(); if (Object.values(v).some((x) => typeof x === 'string' && x.trim().length > 2)) DRAFT = { title: _sheetTitle, v, at: Date.now() }; _dirty = false; }
+function sheetOpened(title) { _sheetTitle = title; _dirty = false; if (SHEET_SAVING) { DRAFT = null; return; } if (!DRAFT || DRAFT.title !== title || Date.now() - DRAFT.at > 600000 || !SHEET || !SHEET.onSave) return; const b = $('sheet-body'); if (b) b.insertAdjacentHTML('afterbegin', '<div class="banner" id="draft-offer">You closed this before saving.<button type="button" class="btn sm" data-a="draft-back">Put back what I typed</button></div>'); }
+ACT['draft-back'] = () => { if (!DRAFT) return; for (const e of document.querySelectorAll('#sheet [name]')) { if (!(e.name in DRAFT.v)) continue; if (e.type === 'checkbox') e.checked = !!DRAFT.v[e.name]; else if (e.type !== 'hidden' || !e.value) e.value = DRAFT.v[e.name]; } DRAFT = null; const o = $('draft-offer'); if (o) o.remove(); _dirty = true; };
+if (typeof document !== 'undefined') document.addEventListener('input', (e) => { if (e.target.closest && e.target.closest('#sheet')) _dirty = true; }, true);
+
+// ---------- the screen stays awake on today's stops while there are deliveries left ----------
+let _wake = null;
+async function paintWake() {
+  const want = typeof navigator !== 'undefined' && 'wakeLock' in navigator && document.visibilityState === 'visible' && S.tab === 'stops' && !isWide() && (S.date || today()) === today() && stopsOn(today()).some((s) => !s.f.status);
+  try { if (want && !_wake) { _wake = await navigator.wakeLock.request('screen'); _wake.addEventListener('release', () => { _wake = null; }); } else if (!want && _wake) { const w = _wake; _wake = null; await w.release(); } } catch (_) { _wake = null; }
+}
+if (typeof document !== 'undefined') document.addEventListener('visibilitychange', () => { paintWake(); });

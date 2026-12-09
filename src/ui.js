@@ -122,8 +122,9 @@ function sheet(title, body, o) {
   el.innerHTML = '<div class="sheet' + (o.big ? ' big' : '') + '" role="dialog" aria-label="' + esc(title) + '"><header><h2>' + esc(title) + '</h2><button class="icon-btn" data-a="sheet-close" aria-label="Close">' + ic('x') + '</button></header><div class="body"><div class="form" id="sheet-body">' + body + '</div></div>' +
     (o.onSave || o.onDelete ? '<footer>' + (o.onDelete ? '<button class="btn quiet" style="margin-right:auto;color:var(--bad)" data-a="sheet-delete">Delete</button>' : '') + '<button class="btn" data-a="sheet-close">Cancel</button>' + (o.onSave ? '<button class="btn go" data-a="sheet-save">' + esc(o.saveLabel || 'Save') + '</button>' : '') + '</footer>' : '') + '</div>';
   const first = el.querySelector('[autofocus], .body input:not([type=hidden]), .body textarea'); if (first && isWide()) first.focus();
+  if (typeof sheetOpened === 'function') sheetOpened(title);
 }
-function closeSheet() { const el = $('sheet'); if (el) { el.hidden = true; el.innerHTML = ''; } SHEET = null; return true; }
+function closeSheet() { if (typeof keepDraft === 'function') keepDraft(); const el = $('sheet'); if (el) { el.hidden = true; el.innerHTML = ''; } SHEET = null; return true; }
 function vals() { const o = {}; document.querySelectorAll('#sheet [name]').forEach((e) => { o[e.name] = e.type === 'checkbox' ? e.checked : e.value; }); return o; }
 function field(f, v) {
   const id = 'f-' + f.k, val = v == null ? '' : v;
