@@ -3,6 +3,7 @@ let LOOK = { size: 1, hc: false }, SEEN_BUILD = '';
 const BUILD_NO = '__BUILD__';
 // what changed lately, newest first: shown once after an update
 const WHATS_NEW = [
+  'On PC: Ctrl+K jumps to any screen, tool or record. Drag the edge of a column heading to resize it; tables show their total.',
   'A truck\'s long ECAT list opens as its sections; tap one to see its parts. Parts the customer has bought show when. Pick several and start a quote.',
   'Quotes show the pipeline at the top, mark a price below what the customer last paid, show margin when a part has your cost, and set a follow-up when you copy one to send.',
   'Insights has a Shops and dealer endings screen: switch a shop off, or teach the app an ending.',
@@ -45,13 +46,20 @@ function whatsNew(force) {
 }
 function wireComfort() {
   AFTER_MAIN.push(comfortAfter);
+  // PC tables: drag the edge of a heading to resize its column; the width is remembered per screen
+  document.addEventListener('mousedown', (e) => { const h = e.target.closest && e.target.closest('i.rz'); if (!h) return; e.preventDefault(); e.stopPropagation(); const th = h.parentElement, [tab, i] = h.dataset.rz.split(':'), x0 = e.clientX, w0 = th.getBoundingClientRect().width; let w = w0;
+    const move = (ev) => { w = Math.max(48, Math.round(w0 + ev.clientX - x0)); th.style.width = w + 'px'; }, up = () => { document.removeEventListener('mousemove', move); document.removeEventListener('mouseup', up); if (w !== w0) { S.f['tw_' + tab] = Object.assign({}, S.f['tw_' + tab] || {}, { [i]: w }); saveUi(); } };
+    document.addEventListener('mousemove', move); document.addEventListener('mouseup', up); }, true);
+  document.addEventListener('click', (e) => { if (e.target.closest && e.target.closest('i.rz')) { e.preventDefault(); e.stopPropagation(); } }, true);
+  document.addEventListener('dblclick', (e) => { const h = e.target.closest && e.target.closest('i.rz'); if (!h) return; e.preventDefault(); e.stopPropagation(); const [tab, i] = h.dataset.rz.split(':'), cur = Object.assign({}, S.f['tw_' + tab] || {}); delete cur[i]; S.f['tw_' + tab] = cur; saveUi(); renderMain(); }, true);
+  document.addEventListener('keydown', (e) => { if ((e.ctrlKey || e.metaKey) && !e.altKey && !e.shiftKey && e.key.toLowerCase() === 'k') { e.preventDefault(); e.stopPropagation(); jumpSheet(); } }, true);
   document.addEventListener('contextmenu', (e) => { const dd = e.target.closest && e.target.closest('.kv dd'); if (!dd || e.target.closest('a,button,input,textarea')) return; const t = dd.textContent.trim(); if (!t) return; e.preventDefault(); copyText(t, 'Copied: ' + (t.length > 40 ? t.slice(0, 40) + '…' : t)); });
   document.addEventListener('keydown', (e) => {
     if ((e.ctrlKey || e.metaKey) && !e.altKey && (e.key === '=' || e.key === '+' || e.key === '-' || e.key === '0')) { e.preventDefault(); setLook({ size: e.key === '0' ? 1 : LOOK.size + (e.key === '-' ? -0.05 : 0.05) }); toast('Text size ' + Math.round(LOOK.size * 100) + '%'); return; }
     if (e.key === 'Escape' && e.target.matches && e.target.matches('input[data-i="lf"]') && e.target.value) { e.preventDefault(); e.stopPropagation(); ACT['lf-clear'](e.target); }
   }, true);
   // nearing the end of a long list loads the next stretch by itself, so Show more rarely needs a tap
-  const autoMore = () => { const b = document.querySelector('#main .more-btn, #build-list .more-btn'); if (!b || $('sheet') && $('sheet').hidden === false) return; const r = b.getBoundingClientRect(); if (r.top > 0 && r.top < window.innerHeight + 500) b.click(); };
+  const autoMore = () => { const b = document.querySelector('#main .more-btn, #main button.more, #build-list .more-btn'); if (!b || $('sheet') && $('sheet').hidden === false) return; const r = b.getBoundingClientRect(); if (r.top > 0 && r.top < window.innerHeight + 500) b.click(); };
   let tick = 0; const onScroll = () => { if (tick) return; tick = setTimeout(() => { tick = 0; paintTop(); autoMore(); }, 150); };
   window.addEventListener('scroll', onScroll, { passive: true, capture: true });
   window.addEventListener('online', paintOffline); window.addEventListener('offline', paintOffline);
@@ -131,3 +139,18 @@ Object.assign(ACT, {
   'sfx-edit': (el) => { const k = el.dataset.k; sheet(k ? 'Ending ' + k : 'Add a dealer ending', field({ k: 'sfx', label: 'Ending (three letters)', ph: 'BXW' }, k) + field({ k: 'brand', label: 'Maker', ph: 'Bendix' }, k ? dealerSuffixes()[k] || '' : '') + '<div class="muted small">Leave the maker empty to stop using this ending.</div>', { onSave: (v) => { const s = v.sfx.trim().toUpperCase(); if (!/^[A-Z]{3}$/.test(s)) return 'The ending is three letters'; SFX_USER[s] = v.brand.trim(); DISK.kvSet('sfxUser', SFX_USER); _sfx = null; closeSheet(); renderMain(); toast(v.brand.trim() ? s + ' means ' + v.brand.trim() : s + ' is no longer used'); } }); },
 });
 { const g = TOOL_GROUPS[2][1], row = ['shops', 'Shops and dealer endings', 'Which shops lookups ask, how each has done, and the dealer endings they understand', 'part', 'search']; g.push(row); TOOL_BY_ID.shops = row; }
+
+// ---------- Ctrl+K: jump to any screen, tool or record by typing a few letters ----------
+function jumpItems(q) {
+  const lo = q.trim().toLowerCase(), hit = (s) => !lo || s.toLowerCase().includes(lo), out = [];
+  for (const [id, name] of TABS) if (hit(name)) out.push({ a: 'jump-go', v: 'tab:' + id, t: name, s: 'Screen', k: '' });
+  for (const [, list] of TOOL_GROUPS) for (const [id, name, sub] of list) if (hit(name + ' ' + sub)) out.push({ a: 'jump-go', v: 'tool:' + id, t: name, s: 'Insights', k: '' });
+  for (const [v, name] of [['log', 'Log a visit or call'], ['quote', 'New quote'], ['stop', 'Add a stop'], ['add', 'Add something']]) if (hit(name)) out.push({ a: 'jump-go', v: 'do:' + v, t: name, s: 'Action', k: '' });
+  if (lo.length >= 2) for (const r of searchAll(q, 8)) out.push({ a: 'jump-go', v: 'rec:' + r.t + ':' + (r.t === 'contact' ? r.f.company : r.id), t: titleOf(r), s: [TYPE_LABEL[r.t] || r.t, subOf(r)].filter(Boolean).join('  \u2022  '), k: r.t });
+  return out.slice(0, lo ? 14 : 12);
+}
+const jumpHtml = (q) => { const it = jumpItems(q); return it.length ? it.map((x, i) => '<button class="row' + (i === 0 ? ' on' : '') + '" data-a="' + x.a + '" data-v="' + esc(x.v) + '">' + (x.k ? kico(x.k) : '') + '<span class="grow"><div class="t">' + esc(x.t) + '</div><div class="s">' + esc(x.s) + '</div></span></button>').join('') : '<div class="empty">Nothing by that name.</div>'; };
+function jumpSheet() { sheet('Jump to', '<input class="inp" id="jump-q" data-i="jump" placeholder="A screen, a tool, a customer, a part number" autocomplete="off" autofocus><div class="list" id="jump-list">' + jumpHtml('') + '</div><div class="muted small">Enter opens the first one.</div>'); const i = $('jump-q'); if (i) { i.focus(); i.addEventListener('keydown', (e) => { if (e.key === 'Enter') { e.preventDefault(); const b = document.querySelector('#jump-list .row'); if (b) b.click(); } }); } }
+INPUT.jump = (el) => { const l = $('jump-list'); if (l) l.innerHTML = jumpHtml(el.value); };
+ACT.jump = () => jumpSheet();
+ACT['jump-go'] = (el) => { const [kind, a, b] = el.dataset.v.split(':'); closeSheet(); if (kind === 'tab') go(a); else if (kind === 'tool') { go('insights'); S.tool = a; render(); } else if (kind === 'rec') openRec(a, b); else if (a === 'log') logSheet({}); else if (a === 'quote') quoteSheet(null, {}); else if (a === 'stop') stopSheet(''); else ACT.add(); };

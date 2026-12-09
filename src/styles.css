@@ -480,3 +480,6 @@ button.group.fold { width: 100%; text-align: left; cursor: pointer; } button.gro
 #build-list .row.picked { background: var(--sunk); }
 button.group.fold > span:first-of-type { flex: 1; text-align: left; }
 @media (max-width: 700px) { #build-list .row { flex-wrap: wrap; row-gap: 6px; } #build-list .row > .grow { flex: 1 1 100%; } #build-list .row > .r { margin-right: auto; } }
+
+table.desk th { position: relative; } table.desk th i.rz { position: absolute; right: -3px; top: 0; bottom: 0; width: 8px; cursor: col-resize; z-index: 3; } table.desk th i.rz:hover { background: var(--line); }
+#jump-list { margin-top: 8px; max-height: 52vh; overflow: auto; }
