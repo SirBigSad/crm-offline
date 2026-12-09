@@ -9,6 +9,7 @@ The two lists of 100 (1-100 polish and optimisation, 101-200 workflow and UI/UX)
 - Round 4 and 5 (build 49): 21, 24, 28, 64, 69, 72, 75, 177
 - Round 6 and 7 (build 51): 34, 35, 113, 197
 - Round 8 (build 52): 57, 137, 138, 140
+- Round 9 (build 53): 42, 44, 45
 
 ## Already in the app before the lists
 12, 16, 53, 71, 119, 121, 122, 126, 139, 132, 141, 144, 145, 153 (partly), 155, 181, 185, 167, 173, 183, 190

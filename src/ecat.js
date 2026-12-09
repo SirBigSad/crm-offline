@@ -132,13 +132,39 @@ Object.assign(ACT, {
   'ecat-part': (el) => { const t = DB.get(el.dataset.id), b = (t.f.build || []).find((x) => normPn(x.pn) === normPn(el.dataset.pn)); if (!b) return; const model = [t.f.make, t.f.model].filter(Boolean).join(' '); const p = DB.put('part', null, { pn: b.pn, desc: b.desc, category: b.group || '', fitsModels: model ? [model] : [], src: 'ECAT list for ' + titleOf(t) }); render(); toast('Added to your parts'); return p; },
 });
 // on the truck: its parts as looked up in ECAT. They stay on the truck; a part joins your parts list only with its own button.
+// A long list opens as its sections (like ECAT's own index): tap one to see its parts. Searching looks through all of them.
+const B_FOLD = { id: '', open: new Set() }, B_PICK = { id: '', pns: [] };
 function buildRows(t) {
   const build = t.f.build || [], words = (S.f.bq || '').toLowerCase().split(/\s+/).filter(Boolean), ix = partIndex(), flat = (x) => x.replace(/[^a-z0-9]/g, '');
-  const rows = build.filter((b) => { const text = (b.pn + ' ' + b.desc + ' ' + b.group + ' ' + (b.where || '')).toLowerCase(), f = flat(text); return words.every((w) => text.includes(w) || (flat(w).length >= 3 && f.includes(flat(w)))); }); let last = null;
-  return (rows.length ? rows.slice(0, S.limit).map((b) => { const g = b.group !== last ? '<div class="group"><span>' + esc((last = b.group) || 'Parts') + '</span></div>' : '', p = ix.byPn.get(normPn(b.pn));
-    return g + '<div class="row">' + (p ? '<button class="grow" data-a="open" data-t="part" data-id="' + p.id + '">' : '<span class="grow">') + '<div class="t pn">' + esc(b.pn) + '</div><div class="s two">' + esc(b.desc + (b.where ? '  (' + b.where.toLowerCase() + ')' : '')) + '</div>' + (p ? '</button>' : '</span>') + '<span class="r">' + (b.qty > 1 ? '<span class="num">×' + b.qty + '</span> ' : '') + (p ? (p.f.price ? '<span class="num">' + money(p.f.price) + '</span>' : pill('in your parts', 'ok')) : '') + '</span>' + (p ? '' : '<button class="btn sm" data-a="ecat-part" data-id="' + t.id + '" data-pn="' + esc(b.pn) + '" title="Add this one to your parts list">' + ic('plus') + '<span>Add to my parts</span></button>') + '<button class="icon-btn" data-a="ecat-drop" data-id="' + t.id + '" data-pn="' + esc(b.pn) + '" aria-label="Take off the list" title="Take off this truck\'s list">' + ic('x') + '</button></div>'; }).join('') + (rows.length > S.limit ? '<button class="more-btn" data-a="build-more">Show more (' + (rows.length - S.limit) + ' left)</button>' : '') : '<div class="empty">Nothing on this truck matches “' + esc(S.f.bq || '') + '”.</div>') +
-    '<div class="group"><span>' + (words.length ? rows.length + ' of ' + build.length + ' match' : build.length + ' on this truck') + '</span></div>';
+  if (B_FOLD.id !== t.id) { B_FOLD.id = t.id; B_FOLD.open = new Set(); } if (B_PICK.id !== t.id) { B_PICK.id = t.id; B_PICK.pns = []; }
+  const rows = build.filter((b) => { const text = (b.pn + ' ' + b.desc + ' ' + b.group + ' ' + (b.where || '')).toLowerCase(), f = flat(text); return words.every((w) => text.includes(w) || (flat(w).length >= 3 && f.includes(flat(w)))); });
+  const counts = new Map(); for (const b of rows) counts.set(b.group || '', (counts.get(b.group || '') || 0) + 1);
+  const folding = !words.length && build.length > 150 && counts.size > 1, mine = t.f.company ? ix.sold : null, bought = (pn) => { if (!mine) return null; const a = (mine.get(normPn(pn)) || []).filter((x) => x.company === t.f.company); return a.length ? a.reduce((m, x) => (String(x.date || '') > String(m.date || '') ? x : m), a[0]) : null; };
+  let last = null, shown = 0, left = 0, out = '';
+  for (const b of rows) {
+    const gk = b.group || '';
+    if (gk !== last) { last = gk; const isOpen = !folding || B_FOLD.open.has(gk); out += folding ? '<button class="group fold' + (isOpen ? ' open' : '') + '" data-a="bgroup" data-g="' + esc(gk) + '"><span>' + esc(gk || 'Parts') + '</span><span>' + counts.get(gk) + '</span></button>' : '<div class="group"><span>' + esc(gk || 'Parts') + '</span></div>'; }
+    if (folding && !B_FOLD.open.has(gk)) continue;
+    if (shown >= S.limit) { left++; continue; } shown++;
+    const p = ix.byPn.get(normPn(b.pn)), was = bought(b.pn), picked = B_PICK.pns.includes(b.pn);
+    out += '<div class="row' + (picked ? ' picked' : '') + '">' + (p ? '<button class="grow" data-a="open" data-t="part" data-id="' + p.id + '">' : '<span class="grow">') + '<div class="t pn">' + esc(b.pn) + '</div><div class="s two">' + esc(b.desc + (b.where ? '  (' + b.where.toLowerCase() + ')' : '')) + '</div>' + (p ? '</button>' : '</span>') +
+      '<span class="r">' + (b.qty > 1 ? '<span class="num">×' + b.qty + '</span> ' : '') + (was ? pill('bought ' + niceDate(was.date), 'ok') : p ? (p.f.price ? '<span class="num">' + money(p.f.price) + '</span>' : pill('in your parts', 'ok')) : '') + '</span>' +
+      '<button class="btn sm' + (picked ? ' ink' : '') + '" data-a="bpick" data-id="' + t.id + '" data-pn="' + esc(b.pn) + '" title="Pick this part for a quote">' + (picked ? ic('check') : '') + '<span>Quote</span></button>' +
+      (p ? '' : '<button class="btn sm" data-a="ecat-part" data-id="' + t.id + '" data-pn="' + esc(b.pn) + '" title="Add this one to your parts list">' + ic('plus') + '<span class="wide-only">Add to my parts</span><span class="narrow-only">My parts</span></button>') +
+      '<button class="icon-btn" data-a="ecat-drop" data-id="' + t.id + '" data-pn="' + esc(b.pn) + '" aria-label="Take off the list" title="Take off this truck\'s list">' + ic('x') + '</button></div>';
+  }
+  const bar = B_PICK.pns.length ? '<div class="picked-bar bar"><b>' + B_PICK.pns.length + ' picked</b><span class="grow"></span><button class="btn sm" data-a="bpick-clear">Clear</button><button class="btn sm ink" data-a="bquote" data-id="' + t.id + '">' + ic('quote') + 'Start a quote</button></div>' : '';
+  return bar + (rows.length ? out + (left ? '<button class="more-btn" data-a="build-more">Show more (' + left + ' left)</button>' : '') : '<div class="empty">Nothing on this truck matches “' + esc(S.f.bq || '') + '”.</div>') +
+    '<div class="group"><span>' + (words.length ? rows.length + ' of ' + build.length + ' match' : build.length + ' on this truck' + (folding ? ', in ' + counts.size + ' sections' : '')) + '</span>' + (folding ? '<button class="btn sm quiet" data-a="bgroup-all">' + (B_FOLD.open.size ? 'Close all' : 'Open all') + '</button>' : '') + '</div>';
 }
+const redrawBuild = () => { const t = S.sel && DB.get(S.sel.id), box = $('build-list'); if (t && box) box.innerHTML = buildRows(t); };
+Object.assign(ACT, {
+  bgroup: (el) => { const g = el.dataset.g; if (B_FOLD.open.has(g)) B_FOLD.open.delete(g); else B_FOLD.open.add(g); redrawBuild(); },
+  'bgroup-all': () => { const t = S.sel && DB.get(S.sel.id); if (!t) return; if (B_FOLD.open.size) B_FOLD.open.clear(); else for (const b of t.f.build || []) B_FOLD.open.add(b.group || ''); S.limit = Math.max(S.limit, 300); redrawBuild(); },
+  bpick: (el) => { const pn = el.dataset.pn; B_PICK.pns = B_PICK.pns.includes(pn) ? B_PICK.pns.filter((x) => x !== pn) : B_PICK.pns.concat([pn]); redrawBuild(); },
+  'bpick-clear': () => { B_PICK.pns = []; redrawBuild(); },
+  bquote: (el) => { const t = DB.get(el.dataset.id); if (!t) return; const by = new Map((t.f.build || []).map((b) => [b.pn, b])), ix = partIndex(), lines = B_PICK.pns.map((pn) => { const b = by.get(pn) || {}, p = ix.byPn.get(normPn(pn)); return { pn, desc: (p && p.f.desc) || b.desc || '', qty: b.qty || 1, price: (p && p.f.price) || '' }; }); B_PICK.pns = []; quoteSheet(null, { company: t.f.company || '', title: titleOf(t), lines }); },
+});
 ACT['build-more'] = () => { S.limit += 300; const t = S.sel && DB.get(S.sel.id), box = $('build-list'); if (t && box) box.innerHTML = buildRows(t); };
 // the find box redraws only the list under it, so typing keeps its place
 INPUT.bq = (el) => { S.f.bq = el.value; S.limit = 120; const t = S.sel && DB.get(S.sel.id), box = $('build-list'); if (t && box) box.innerHTML = buildRows(t); };
@@ -150,7 +176,7 @@ SECTIONS.truck.push((t) => {
   const build = t.f.build || [], added = build.length ? ecatAdded().length : 0, junk = build.length ? ecatJunk(t).length : 0;
   return '<section class="col" style="gap:8px"><div class="bar"><h2 class="grow">Parts on this truck <span class="muted">' + build.length + '</span></h2><button class="btn sm" data-a="ecat-add" data-id="' + t.id + '">' + ic('plus') + 'Add from ECAT</button></div>' +
     (!build.length ? '<div class="muted small">Look this truck up in ECAT, print its parts list to a PDF and add it here. The app then knows what this truck takes, and search by truck finds it.</div>' :
-      (added ? '<div class="banner"><span class="grow">' + added + ' parts from ECAT lists are in your parts list and have never been sold.</span><button class="btn sm" data-a="ecat-unadd">Take them out of my parts</button></div>' : '') +
+      (added ? '<div class="banner"><span class="grow">' + added + (added === 1 ? ' part from an ECAT list is' : ' parts from ECAT lists are') + ' in your parts list and ' + (added === 1 ? 'has' : 'have') + ' never been sold.</span><button class="btn sm" data-a="ecat-unadd">Take them out of my parts</button></div>' : '') +
       (junk ? '<div class="banner"><span class="grow">' + junk + ' of these do not look like real part numbers (codes, dates, placeholders).</span><button class="btn sm" data-a="ecat-tidy" data-id="' + t.id + '">Remove those</button></div>' : '') +
       '<input class="inp" data-i="bq" id="bq" value="' + esc(S.f.bq || '') + '" placeholder="Find a part on this truck, such as air filter" aria-label="Find a part on this truck" autocomplete="off">' +
       '<div class="list" id="build-list">' + buildRows(t) + '</div>' +
