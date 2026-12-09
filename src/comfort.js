@@ -84,3 +84,12 @@ TOOL.devhealth = () => {
     '<h2>What is stored here</h2>' + kv(rows) + '<div class="row-btns"><button class="btn" data-a="whats-new">What\'s new in this build</button></div>';
 };
 { const g = TOOL_GROUPS[TOOL_GROUPS.length - 1][1], row = ['devhealth', 'Health check', 'Storage, sync, and anything that needs a look on this device', 'ins', 'check']; g.push(row); TOOL_BY_ID.devhealth = row; }
+
+// ---------- follow-ups: move to a later day in one tap, or note that nobody answered ----------
+function fuMove(id, to, note) { const r = DB.get(id); if (!r) return; const was = r.f.followUp; DB.put('activity', id, { followUp: to }); let made = null; if (note) made = DB.put('activity', null, { type: 'Call', text: note, company: r.f.company || '', date: today() }); closeSheet(); render(); toast((note ? 'Noted. ' : '') + 'Moved to ' + relDay(to), () => { DB.put('activity', id, { followUp: was }); if (made) DB.del(made.id); render(); }); }
+Object.assign(ACT, {
+  'fu-later': (el) => { const r = DB.get(el.dataset.id); if (!r) return; const from = String(r.f.followUp || today()).slice(0, 10) < today() ? today() : String(r.f.followUp).slice(0, 10), b = (n, l) => '<button class="tile" data-a="fu-move" data-id="' + r.id + '" data-to="' + shiftDate(from, n) + '">' + ic('next') + l + '</button>';
+    sheet('Move this follow-up', '<div class="muted">' + esc([coName(r.f.company), r.f.text || r.f.type].filter(Boolean).join(': ').slice(0, 120)) + '</div><div class="tiles">' + b(1, 'Tomorrow') + b(3, 'In 3 days') + b(7, 'In a week') + b(14, 'In 2 weeks') + '<button class="tile" data-a="fu-noanswer" data-id="' + r.id + '" data-to="' + shiftDate(from, 1) + '">' + ic('phone') + 'Called, no answer</button></div>' + field({ k: 'to', label: 'Or pick a day', type: 'date' }, ''), { saveLabel: 'Move', onSave: (v) => { if (!v.to) return 'Pick a day, or tap one of the buttons'; fuMove(r.id, v.to); } }); },
+  'fu-move': (el) => fuMove(el.dataset.id, el.dataset.to),
+  'fu-noanswer': (el) => fuMove(el.dataset.id, el.dataset.to, 'Called, no answer'),
+});
