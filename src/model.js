@@ -169,7 +169,12 @@ async function locateCompany(id) {
 }
 
 // ---------- search across everything ----------
-const SEARCH = [['company', (f) => [f.name, f.city, f.phone, f.account, f.address]], ['contact', (f) => [f.name, f.phone, f.email, f.role]], ['part', (f) => [f.pn, f.desc, f.aka, f.brand, f.xref]], ['invoice', (f) => [f.number]], ['quote', (f) => [f.title]], ['truck', (f) => [f.vin, f.unit, f.make, f.model]], ['note', (f) => [f.text]], ['activity', (f) => [f.text]]];
+const SEARCH = [['company', (f) => [f.name, f.city, f.phone, f.account, f.address]], ['contact', (f) => [f.name, f.phone, f.email, f.role]], ['part', (f) => [f.pn, f.desc, f.aka, f.brand, f.xref]], ['invoice', (f) => [f.number]], ['quote', (f) => [f.title]], ['truck', (f) => [f.vin, f.unit, f.make, f.model]], ['note', (f) => [f.text]], ['activity', (f) => [f.text]],
+  // what you know: knowledge pages and your other lists, but never the logins list
+  ['misc', (f) => /login|password/i.test(f.db || '') ? [] : [f.name, f.notes].concat(Object.values(f.x || {}).filter((v) => typeof v === 'string'))]];
+// a few words around the place a search matched, for results whose title does not show why they are there
+function snip(text, q, n) { const t = String(text || '').replace(/\s+/g, ' '), lo = t.toLowerCase(); let at = -1; for (const w of String(q || '').toLowerCase().split(/\s+/).filter(Boolean)) { at = lo.indexOf(w); if (at >= 0) break; } if (at < 0) return ''; n = n || 90; const a = Math.max(0, at - Math.round(n / 3)); return (a ? '\u2026' : '') + t.slice(a, a + n).trim() + (a + n < t.length ? '\u2026' : ''); }
+function whyMatch(r, q) { const shown = (titleOf(r) + ' ' + subOf(r)).toLowerCase(), words = String(q || '').toLowerCase().split(/\s+/).filter(Boolean); if (!words.length || words.every((w) => shown.includes(w))) return ''; const fn = (SEARCH.find((x) => x[0] === r.t) || [])[1]; if (!fn) return ''; for (const part of fn(r.f).filter(Boolean)) { const s = snip(part, words.filter((w) => !shown.includes(w)).join(' '), 80); if (s) return s; } return ''; }
 let _sRev = -1, _sIdx = null;
 function searchAll(q, limit) {
   q = q.trim().toLowerCase(); if (!q) return [];
@@ -184,9 +189,9 @@ function searchAll(q, limit) {
   }
   return out.sort((a, b) => a.score - b.score).slice(0, limit || 40).map((x) => x.r);
 }
-function titleOf(r) { const f = r.f; switch (r.t) { case 'company': case 'contact': case 'login': return f.name || 'Unnamed'; case 'part': return f.pn || 'Part'; case 'invoice': return f.number || 'Invoice'; case 'quote': return f.title || 'Quote'; case 'truck': return [f.year, f.make, f.model].filter(Boolean).join(' ') || f.vin || 'Truck'; case 'stop': return f.name || 'Stop'; default: return f.text || f.type || r.t; } }
-function subOf(r) { const f = r.f; switch (r.t) { case 'company': return [f.city, f.type].filter(Boolean).join(', '); case 'contact': return [f.role, coName(f.company)].filter(Boolean).join(', '); case 'part': return f.desc || ''; case 'invoice': return [coName(f.company), niceDate(f.date), money(f.total)].filter(Boolean).join('  '); case 'quote': return [coName(f.company), f.status || 'Open', money(f.total)].filter(Boolean).join('  '); case 'truck': return [coName(f.company), f.unit ? 'Unit ' + f.unit : '', f.vin].filter(Boolean).join('  '); case 'activity': return [f.type, coName(f.company), niceDate(f.date)].filter(Boolean).join('  '); default: return coName(f.company); } }
-const TYPE_LABEL = { company: 'Customer', contact: 'Contact', part: 'Part', invoice: 'Invoice', quote: 'Quote', truck: 'Truck', note: 'Note', activity: 'Log', stop: 'Stop', core: 'Core' };
+function titleOf(r) { const f = r.f; switch (r.t) { case 'company': case 'contact': case 'login': return f.name || 'Unnamed'; case 'part': return f.pn || 'Part'; case 'invoice': return f.number || 'Invoice'; case 'quote': return f.title || 'Quote'; case 'truck': return [f.year, f.make, f.model].filter(Boolean).join(' ') || f.vin || 'Truck'; case 'stop': return f.name || 'Stop'; case 'misc': return f.name || 'Untitled'; default: return f.text || f.type || r.t; } }
+function subOf(r) { const f = r.f; switch (r.t) { case 'misc': return f.db || ''; case 'company': return [f.city, f.type].filter(Boolean).join(', '); case 'contact': return [f.role, coName(f.company)].filter(Boolean).join(', '); case 'part': return f.desc || ''; case 'invoice': return [coName(f.company), niceDate(f.date), money(f.total)].filter(Boolean).join('  '); case 'quote': return [coName(f.company), f.status || 'Open', money(f.total)].filter(Boolean).join('  '); case 'truck': return [coName(f.company), f.unit ? 'Unit ' + f.unit : '', f.vin].filter(Boolean).join('  '); case 'activity': return [f.type, coName(f.company), niceDate(f.date)].filter(Boolean).join('  '); default: return coName(f.company); } }
+const TYPE_LABEL = { company: 'Customer', contact: 'Contact', part: 'Part', invoice: 'Invoice', quote: 'Quote', truck: 'Truck', note: 'Note', activity: 'Log', stop: 'Stop', core: 'Core', misc: 'Knowledge' };
 
 // ---------- tidy-up helpers ----------
 function dupGroups() {

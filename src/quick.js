@@ -17,14 +17,19 @@ function autoUndo() { const mine = JOURNAL.filter((e) => { const r = DB.raw ? DB
 // ---------- recently opened ----------
 let RECENT = [];
 function noteRecent(t, id) { if (t === 'day' || !id) return; RECENT = [{ t, id }].concat(RECENT.filter((r) => r.id !== id)).slice(0, 10); if (DISK) DISK.kvSet('recent', RECENT); }
-function recentHtml() { const rows = RECENT.map((x) => DB.get(x.id)).filter(Boolean).slice(0, 8); return rows.length ? '<section class="col" style="gap:8px"><h2>Recently opened</h2><div class="list">' + rows.map((r) => row(r.t, r.id, titleOf(r), subOf(r), '<span class="muted small">' + (TYPE_LABEL[r.t] || r.t) + '</span>', kico(r.t))).join('') + '</div></section>' : '<div class="list"><div class="empty">Type a name, a part number, an invoice number or a VIN. What you open will be listed here for next time.</div></div>'; }
+let RECENT_Q = [];
+// the last few searches that led somewhere, offered again when the search box is empty
+function rememberSearch(q) { q = String(q || '').trim(); if (q.length < 2) return; RECENT_Q = [q].concat(RECENT_Q.filter((x) => x.toLowerCase() !== q.toLowerCase())).slice(0, 8); if (DISK) DISK.kvSet('recentQ', RECENT_Q); }
+const recentQHtml = () => RECENT_Q.length ? '<div class="chips">' + RECENT_Q.map((q) => '<button class="chip" data-a="q-set" data-v="' + esc(q) + '">' + ic('search') + esc(q) + '</button>').join('') + '</div>' : '';
+ACT['q-set'] = (el) => { S.q = el.dataset.v; S.sel = null; S.stack = []; S.limit = 120; render(); const i = $('q'); if (i) i.value = S.q; };
+function recentHtml() { const rows = RECENT.map((x) => DB.get(x.id)).filter(Boolean).slice(0, 8); return recentQHtml() + (rows.length ? '<section class="col" style="gap:8px"><h2>Recently opened</h2><div class="list">' + rows.map((r) => row(r.t, r.id, titleOf(r), subOf(r), '<span class="muted small">' + (TYPE_LABEL[r.t] || r.t) + '</span>', kico(r.t))).join('') + '</div></section>' : '<div class="list"><div class="empty">Type a name, a part number, an invoice number or a VIN. What you open will be listed here for next time.</div></div>'); }
 
 // ---------- each screen remembers where you were ----------
 const SCROLL = {}; let _uiT = 0;
 function rememberPlace() { const m = $('main'); if (m && !S.q) SCROLL[S.tab + '|' + (S.tool || '')] = m.scrollTop; }
 function restorePlace() { const m = $('main'), y = SCROLL[S.tab + '|' + (S.tool || '')]; if (m && y) m.scrollTop = y; }
 function saveUi() { clearTimeout(_uiT); _uiT = setTimeout(() => { if (DISK) DISK.kvSet('ui', { at: Date.now(), tab: S.tab, f: S.f, month: S.month, stopsView: S.stopsView }); }, 250); }
-async function loadUi() { try { RECENT = (await DISK.kvGet('recent')) || []; const u = await DISK.kvGet('ui'); if (!u) return; if (u.f) Object.assign(S.f, u.f, { hist: '' }); if (u.stopsView) S.stopsView = u.stopsView; if (u.month) S.month = u.month; if (u.tab && Date.now() - u.at < 20 * 60000 && TABS.some((t) => t[0] === u.tab)) S.tab = u.tab; } catch (_) {} }   // back within 20 minutes: same screen; later: Today
+async function loadUi() { try { RECENT = (await DISK.kvGet('recent')) || []; RECENT_Q = ((await DISK.kvGet('recentQ')) || []).filter((x) => typeof x === 'string'); const u = await DISK.kvGet('ui'); if (!u) return; if (u.f) Object.assign(S.f, u.f, { hist: '' }); if (u.stopsView) S.stopsView = u.stopsView; if (u.month) S.month = u.month; if (u.tab && Date.now() - u.at < 20 * 60000 && TABS.some((t) => t[0] === u.tab)) S.tab = u.tab; } catch (_) {} }   // back within 20 minutes: same screen; later: Today
 
 // ---------- press and hold (or right-click) a row for its quick menu ----------
 function quickItems(r) {

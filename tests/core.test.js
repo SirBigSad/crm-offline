@@ -229,7 +229,7 @@ const blockB = blockA.then(async () => {
 }).catch((e) => { console.error(e); process.exit(1); });
 
 // ---------- a stamp across an invoice, the short ways to bring knowledge in from Notion ----------
-blockB.then(async () => {
+const blockC = blockB.then(async () => {
   assert.equal(X.unstamp('GASKET CCCC AAA SSSSS HH HH CC CC AA AA SS SS HH HH').trim(), 'GASKET');
   assert.equal(X.unstamp('CLAMP SS 4 IN'), 'CLAMP SS 4 IN'); assert.equal(X.unstamp('BATTERY AAA 4 PK'), 'BATTERY AAA 4 PK'); assert.equal(X.unstamp('A B C plan'), 'A B C plan');
   assert.equal(X.unstamp('GASKET\nCCCC AAA SSSSS\nSEAL').split('\n').length, 3);
@@ -266,4 +266,13 @@ blockB.then(async () => {
   { const st = X.Clock.at(5000, 'notion'); d3.merge({ id: 'realid1', t: 'misc', f: { db: 'Industry Knowledge', name: 'Roppell (Fort Wayne), radiators', notes: 'Ask for Ronda.' }, m: { db: st, name: st, notes: st } }, true); } assert.equal(X.foldTwins(), 1);
   const left = d3.all('misc').filter((m) => /Roppell/.test(m.f.name)); assert.equal(left.length, 1); assert.equal(left[0].id, 'realid1'); assert.equal(left[0].f.x.Topic, 'suppliers'); assert.equal(left[0].f.notes, 'Ask for Ronda.');
   ok('A stamp across an invoice is dropped from descriptions; a Notion export fills in knowledge without touching your words; unchanged Notion pages are not read twice');
+}).catch((e) => { console.error(e); process.exit(1); });
+
+blockC.then(async () => {
+  const d = new X.Store('sr', new X.MemDisk()); X.setDB(d);
+  d.put('misc', null, { db: 'Industry Knowledge', name: 'Watson & Chalin lift axles', notes: 'Their tech line answers fast. Ask for the SL-1190 drawing when ordering bushings.', x: { Topic: 'suppliers' } });
+  d.put('misc', null, { db: 'Logins', name: 'Supplier portal', notes: 'hunter2 bushings' });
+  const res = X.searchAll('bushings', 20); assert.equal(res.length, 1); assert.equal(X.titleOf(res[0]), 'Watson & Chalin lift axles');
+  assert.match(X.whyMatch(res[0], 'bushings'), /when ordering bushings/); assert.equal(X.whyMatch(res[0], 'watson'), ''); assert.equal(X.snip('abc', 'zzz'), '');
+  ok('Search reaches knowledge pages and shows the words that matched; the logins list is never searched');
 }).catch((e) => { console.error(e); process.exit(1); });
