@@ -266,7 +266,7 @@ async function syncNow(loud) {
   if (!SY) { if (loud) { go('settings'); toast('Set up sync to share between phone and PC'); } return; }
   if (typeof navigator !== 'undefined' && navigator.onLine === false) { if (loud) toast('No connection. Changes are saved here and will send later.'); return; }
   const p = SY.run((m) => { syncNote = m; paintChip(); }); paintChip();
-  const r = await p; syncNote = ''; paintChip();
+  const r = await p; syncNote = ''; paintChip(); if (typeof syncRetry === 'function') syncRetry(r, loud);
   if (r.ok && r.got) { tidyDemo(); autoLinkSoon(300); renderSoon(); }
   if (loud) toast(r.ok ? (r.got || r.sent ? 'Synced. ' + r.sent + ' sent, ' + r.got + ' received.' : 'Everything is up to date') : r.error);
   return r;

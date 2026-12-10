@@ -3,6 +3,7 @@ let LOOK = { size: 1, hc: false, dense: false, zebra: false }, SEEN_BUILD = '';
 const BUILD_NO = '__BUILD__';
 // what changed lately, newest first: shown once after an update
 const WHATS_NEW = [
+  'A new customer or contact can be filled in from pasted text. A failed sync retries by itself. Price checks keep the largest clean picture and show which shop they are asking.',
   'PC: a menu bar with every screen and action, and holding Alt shows the shortcut for each thing. Double-click a detail to edit that field.',
   'Forms point at the field that needs fixing. Logging a visit has one-tap outcomes. Press and hold a tab to reopen the last record you had there.',
   'Quotes: save a quote as a template, and add a customer\'s usual parts with one tap each. Cores show the ones that came back and the invoice that returned them.',
@@ -133,7 +134,7 @@ Object.assign(ACT, {
 // ---------- a form closed by accident: what you typed is kept for ten minutes and offered back when the same form opens again ----------
 let SHEET_SAVING = false, DRAFT = null, _dirty = false, _sheetTitle = '';
 function keepDraft() { if (typeof SHEET === 'undefined' || !SHEET || !SHEET.onSave || SHEET_SAVING || !_dirty || !$('sheet') || $('sheet').hidden) { _dirty = false; return; } const v = vals(); if (Object.values(v).some((x) => typeof x === 'string' && x.trim().length > 2)) DRAFT = { title: _sheetTitle, v, at: Date.now() }; _dirty = false; }
-function sheetOpened(title) { _sheetTitle = title; _dirty = false; if (title === 'Log it' || title === 'Edit log') setTimeout(logHelp, 0); if (title === 'New quote' || title === 'Edit quote') setTimeout(quoteHelp, 0); if (SHEET_SAVING) { DRAFT = null; return; } if (!DRAFT || DRAFT.title !== title || Date.now() - DRAFT.at > 600000 || !SHEET || !SHEET.onSave) return; const b = $('sheet-body'); if (b) b.insertAdjacentHTML('afterbegin', '<div class="banner" id="draft-offer">You closed this before saving.<button type="button" class="btn sm" data-a="draft-back">Put back what I typed</button></div>'); }
+function sheetOpened(title) { _sheetTitle = title; _dirty = false; if (/^New (customer|contact)$/.test(title)) setTimeout(cardHelp, 0); if (title === 'Log it' || title === 'Edit log') setTimeout(logHelp, 0); if (title === 'New quote' || title === 'Edit quote') setTimeout(quoteHelp, 0); if (SHEET_SAVING) { DRAFT = null; return; } if (!DRAFT || DRAFT.title !== title || Date.now() - DRAFT.at > 600000 || !SHEET || !SHEET.onSave) return; const b = $('sheet-body'); if (b) b.insertAdjacentHTML('afterbegin', '<div class="banner" id="draft-offer">You closed this before saving.<button type="button" class="btn sm" data-a="draft-back">Put back what I typed</button></div>'); }
 ACT['draft-back'] = () => { if (!DRAFT) return; for (const e of document.querySelectorAll('#sheet [name]')) { if (!(e.name in DRAFT.v)) continue; if (e.type === 'checkbox') e.checked = !!DRAFT.v[e.name]; else if (e.type !== 'hidden' || !e.value) e.value = DRAFT.v[e.name]; } DRAFT = null; const o = $('draft-offer'); if (o) o.remove(); _dirty = true; };
 if (typeof document !== 'undefined') document.addEventListener('input', (e) => { if (e.target.closest && e.target.closest('#sheet')) _dirty = true; }, true);
 
@@ -299,3 +300,21 @@ if (typeof document !== 'undefined') document.addEventListener('contextmenu', (e
 
 // ---------- hold Alt on PC to see the shortcut for each thing ----------
 function wireHints() { const show = (on) => document.documentElement.classList.toggle('hints', on); document.addEventListener('keydown', (e) => { if (e.key === 'Alt' && isWide()) { [...document.querySelectorAll('#rail [data-a="go"][data-tab]')].slice(0, 9).forEach((b, i) => { b.dataset.hint = String(i + 1); }); const add = document.querySelector('[data-a="add"]'); if (add) add.dataset.hint = 'N'; const q = $('q'); if (q && q.parentElement) q.parentElement.dataset.hint = '/'; show(true); } }); document.addEventListener('keyup', (e) => { if (e.key === 'Alt') show(false); }); window.addEventListener('blur', () => show(false)); }
+
+// ---------- a failed sync tries again by itself, a little later each time, without bothering you ----------
+let _retryN = 0, _retryT = 0;
+function syncRetry(r, loud) { clearTimeout(_retryT); if (!r || r.ok) { _retryN = 0; return; } if (typeof navigator !== 'undefined' && navigator.onLine === false) return; if (/key|token|repository|401|403|404/i.test(String(r.error || ''))) return;      // a wrong key will not fix itself
+  const wait = [30, 120, 300, 900][Math.min(_retryN, 3)] * 1000; _retryN++; _retryT = setTimeout(() => { if (typeof SY !== 'undefined' && SY && !SY.busy) syncNow(); }, wait); }
+// a thin line across the top while a sync is running
+function paintSyncBar() { let b = $('syncbar'); const on = typeof SY !== 'undefined' && SY && SY.busy; if (!b && on) { b = document.createElement('div'); b.id = 'syncbar'; document.body.appendChild(b); } if (b) b.hidden = !on; }
+if (typeof document !== 'undefined') setInterval(paintSyncBar, 700);
+
+// ---------- a new customer or contact from a pasted signature, business card text or email footer ----------
+function readCard(text) { const t = String(text || '').replace(/\r/g, ''), lines = t.split('\n').map((l) => l.trim()).filter(Boolean), out = {};
+  const em = /[A-Z0-9._%+-]+@[A-Z0-9.-]+\.[A-Z]{2,}/i.exec(t); if (em) out.email = em[0];
+  const ph = /(?:\+?1[\s.-]?)?\(?\d{3}\)?[\s.-]?\d{3}[\s.-]?\d{4}/.exec(t); if (ph) out.phone = ph[0].trim();
+  const csz = /^(.*?),?\s+([A-Z]{2})\.?\s+(\d{5})(?:-\d{4})?$/; for (let i = 0; i < lines.length; i++) { const m = csz.exec(lines[i]); if (!m) continue; const parts = m[1].split(',').map((x) => x.trim()).filter(Boolean); out.city = parts.pop() || ''; out.state = m[2]; out.zip = m[3]; if (parts.length) out.address = parts.join(', '); else if (i > 0 && /^\d+\s+\S/.test(lines[i - 1])) out.address = lines[i - 1]; break; }
+  const plain = lines.filter((l) => l !== out.address && !csz.test(l) && !(out.email && l.includes(out.email)) && !(ph && l.includes(ph[0])) && !/^(www\.|https?:)/i.test(l));
+  if (plain[0]) out.name = plain[0].replace(/^(name|company)\s*:\s*/i, ''); if (plain[1] && plain[1].length < 40 && !/\d{3}/.test(plain[1])) out.role = plain[1]; out.org = plain.find((l) => /\b(llc|inc|corp|ltd|co|company|trucking|hauling|transport|transportation|logistics|farms?|excavating|aggregates|leasing|lines|express|services?|equipment)\b\.?/i.test(l)) || ''; return out; }
+function cardHelp() { const b = $('sheet-body'); if (!b || $('card-paste')) return; b.insertAdjacentHTML('afterbegin', '<details id="card-paste"><summary class="btn sm quiet" style="display:inline-flex">Paste their details instead of typing</summary><textarea data-i="card" class="inp" style="min-height:90px;margin-top:6px" placeholder="Paste a signature, an email footer or the text of a business card"></textarea></details>'); }
+INPUT.card = (el) => { const c = readCard(el.value); let n = 0; if (_sheetTitle === 'New customer' && c.org) c.name = c.org; for (const k of ['name', 'phone', 'email', 'address', 'city', 'state', 'zip', 'role']) { const f = document.querySelector('#sheet [name="' + k + '"]'); if (f && c[k] && (!f.value || f.dataset.card)) { f.value = c[k]; f.dataset.card = '1'; n++; } } _dirty = true; };

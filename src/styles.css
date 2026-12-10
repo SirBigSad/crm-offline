@@ -504,3 +504,7 @@ html.zebra .list > .row:nth-child(even), html.zebra table.desk tbody tr:nth-chil
 .form-err { margin: 0 16px 8px; padding: 8px 12px; border-radius: var(--r); background: var(--bad-bg); color: var(--bad); font-weight: 600; }
 #sheet input.bad, #sheet textarea.bad, #sheet select.bad { border-color: var(--bad); box-shadow: 0 0 0 1px var(--bad) inset; }
 html.hints [data-hint] { position: relative; } html.hints [data-hint]::before { content: attr(data-hint); position: absolute; left: 2px; top: 2px; z-index: 5; min-width: 16px; padding: 0 4px; border-radius: 4px; background: var(--ink); color: var(--surface); font: 600 11px/16px var(--body); text-align: center; }
+
+#syncbar { position: fixed; left: 0; right: 0; top: 0; height: 3px; z-index: 70; background: linear-gradient(90deg, transparent, var(--k-company), transparent); background-size: 40% 100%; background-repeat: no-repeat; animation: syncrun 1.1s linear infinite; pointer-events: none; }
+@keyframes syncrun { from { background-position: -40% 0; } to { background-position: 140% 0; } }
+@media (prefers-reduced-motion: reduce) { #syncbar { animation: none; background: var(--k-company); opacity: .6; } }
