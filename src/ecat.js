@@ -63,26 +63,36 @@ function parseEcat(text) {
   // ECAT's Chassis Print: a section heading is a code and a title on one line ("2820-443-B17 REAR SERVICE/SPRING BRAKE CHAMBER FTGS");
   // a part is a part number at the left, then a wide gap, its description, and the quantity at the far right;
   // everything else (the italic lines, even ones that start with a number like "G97-1093 VALVE BRKT INSLT") is a note.
-  const HEAD = /^\s*(\d{4}-\d{3}-[A-Z0-9]{2,4})\s(\S.*)$/, gapAfter = (r, t) => { const nx = r.toks.find((x) => x.at > t.at); return nx ? nx.at - t.end : 0; };
+  const HEAD = /^\s*(\d{4}-[A-Z0-9]{3}-[A-Z0-9]{2,4})\s(\S.*)$/, gapAfter = (r, t) => { const nx = r.toks.find((x) => x.at > t.at); return nx ? nx.at - t.end : 0; };
   const chassis = rows.some((r) => HEAD.test(r.raw) && gapAfter(r, r.toks[0]) < 2), columnar = chassis || rows.filter((r) => { const c = cand(r); return c.length && r.toks[0] === c[0] && gapAfter(r, c[0]) >= 2; }).length >= 2;
   // when nearly every part line ends in a small whole number, that number is the quantity even if the gap before it came out narrow
   const partLines = columnar ? rows.filter((r) => { const c = cand(r); return c.length && r.toks[0] === c[0] && gapAfter(r, c[0]) >= 2; }) : [], endInt = partLines.filter((r) => r.toks.length >= 3 && /^\d{1,3}$/.test(r.toks[r.toks.length - 1].s)).length, qtyLast = chassis || (partLines.length >= 3 && endInt >= partLines.length * 0.6);
   const open = (d) => (d.match(/\(/g) || []).length > (d.match(/\)/g) || []).length;
-  const out = [], seen = new Map(); let group = '', where = '', prevRow = null;
+  // The print opens with a table of contents that names each system and the section numbers it covers ("AIR BRAKE PIPING 0011", "ENGINES 2010-2099").
+  // A section's code starts with that number, so every part can be filed under its system as well as its own section.
+  const toc = []; { let on = false; for (const r of rows) { const line = r.raw.trim(); if (/^TABLE OF CONTENTS$/i.test(line)) { on = true; continue; } if (!on) continue; if (HEAD.test(r.raw)) break; const m = /^(.+?)[\s.]+(\d{4})(?:-(\d{4}))?$/.exec(line); if (m && !/^CONT\b/i.test(m[1]) && /[A-Za-z]{3}/.test(m[1])) toc.push({ name: m[1].replace(/[\s.*]+$/, '').replace(/\s+/g, ' '), lo: +m[2], hi: +(m[3] || m[2]) }); } }
+  const sysOf = (code) => { const n = +String(code).slice(0, 4); const e = toc.find((x) => x.lo === n && x.hi === n) || toc.find((x) => n >= x.lo && n <= x.hi); return e ? e.name : toc.length ? 'OTHER SECTIONS' : ''; };
+  const out = [], seen = new Map(); let group = '', where = '', prevRow = null, sys = '', descCol = -1;
   for (const r of rows) {
     const line = r.raw.trim(); if (!line) continue; const c = cand(r);
     if (columnar) {
-      const h = HEAD.exec(r.raw); if (h && gapAfter(r, r.toks[0]) < 2) { group = h[2].replace(/\s+/g, ' ').trim(); where = ''; continue; }
-      const first = r.toks[0], isPart = first && c[0] === first && gapAfter(r, first) >= 2;
+      const h = HEAD.exec(r.raw); if (h && gapAfter(r, r.toks[0]) < 2) { group = h[2].replace(/\s+/g, ' ').trim(); sys = sysOf(h[1]); where = ''; prevRow = null; continue; }
+      // In the Chassis Print the layout decides: a number at the left, a wide gap, a description and a quantity is a part, however short or plain the number (CD50, 4023, 10-30 and 75W90 are all real).
+      const first = r.toks[0], lastTok = r.toks[r.toks.length - 1], byLayout = chassis && first && r.toks.length >= 3 && first.at <= 10 && gapAfter(r, first) >= 2 && /^\d{1,3}$/.test(lastTok.s) && /^[A-Z0-9][A-Z0-9\-./]*$/i.test(first.s) && /\d/.test(first.s) && first.s.length >= 2 && first.s.length <= 24 && first.s.toUpperCase() !== vin && /[A-Za-z]{3}/.test(r.toks.slice(1, -1).map((t) => t.s).join(' '));
+      const isPart = first && (byLayout || (c[0] === first && gapAfter(r, first) >= 2));
       // a description too long for its box runs onto the next line ("45° Elbow Fitting (1/2-14" then "NPTF)"): it belongs to the part above, and is never a heading
+      // In the saved PDF the rest of a long description sits on the next line, set in under the description column; notes start at the left edge. That indent is the surest sign, and several such lines may follow.
+      if (!isPart && prevRow && first && descCol > 8 && first.at >= descCol - 2 && line.length <= 70) { prevRow.desc = (prevRow.desc + ' ' + line.replace(/\s+/g, ' ')).trim().slice(0, 160); continue; }
       if (!isPart && prevRow && line.length <= 60 && !/:$/.test(line) && (open(prevRow.desc) || (/\)$/.test(line) && !/\(/.test(line)))) { prevRow.desc = (prevRow.desc + ' ' + line.replace(/\s+/g, ' ')).trim().slice(0, 140); prevRow = null; continue; }
       if (!isPart) prevRow = null;
       if (!isPart) { if (/:$/.test(line) && line.length <= 60) where = line.replace(/:$/, '').replace(/\s+/g, ' '); else if (!chassis && !c.length && !ECAT_SKIP.test(line) && /[A-Za-z]{3}/.test(line) && line.length <= 70 && line === line.toUpperCase() && !/^[\d*#(]/.test(line) && !/\)$/.test(line)) { group = line.replace(/[:\-–*]+$/, '').trim(); where = ''; } continue; }
       const rest = r.toks.slice(1), lastT = rest[rest.length - 1], prev = rest[rest.length - 2], qt = lastT && /^\d{1,4}$/.test(lastT.s) && (!prev || lastT.at - prev.end >= 2 || (qtyLast && lastT.s.length <= 3 && rest.length >= 2)) ? lastT : null;
       const pn = first.s.toUpperCase().replace(/^[^A-Z0-9]+|[^A-Z0-9]+$/g, ''), desc = rest.filter((t) => t !== qt).map((t) => t.w).join(' ').replace(/\s+/g, ' ').trim().slice(0, 140), k = normPn(pn);
+      if (/^PRMTR\b/i.test(desc)) { prevRow = null; continue; }      // a software setting for the truck's computer, not a part
+      descCol = rest[0] ? rest[0].at : -1;
       const why = sold.has(k) ? '' : !/[A-Za-z]{3}/.test(desc) ? 'no description beside it' : chassis ? (qt ? '' : 'no quantity beside it') : ecatDoubt(pn, desc, false), qty = qt ? +qt.s || 1 : 1, had = seen.get(k);
-      if (had) { had.qty += qty; if (where && had.where && !had.where.split(', ').includes(where)) had.where += ', ' + where; prevRow = open(desc) && !open(had.desc) ? { desc } : null; continue; }
-      const row = { pn, desc, qty, group, where, sure: !why, why }; seen.set(k, row); out.push(row); prevRow = row; continue;
+      if (had) { had.qty += qty; if (where && had.where && !had.where.split(', ').includes(where)) had.where += ', ' + where; prevRow = had.desc.length < desc.length + 2 ? had : { desc }; continue; }
+      const row = { pn, desc, qty, group, where, sys, sure: !why, why }; seen.set(k, row); out.push(row); prevRow = row; continue;
     }
     // 2. the part number: from its column when there is one; otherwise one of the first words on the line
     const pick = pnCol >= 0 ? c.find(inCol) : c.find((t) => r.toks.indexOf(t) <= 2);
@@ -101,7 +111,7 @@ function parseEcat(text) {
 // keep a looked-up list on the truck: merged by part number, so printing the same section twice changes nothing
 function fileEcat(truckId, lines) {
   const t = DB.get(truckId); if (!t) return 0; const cur = (t.f.build || []).slice(), at = new Map(cur.map((b, i) => [normPn(b.pn), i])); let n = 0;
-  for (const l of lines) { const k = normPn(l.pn), i = at.get(k), row = { pn: l.pn, desc: l.desc, qty: l.qty, group: l.group || '', where: l.where || '' }; if (i == null) { at.set(k, cur.length); cur.push(row); n++; } else cur[i] = Object.assign({}, cur[i], row, { desc: row.desc || cur[i].desc, group: row.group || cur[i].group }); }
+  for (const l of lines) { const k = normPn(l.pn), i = at.get(k), row = { pn: l.pn, desc: l.desc, qty: l.qty, group: l.group || '', where: l.where || '', sys: l.sys || '' }; if (i == null) { at.set(k, cur.length); cur.push(row); n++; } else cur[i] = Object.assign({}, cur[i], row, { desc: row.desc || cur[i].desc, group: row.group || cur[i].group }); }
   DB.put('truck', truckId, { build: cur, buildAt: Date.now() });
   const model = [t.f.make, t.f.model].filter(Boolean).join(' '), ix = partIndex();           // parts you already carry now know they fit this model
   if (model) for (const l of lines) { const p = ix.byPn.get(normPn(l.pn)); if (p && !(p.f.fitsModels || []).includes(model)) DB.put('part', p.id, { fitsModels: (p.f.fitsModels || []).concat(model) }); }
@@ -139,15 +149,20 @@ async function loadEcatHits() { try { B_HITS = (await DISK.kvGet('bgroupHits')) 
 function buildRows(t) {
   const build = t.f.build || [], words = (S.f.bq || '').toLowerCase().split(/\s+/).filter(Boolean), ix = partIndex(), flat = (x) => x.replace(/[^a-z0-9]/g, '');
   if (B_FOLD.id !== t.id) { B_FOLD.id = t.id; B_FOLD.open = new Set(); } if (B_PICK.id !== t.id) { B_PICK.id = t.id; B_PICK.pns = []; }
-  const rows = build.filter((b) => { const text = (b.pn + ' ' + b.desc + ' ' + b.group + ' ' + (b.where || '')).toLowerCase(), f = flat(text); return words.every((w) => text.includes(w) || (flat(w).length >= 3 && f.includes(flat(w)))); });
-  const counts = new Map(); for (const b of rows) counts.set(b.group || '', (counts.get(b.group || '') || 0) + 1);
+  const rows = build.filter((b) => { const text = (b.pn + ' ' + b.desc + ' ' + b.group + ' ' + (b.sys || '') + ' ' + (b.where || '')).toLowerCase(), f = flat(text); return words.every((w) => text.includes(w) || (flat(w).length >= 3 && f.includes(flat(w)))); });
+  // a list read from a real Chassis Print knows each part's system (AIR BRAKE PIPING, CAB COMPONENTS): those thirty or so are what folds, with the sections as headings inside
+  const bySys = build.some((b) => b.sys), fold = (b) => (bySys ? b.sys || 'OTHER SECTIONS' : b.group || '');
+  const counts = new Map(); for (const b of rows) counts.set(fold(b), (counts.get(fold(b)) || 0) + 1);
   const folding = !words.length && build.length > 150 && counts.size > 1, mine = t.f.company ? ix.sold : null, bought = (pn) => { if (!mine) return null; const a = (mine.get(normPn(pn)) || []).filter((x) => x.company === t.f.company); return a.length ? a.reduce((m, x) => (String(x.date || '') > String(m.date || '') ? x : m), a[0]) : null; };
-  let last = null, shown = 0, left = 0, out = '';
-  for (const b of rows) {
-    const gk = b.group || '';
-    if (gk !== last) { last = gk; const isOpen = !folding || B_FOLD.open.has(gk); out += folding ? '<button class="group fold' + (isOpen ? ' open' : '') + '" data-a="bgroup" data-g="' + esc(gk) + '"><span>' + esc(gk || 'Parts') + '</span><span>' + counts.get(gk) + '</span></button>' : '<div class="group"><span>' + esc(gk || 'Parts') + '</span></div>'; }
+  let last = null, lastSub = null, shown = 0, left = 0, out = '';
+  // parts of one system are kept together even where the print returns to it later
+  const ordered = bySys ? (() => { const first = new Map(); rows.forEach((b, i) => { if (!first.has(fold(b))) first.set(fold(b), i); }); return rows.map((b, i) => [first.get(fold(b)), i, b]).sort((x, y) => x[0] - y[0] || x[1] - y[1]).map((x) => x[2]); })() : rows;
+  for (const b of ordered) {
+    const gk = fold(b);
+    if (gk !== last) { last = gk; lastSub = null; const isOpen = !folding || B_FOLD.open.has(gk); out += folding ? '<button class="group fold' + (isOpen ? ' open' : '') + '" data-a="bgroup" data-g="' + esc(gk) + '"><span>' + esc(gk || 'Parts') + '</span><span>' + counts.get(gk) + '</span></button>' : '<div class="group"><span>' + esc(gk || 'Parts') + '</span></div>'; }
     if (folding && !B_FOLD.open.has(gk)) continue;
     if (shown >= S.limit) { left++; continue; } shown++;
+    if (bySys && (b.group || '') !== lastSub) { lastSub = b.group || ''; if (lastSub) out += '<div class="group sub"><span>' + esc(lastSub) + '</span></div>'; }
     const p = ix.byPn.get(normPn(b.pn)), was = bought(b.pn), picked = B_PICK.pns.includes(b.pn);
     out += '<div class="row' + (picked ? ' picked' : '') + '">' + (p ? '<button class="grow" data-a="open" data-t="part" data-id="' + p.id + '">' : '<span class="grow">') + '<div class="t pn">' + esc(b.pn) + '</div><div class="s two">' + esc(b.desc + (b.where ? '  (' + b.where.toLowerCase() + ')' : '')) + '</div>' + (p ? '</button>' : '</span>') +
       '<span class="r">' + (b.qty > 1 ? '<span class="num">×' + b.qty + '</span> ' : '') + (was ? pill('bought ' + niceDate(was.date), 'ok') : p ? (p.f.price ? '<span class="num">' + money(p.f.price) + '</span>' : pill('in your parts', 'ok')) : '') + '</span>' +
@@ -159,12 +174,12 @@ function buildRows(t) {
   const favBar = fav.length ? '<div class="chips" style="padding:8px 10px"><span class="muted small">You open these most</span>' + fav.map((g) => '<button class="chip' + (B_FOLD.open.has(g) ? ' on' : '') + '" data-a="bgroup" data-g="' + esc(g) + '" data-jump="1">' + esc(g.length > 28 ? g.slice(0, 27) + '\u2026' : g) + '</button>').join('') + '</div>' : '';
   const bar = B_PICK.pns.length ? '<div class="picked-bar bar"><b>' + B_PICK.pns.length + ' picked</b><span class="grow"></span><button class="btn sm" data-a="bpick-clear">Clear</button><button class="btn sm ink" data-a="bquote" data-id="' + t.id + '">' + ic('quote') + 'Start a quote</button></div>' : '';
   return bar + favBar + (rows.length ? out + (left ? '<button class="more-btn" data-a="build-more">Show more (' + left + ' left)</button>' : '') : '<div class="empty">Nothing on this truck matches “' + esc(S.f.bq || '') + '”.</div>') +
-    '<div class="group"><span>' + (words.length ? rows.length + ' of ' + build.length + ' match' : build.length + ' on this truck' + (folding ? ', in ' + counts.size + ' sections' : '')) + '</span>' + (folding ? '<button class="btn sm quiet" data-a="bgroup-all">' + (B_FOLD.open.size ? 'Close all' : 'Open all') + '</button>' : '') + '</div>';
+    '<div class="group"><span>' + (words.length ? rows.length + ' of ' + build.length + ' match' : build.length + ' on this truck' + (folding ? ', in ' + counts.size + (bySys ? ' systems' : ' sections') : '')) + '</span>' + (folding ? '<button class="btn sm quiet" data-a="bgroup-all">' + (B_FOLD.open.size ? 'Close all' : 'Open all') + '</button>' : '') + '</div>';
 }
 const redrawBuild = () => { const t = S.sel && DB.get(S.sel.id), box = $('build-list'); if (t && box) box.innerHTML = buildRows(t); };
 Object.assign(ACT, {
   bgroup: (el) => { const g = el.dataset.g, jump = el.dataset.jump; if (B_FOLD.open.has(g) && !jump) B_FOLD.open.delete(g); else { B_FOLD.open.add(g); if (g) { B_HITS[g] = (B_HITS[g] || 0) + 1; if (DISK) DISK.kvSet('bgroupHits', B_HITS); } } redrawBuild(); if (jump) { const h = [...document.querySelectorAll('#build-list button.group.fold')].find((b) => b.dataset.g === g); if (h) h.scrollIntoView({ block: 'start', behavior: 'smooth' }); } },
-  'bgroup-all': () => { const t = S.sel && DB.get(S.sel.id); if (!t) return; if (B_FOLD.open.size) B_FOLD.open.clear(); else for (const b of t.f.build || []) B_FOLD.open.add(b.group || ''); S.limit = Math.max(S.limit, 300); redrawBuild(); },
+  'bgroup-all': () => { const t = S.sel && DB.get(S.sel.id); if (!t) return; if (B_FOLD.open.size) B_FOLD.open.clear(); else for (const b of t.f.build || []) { B_FOLD.open.add(b.group || ''); B_FOLD.open.add(b.sys || 'OTHER SECTIONS'); } S.limit = Math.max(S.limit, 300); redrawBuild(); },
   bpick: (el) => { const pn = el.dataset.pn; B_PICK.pns = B_PICK.pns.includes(pn) ? B_PICK.pns.filter((x) => x !== pn) : B_PICK.pns.concat([pn]); redrawBuild(); },
   'bpick-clear': () => { B_PICK.pns = []; redrawBuild(); },
   bquote: (el) => { const t = DB.get(el.dataset.id); if (!t) return; const by = new Map((t.f.build || []).map((b) => [b.pn, b])), ix = partIndex(), lines = B_PICK.pns.map((pn) => { const b = by.get(pn) || {}, p = ix.byPn.get(normPn(pn)); return { pn, desc: (p && p.f.desc) || b.desc || '', qty: b.qty || 1, price: (p && p.f.price) || '' }; }); B_PICK.pns = []; quoteSheet(null, { company: t.f.company || '', title: titleOf(t), lines }); },

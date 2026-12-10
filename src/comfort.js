@@ -3,6 +3,7 @@ let LOOK = { size: 1, hc: false, dense: false, zebra: false }, SEEN_BUILD = '';
 const BUILD_NO = '__BUILD__';
 // what changed lately, newest first: shown once after an update
 const WHATS_NEW = [
+  'The ECAT Chassis Print reader was tuned on a real print: every part line is read, wrapped descriptions are joined, and the truck\'s list is grouped by system (air brake piping, front axle and so on) with ECAT\'s sections inside each.',
   'Lookups are quicker: every parts catalogue is asked at once, requests that were bound to fail are skipped, and no shop is waited on for long.',
   'Research goes deeper: a looked-up part now gets its specifications, cross-references and what it fits from the shop\'s own page, and a cleaner description. A truck shows the recalls on record for its model year.',
   'A page listing everything the app can do: Insights, Everything this app can do. Also under Settings and the PC Help menu.',

@@ -39,8 +39,8 @@ The two lists of 100 (1-100 polish and optimisation, 101-200 workflow and UI/UX)
 ## Already in the app before the lists
 1, 10, 11, 12, 14, 16, 20, 90, 70, 114, 128, 191, 194, 151, 156, 29, 32, 55, 103, 39, 40, 49, 51, 52, 95, 115, 125, 127, 134, 135, 61, 68, 92, 67, 96, 101, 110, 120, 123, 152, 159, 160, 162, 53, 71, 81, 82, 85, 119, 121, 122, 126, 139, 132, 76, 141, 144, 145, 146, 153 (partly), 155, 181, 185, 167, 173, 183, 190
 
-## Needs something from the user
-- 48: a real ECAT Chassis Print PDF to tune the reader against
+## Tuned on a real file
+- 48: the ECAT reader was tuned against a real 116-page Chassis Print: section codes with letters, wrapped descriptions, short part numbers, software parameter lines left out, and the table of contents used to group parts by system.
 
 ## Not started
 Everything else.

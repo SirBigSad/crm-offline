@@ -535,3 +535,5 @@ html.pinned #app { padding-right: 420px; box-sizing: border-box; }
 #pinned [data-a="rtab"] { display: none; }
 
 .guide-areas { flex-wrap: wrap; } @media (max-width: 899px) { .guide-areas { flex-wrap: nowrap; overflow-x: auto; padding-bottom: 4px; scrollbar-width: none; } .guide-areas .chip { flex: none; } }
+
+#build-list .group.sub { background: none; border: 0; padding: 10px 14px 2px; font-size: 12px; letter-spacing: .02em; color: var(--muted); text-transform: none; font-weight: 600; }
