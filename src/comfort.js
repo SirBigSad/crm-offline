@@ -3,7 +3,7 @@ let LOOK = { size: 1, hc: false, dense: false, zebra: false }, SEEN_BUILD = '';
 const BUILD_NO = '__BUILD__';
 // what changed lately, newest first: shown once after an update
 const WHATS_NEW = [
-  'Blaze: Insights, Blaze stock and prices. Give it your Blaze address and login once on each device and parts show on-hand stock, bin, net and trade from Blaze, refreshed by themselves. The login stays on the device.',
+  'Blaze: Insights, Blaze stock and prices. Give it your Blaze address and login once on each device and parts show on-hand stock, bin, net and trade from Blaze, refreshed by themselves. The login stays on the device. With your PPC added, Price for a customer on a part asks Blaze what that customer pays.',
   'The ECAT Chassis Print reader was tuned on a real print: every part line is read, wrapped descriptions are joined, and the truck\'s list is grouped by system (air brake piping, front axle and so on) with ECAT\'s sections inside each.',
   'Lookups are quicker: every parts catalogue is asked at once, requests that were bound to fail are skipped, and no shop is waited on for long.',
   'Research goes deeper: a looked-up part now gets its specifications, cross-references and what it fits from the shop\'s own page, and a cleaner description. A truck shows the recalls on record for its model year.',

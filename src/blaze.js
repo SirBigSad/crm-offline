@@ -5,7 +5,7 @@ let BLAZE = { url: '', user: '', pass: '', ppc: '' }, BLAZE_SEEN = {}, BLAZE_AUT
 const _bzBusy = new Set();
 const BZ = { on: false, done: 0, total: 0, err: '', last: 0, stop: false };
 const BLAZE_HOST = /(^|\.)databridge\.solutions$/i;
-async function loadBlaze() { try { BLAZE = Object.assign({ url: '', user: '', pass: '', ppc: '' }, (await DISK.kvGet('blaze')) || {}); BLAZE_SEEN = (await DISK.kvGet('blazeSeen')) || {}; BLAZE_AUTH = (await DISK.kvGet('blazeAuth')) || ''; } catch (_) {} if (typeof setInterval !== 'undefined') { setTimeout(() => blazeRun(false), 25000); setInterval(() => blazeRun(false), 30 * 60000); } }
+async function loadBlaze() { try { BLAZE_SLOT = await DISK.kvGet('blazeSlot'); if (typeof BLAZE_SLOT !== 'number') BLAZE_SLOT = null; BLAZE = Object.assign({ url: '', user: '', pass: '', ppc: '' }, (await DISK.kvGet('blaze')) || {}); BLAZE_SEEN = (await DISK.kvGet('blazeSeen')) || {}; BLAZE_AUTH = (await DISK.kvGet('blazeAuth')) || ''; } catch (_) {} if (typeof setInterval !== 'undefined') { setTimeout(() => blazeRun(false), 25000); setInterval(() => blazeRun(false), 30 * 60000); } }
 function blazeOrigin() { try { const u = new URL(BLAZE.url); return u.protocol === 'https:' && BLAZE_HOST.test(u.hostname) ? u.origin : ''; } catch (_) { return ''; } }
 function blazeReady() { return !!(blazeOrigin() && BLAZE.user && BLAZE.pass && typeof window !== 'undefined' && window.CRMHost && window.CRMHost.http); }
 const bzWait = (ms) => new Promise((r) => setTimeout(r, ms));
@@ -18,15 +18,15 @@ async function blazeSignIn() {
   _bzToken = String(token);   // nothing else from the sign-in answer is kept
 }
 // One read from Blaze. Signs in when needed, and once more if the sign-in has run out.
-async function blazeGet(path) {
+async function blazeGet(path, body) {
   if (!blazeReady()) throw new Error('Blaze is not set up on this device.');
   if (!_bzToken) await blazeSignIn();
-  const ask = (scheme) => window.CRMHost.http(blazeOrigin() + path, { method: 'GET', headers: { authorization: scheme + _bzToken, Accept: 'application/json' } });
-  const schemes = BLAZE_AUTH === 'raw' ? ['', 'Bearer '] : ['Bearer ', ''];
+  const ask = (scheme) => window.CRMHost.http(blazeOrigin() + path, body ? { method: 'POST', headers: { authorization: scheme + _bzToken, Accept: 'application/json', 'Content-Type': 'application/json' }, body: JSON.stringify(body) } : { method: 'GET', headers: { authorization: scheme + _bzToken, Accept: 'application/json' } });
+  const schemes = BLAZE_AUTH === 'bearer' ? ['Bearer ', ''] : ['', 'Bearer '];
   let r = await ask(schemes[0]);
   if (r.status === 401 || (r.json && r.json.noAuth)) { r = await ask(schemes[1]); if (r.status === 200 && !(r.json && r.json.noAuth)) { BLAZE_AUTH = schemes[1] ? 'bearer' : 'raw'; DISK.kvSet('blazeAuth', BLAZE_AUTH); } }
-  if (r.status === 401 || (r.json && r.json.noAuth)) { _bzToken = ''; await blazeSignIn(); r = await ask(BLAZE_AUTH === 'raw' ? '' : 'Bearer '); }
-  if (r.status !== 200 || !r.json) throw new Error(r.status === 0 ? 'Blaze could not be reached.' : 'Blaze answered ' + r.status + ' to a parts search.');
+  if (r.status === 401 || (r.json && r.json.noAuth)) { _bzToken = ''; await blazeSignIn(); r = await ask(BLAZE_AUTH === 'bearer' ? 'Bearer ' : ''); }
+  if (r.status !== 200 || !r.json) throw new Error(r.status === 0 ? 'Blaze could not be reached.' : 'Blaze answered ' + r.status + '.');
   return r.json;
 }
 // Blaze lists a part as "division:number". The row wanted is the one whose number is exactly ours.
@@ -71,6 +71,40 @@ async function blazeRun(byHand) {
   if (byHand) toast(BZ.err ? 'Blaze stopped: ' + BZ.err : BZ.done + ' parts read from Blaze, ' + changed + ' changed');
 }
 
+// ---------- a customer's own price ----------
+// Blaze answers a part inquiry with one packed line for the part. Which slot holds the customer's price is not labelled,
+// so the first time the app shows the amounts on that line and the user points at the one Blaze shows as the price. That slot is remembered.
+let BLAZE_SLOT = null;
+function blazeLine(dbpip, partId) { const want = String(partId) + 'ý'; const l = String(dbpip || '').split('\n').find((x) => x.startsWith(want)); return l ? l.split('ý') : null; }
+function blazeAmounts(fields) { return (fields || []).map((v, i) => ({ i, v })).filter((x) => /^-?\d+\.\d{2,4}$/.test(String(x.v).trim())); }
+async function blazeInquiry(co, part) {
+  if (!BLAZE.ppc) throw new Error('Add your PPC under Change login first.');
+  if (!co.f.bzCust) throw new Error('This customer is not matched to a Blaze account yet.');
+  if (!part.f.bzId) { const r = await blazeOne(part); if (!r || !r.got) throw new Error('Blaze does not list ' + part.f.pn + '.'); part = DB.get(part.id); }
+  const j = await blazeGet('/api/shopkeeper/partinquiry', { customerID: co.f.bzCust, partNum: part.f.bzId, ppc: BLAZE.ppc, qty: 1, recordLostSaleOnInquiry: false, runMode: 'PIN1' });
+  const fields = blazeLine(j.dbpip, part.f.bzId); if (!fields) throw new Error('Blaze did not answer with a price line for ' + part.f.pn + '.');
+  return { fields, part };
+}
+function blazePriceId(coId, pn) { return 'bzp-' + coId + '-' + normPn(pn); }
+function blazeFilePrice(co, part, fields) { const v = num(fields[BLAZE_SLOT]); DB.put('bzprice', blazePriceId(co.id, part.f.pn), { company: co.id, pn: part.f.pn, price: v, at: Date.now() }); return v; }
+async function blazePriceFor(co, part) {
+  const r = await blazeInquiry(co, part);
+  if (BLAZE_SLOT == null || !/^-?\d+\.\d{2,4}$/.test(String(r.fields[BLAZE_SLOT] || '').trim())) {
+    const am = blazeAmounts(r.fields); if (!am.length) throw new Error('Blaze gave no amounts for ' + r.part.f.pn + '.');
+    return new Promise((res) => { sheet('Which is the customer\'s price?', '<div class="muted">Blaze sent these amounts for ' + esc(r.part.f.pn) + ' and ' + esc(co.f.name || '') + '. Look the same part and customer up in Blaze, then tap the amount Blaze shows as this customer\'s price. You are asked once.</div><div class="list">' + am.map((x) => '<button class="row" data-a="blaze-slot" data-i="' + x.i + '"><span class="grow"><div class="t num">' + esc(money(x.v)) + '</div><div class="s">amount ' + (am.indexOf(x) + 1) + ' of ' + am.length + '</div></span></button>').join('') + '</div>'); _bzPick = (i) => { BLAZE_SLOT = i; DISK.kvSet('blazeSlot', i); closeSheet(); res(blazeFilePrice(co, r.part, r.fields)); }; });
+  }
+  return blazeFilePrice(co, r.part, r.fields);
+}
+let _bzPick = null;
+// Match one of your customers to its Blaze account: search Blaze's customer list by name and pick.
+async function blazeMatch(co) {
+  const j = await blazeGet('/api/list/PCU2?limit=100&q=' + encodeURIComponent(co.f.name || '') + '&skipAttachments=true&skipNotes=true&skipPageMeta=true&cs=1'), list = (j.list || []).slice(0, 30);
+  if (!list.length) throw new Error('Blaze found no customer called ' + (co.f.name || '') + '.');
+  return new Promise((res) => { sheet('Which Blaze account?', '<div class="muted">Pick the Blaze account for ' + esc(co.f.name || '') + '.</div><div class="list">' + list.map((x) => '<button class="row" data-a="blaze-cust" data-id="' + esc(x.itemid) + '"><span class="grow"><div class="t">' + esc(x.Name || '') + '</div><div class="s">' + esc([x.itemid, x.City, x.State].filter(Boolean).join('  •  ')) + '</div></span></button>').join('') + '</div>'); _bzCust = (id) => { DB.put('company', co.id, { bzCust: id }); closeSheet(); res(id); }; });
+}
+let _bzCust = null;
+function blazePricesOf(pn) { const k = normPn(pn); return DB.all('bzprice').filter((r) => normPn(r.f.pn) === k && DB.get(r.f.company)).sort((a, b) => num(b.f.at) - num(a.f.at)); }
+
 // ---------- on a part's page ----------
 function blazeBlock(p) {
   const f = p.f, at = BLAZE_SEEN[normPn(f.pn)] || 0;
@@ -79,7 +113,8 @@ function blazeBlock(p) {
   if (!f.bzId) return head + '<div class="muted">' + (at < 0 ? 'Blaze does not list this number. Checked ' + esc(ago(-at)) + '.' : blazeReady() ? 'Not read from Blaze yet.' : '') + '</div>' + (blazeReady() ? '<div class="row-btns"><button class="btn sm" data-a="blaze-one" data-id="' + p.id + '">Read from Blaze</button></div>' : '') + '</section>';
   return head + '<div class="stats">' + fact(String(num(f.bzOn)), 'on hand') + (num(f.bzOrd) ? fact(String(num(f.bzOrd)), 'on order') : '') + (num(f.bzNet) ? fact(money(f.bzNet), 'net') : '') + (num(f.bzTrade) ? fact(money(f.bzTrade), 'trade') : '') + '</div>' +
     '<div class="muted small">' + esc([f.bzBin ? 'Bin ' + f.bzBin : '', at > 0 ? 'read ' + ago(at) : 'read on another device'].filter(Boolean).join('  •  ')) + '</div>' +
-    (blazeReady() ? '<div class="row-btns"><button class="btn sm" data-a="blaze-one" data-id="' + p.id + '">Read again</button></div>' : '') + '</section>';
+    (blazeReady() ? '<div class="row-btns"><button class="btn sm" data-a="blaze-one" data-id="' + p.id + '">Read again</button><button class="btn sm" data-a="blaze-price" data-id="' + p.id + '">Price for a customer</button></div>' : '') +
+    ((rows) => rows.length ? listOf(rows, '') : '')(blazePricesOf(f.pn).slice(0, 30).map((r) => '<div class="row"><span class="grow"><div class="t">' + esc(coName(r.f.company)) + '</div><div class="s">Blaze price, read ' + esc(ago(r.f.at)) + '</div></span><span class="r num">' + money(r.f.price) + '</span>' + (blazeReady() ? '<button class="btn sm" data-a="blaze-price" data-id="' + p.id + '" data-co="' + esc(r.f.company) + '">Again</button>' : '') + '</div>')) + '</section>';
 }
 if (typeof DETAIL !== 'undefined') {
   const basePart = DETAIL.part;
@@ -100,7 +135,7 @@ TOOL.blaze = () => {
     '<div class="muted">Signed in as ' + esc(BLAZE.user) + ' at ' + esc(blazeOrigin().replace('https://', '')) + '. Stock is refreshed about twice a day while the app is open, and when you open a part.</div>' +
     (BZ.on ? '<div class="banner">Reading Blaze: ' + BZ.done + ' of ' + BZ.total + '.<button class="btn sm" data-a="blaze-stop">Stop</button></div>' : '') +
     (BZ.err ? '<div class="banner warn">' + esc(BZ.err) + '</div>' : '') +
-    '<div class="row-btns"><button class="btn ink" data-a="blaze-run">Refresh now</button><button class="btn" data-a="blaze-test">Test the connection</button><button class="btn" data-a="blaze-setup">Change login</button><button class="btn" data-a="blaze-forget">Forget login</button></div>';
+    '<div class="row-btns"><button class="btn ink" data-a="blaze-run">Refresh now</button><button class="btn" data-a="blaze-test">Test the connection</button><button class="btn" data-a="blaze-setup">Change login</button><button class="btn" data-a="blaze-forget">Forget login</button></div>' + '<h2>Customer prices</h2><div class="muted">' + (BLAZE.ppc ? 'On a part, Price for a customer asks Blaze what that customer pays. ' + DB.all('bzprice').length + ' read so far.' : 'Add your PPC under Change login to read what each customer pays.') + '</div>' + (BLAZE_SLOT != null ? '<div class="row-btns"><button class="btn sm" data-a="blaze-slot-forget">Ask me again which amount is the price</button></div>' : '');
 };
 Object.assign(ACT, {
   'blaze-setup': () => sheet('Blaze login', field({ k: 'url', label: 'Blaze address', ph: 'Copy it from your browser\'s address bar' }, BLAZE.url) + field({ k: 'user', label: 'Username' }, BLAZE.user) + field({ k: 'pass', label: 'Password', type: 'password' }, BLAZE.pass) + field({ k: 'ppc', label: 'PPC (for customer prices)', type: 'password' }, BLAZE.ppc) + '<div class="muted small">Kept on this device only. It is not synced and not in backups.</div>', { onSave: (v) => {
@@ -117,6 +152,15 @@ Object.assign(ACT, {
   'blaze-run': () => { blazeRun(true); setTimeout(renderMain, 300); },
   'blaze-stop': () => { BZ.stop = true; toast('Stopping after this part'); },
   'blaze-forget': () => { BLAZE = { url: '', user: '', pass: '', ppc: '' }; _bzToken = ''; DISK.kvSet('blaze', BLAZE); renderMain(); toast('Blaze login forgotten on this device'); },
+  'blaze-slot': (el) => { if (_bzPick) { const f = _bzPick; _bzPick = null; f(+el.dataset.i); } },
+  'blaze-cust': (el) => { if (_bzCust) { const f = _bzCust; _bzCust = null; f(el.dataset.id); } },
+  'blaze-slot-forget': () => { BLAZE_SLOT = null; DISK.kvSet('blazeSlot', null); renderMain(); toast('You will be asked again on the next customer price'); },
+  'blaze-price': (el) => {
+    const p = DB.get(el.dataset.id); if (!p) return;
+    const go = async (coId) => { const co = DB.get(coId); if (!co) return; toast('Asking Blaze\u2026'); try { if (!co.f.bzCust) await blazeMatch(co); const v = await blazePriceFor(DB.get(coId), DB.get(p.id)); render(); toast(coName(coId) + ' pays ' + money(v) + ' in Blaze'); } catch (e) { toast('Blaze: ' + String(e && e.message || e)); } };
+    if (el.dataset.co) return go(el.dataset.co);
+    sheet('Blaze price for a customer', coField('', 'Customer'), { onSave: (v) => { const name = (v.companyName || '').trim().toLowerCase(), hit = (v.company && DB.get(v.company)) || DB.all('company').find((c) => (c.f.name || '').toLowerCase() === name); if (!hit) return 'Pick one of your customers'; closeSheet(); go(hit.id); } });
+  },
   'blaze-one': async (el) => { const p = DB.get(el.dataset.id); if (!p) return; toast('Asking Blaze…'); try { const r = await blazeOne(p); render(); toast(r && r.got ? r.got.on + ' on hand' : 'Blaze does not list this number'); } catch (e) { toast('Blaze: ' + String(e && e.message || e)); } },
 });
 { const g = TOOL_GROUPS[2][1], row = ['blaze', 'Blaze stock and prices', 'On-hand stock, bin and list prices read from Blaze with your login', 'part', 'search']; g.push(row); TOOL_BY_ID.blaze = row; }
