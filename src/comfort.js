@@ -3,6 +3,7 @@ let LOOK = { size: 1, hc: false, dense: false, zebra: false }, SEEN_BUILD = '';
 const BUILD_NO = '__BUILD__';
 // what changed lately, newest first: shown once after an update
 const WHATS_NEW = [
+  'The Add menu puts first what fits the screen you are on. New customer and part forms ask for the essentials first. The scorecard lets you choose its tiles. Stacks of PDFs read faster.',
   'Settings: an optional PIN lock, and a choice to hold background lookups for Wi-Fi and charging. Scanning an unknown VIN offers to add the truck. Faint text is easier to read.',
   'Faster after every save on large data: editing a note or customer, or a price check landing, no longer rebuilds the invoice and parts indexes.',
   'A new customer or contact can be filled in from pasted text. A failed sync retries by itself. Price checks keep the largest clean picture and show which shop they are asking.',
@@ -49,7 +50,7 @@ function comfortAfter() {
     if (inp.value && !has) inp.insertAdjacentHTML('afterend', '<button class="icon-btn clr" data-a="lf-clear" data-k="' + esc(inp.dataset.k) + '" aria-label="Clear the filter" title="Clear the filter (Esc)">' + ic('x') + '</button>');
     const empty = inp.value && $('list') && $('list').querySelector('.empty'); if (empty && !empty.querySelector('[data-a="lf-clear"]')) empty.insertAdjacentHTML('beforeend', '<div style="margin-top:10px"><button class="btn sm" data-a="lf-clear" data-k="' + esc(inp.dataset.k) + '">Clear the filter</button></div>');
   }
-  paintTop(); paintOffline(); paintWake(); paintCrumbs(); paintChanged(); paintFresh();
+  paintTop(); paintOffline(); paintWake(); paintCrumbs(); paintChanged(); paintFresh(); paintTiles();
 }
 const scroller = () => (isWide() ? $('main') : document.scrollingElement || document.documentElement);
 function paintTop() { let b = $('totop'); if (!b) { b = document.createElement('button'); b.id = 'totop'; b.dataset.a = 'to-top'; b.setAttribute('aria-label', 'Back to the top'); b.innerHTML = ic('next'); b.hidden = true; document.body.appendChild(b); } const s = scroller(); b.hidden = !(s && s.scrollTop > 1400); }
@@ -78,7 +79,8 @@ function wireComfort() {
     if (e.key === 'Escape' && e.target.matches && e.target.matches('input[data-i="lf"]') && e.target.value) { e.preventDefault(); e.stopPropagation(); ACT['lf-clear'](e.target); }
   }, true);
   // nearing the end of a long list loads the next stretch by itself, so Show more rarely needs a tap
-  const autoMore = () => { const b = document.querySelector('#main .more-btn, #main button.more, #build-list .more-btn'); if (!b || $('sheet') && $('sheet').hidden === false) return; const r = b.getBoundingClientRect(); if (r.top > 0 && r.top < window.innerHeight + 500) b.click(); };
+  // only the true paged lists, and never twice for a button that did not move on: a list that cannot grow must not be pressed over and over
+  let lastMore = ''; const autoMore = () => { const b = document.querySelector('#main #list > .list > .more-btn, #main #list > button.more, #build-list > .more-btn'); if (!b || ($('sheet') && $('sheet').hidden === false)) return; const key = S.tab + '|' + (S.sel ? S.sel.id : '') + '|' + b.textContent; if (key === lastMore) return; const r = b.getBoundingClientRect(); if (r.top > 0 && r.top < window.innerHeight + 500) { lastMore = key; b.click(); } };
   let tick = 0; const onScroll = () => { if (tick) return; tick = setTimeout(() => { tick = 0; paintTop(); autoMore(); }, 150); };
   window.addEventListener('scroll', onScroll, { passive: true, capture: true });
   window.addEventListener('online', paintOffline); window.addEventListener('offline', paintOffline);
@@ -136,7 +138,7 @@ Object.assign(ACT, {
 // ---------- a form closed by accident: what you typed is kept for ten minutes and offered back when the same form opens again ----------
 let SHEET_SAVING = false, DRAFT = null, _dirty = false, _sheetTitle = '';
 function keepDraft() { if (typeof SHEET === 'undefined' || !SHEET || !SHEET.onSave || SHEET_SAVING || !_dirty || !$('sheet') || $('sheet').hidden) { _dirty = false; return; } const v = vals(); if (Object.values(v).some((x) => typeof x === 'string' && x.trim().length > 2)) DRAFT = { title: _sheetTitle, v, at: Date.now() }; _dirty = false; }
-function sheetOpened(title) { _sheetTitle = title; _dirty = false; if (/^New (customer|contact)$/.test(title)) setTimeout(cardHelp, 0); if (title === 'Log it' || title === 'Edit log') setTimeout(logHelp, 0); if (title === 'New quote' || title === 'Edit quote') setTimeout(quoteHelp, 0); if (SHEET_SAVING) { DRAFT = null; return; } if (!DRAFT || DRAFT.title !== title || Date.now() - DRAFT.at > 600000 || !SHEET || !SHEET.onSave) return; const b = $('sheet-body'); if (b) b.insertAdjacentHTML('afterbegin', '<div class="banner" id="draft-offer">You closed this before saving.<button type="button" class="btn sm" data-a="draft-back">Put back what I typed</button></div>'); }
+function sheetOpened(title) { _sheetTitle = title; _dirty = false; if (/^New (customer|part)$/.test(title)) setTimeout(() => foldForm(title), 0); if (/^New (customer|contact)$/.test(title)) setTimeout(cardHelp, 0); if (title === 'Log it' || title === 'Edit log') setTimeout(logHelp, 0); if (title === 'New quote' || title === 'Edit quote') setTimeout(quoteHelp, 0); if (SHEET_SAVING) { DRAFT = null; return; } if (!DRAFT || DRAFT.title !== title || Date.now() - DRAFT.at > 600000 || !SHEET || !SHEET.onSave) return; const b = $('sheet-body'); if (b) b.insertAdjacentHTML('afterbegin', '<div class="banner" id="draft-offer">You closed this before saving.<button type="button" class="btn sm" data-a="draft-back">Put back what I typed</button></div>'); }
 ACT['draft-back'] = () => { if (!DRAFT) return; for (const e of document.querySelectorAll('#sheet [name]')) { if (!(e.name in DRAFT.v)) continue; if (e.type === 'checkbox') e.checked = !!DRAFT.v[e.name]; else if (e.type !== 'hidden' || !e.value) e.value = DRAFT.v[e.name]; } DRAFT = null; const o = $('draft-offer'); if (o) o.remove(); _dirty = true; };
 if (typeof document !== 'undefined') document.addEventListener('input', (e) => { if (e.target.closest && e.target.closest('#sheet')) _dirty = true; }, true);
 
@@ -341,3 +343,17 @@ Object.assign(ACT, {
   'lock-set': () => sheet('Set a PIN', field({ k: 'pin', label: 'PIN, 4 to 8 digits', type: 'password' }, '') + field({ k: 'pin2', label: 'The same PIN again', type: 'password' }, ''), { onSave: (v) => { if (!/^\d{4,8}$/.test(v.pin)) return 'PIN, 4 to 8 digits'; if (v.pin !== v.pin2) return 'The same PIN again: the two do not match'; const salt = uid(); LOCK = { salt, hash: pinHash(v.pin, salt) }; DISK.kvSet('lock', LOCK); closeSheet(); renderMain(); toast('Lock is on. It asks next time the app opens.'); } }),
   'lock-off': () => { LOCK = null; DISK.kvSet('lock', ''); renderMain(); toast('Lock is off'); },
 });
+
+// ---------- a new customer or part asks for the few things that matter first; the rest are one tap away ----------
+const FORM_FIRST = { 'New customer': ['name', 'type', 'phone', 'city', 'companyName'], 'New part': ['pn', 'desc', 'price'] };
+function foldForm(title) { const b = $('sheet-body'), keep = FORM_FIRST[title]; if (!b || !keep || $('form-more')) return; const rest = [...b.children].filter((el) => { const inp = el.matches('label.field, .field') && el.querySelector('input, select, textarea'); return inp && inp.name && !keep.includes(inp.name); }); if (rest.length < 3) return;
+  const d = document.createElement('details'); d.id = 'form-more'; d.innerHTML = '<summary class="btn sm quiet" style="display:inline-flex">More details (' + rest.length + ')</summary><div class="form" style="margin-top:8px"></div>'; b.appendChild(d); for (const el of rest) d.lastElementChild.appendChild(el);
+ }
+
+// ---------- scorecard: choose which tiles show ----------
+let _tileEdit = false;
+function paintTiles() { if (S.tool !== 'scorecard') { _tileEdit = false; return; } const tiles = [...document.querySelectorAll('#main .fact.drill[data-ix]')]; if (!tiles.length) return; const hide = new Set(LOOK.scHide || []);
+  for (const t of tiles) { const off = hide.has(t.dataset.ix); t.hidden = off && !_tileEdit; t.classList.toggle('faded', off && _tileEdit); t.classList.toggle('choosing', _tileEdit); }
+  const box = tiles[0].parentElement; if (box && !$('tile-pick')) box.insertAdjacentHTML('afterend', '<div class="bar" id="tile-pick"><span class="muted small grow"></span><button class="btn sm quiet" data-a="tile-edit"></button></div>'); const bar = $('tile-pick'); if (bar) { bar.querySelector('span').textContent = _tileEdit ? 'Tap a tile to hide or show it.' : hide.size ? hide.size + (hide.size === 1 ? ' tile hidden' : ' tiles hidden') : ''; bar.querySelector('button').textContent = _tileEdit ? 'Done' : 'Choose tiles'; } }
+ACT['tile-edit'] = () => { _tileEdit = !_tileEdit; paintTiles(); };
+if (typeof document !== 'undefined') document.addEventListener('click', (e) => { if (!_tileEdit) return; const t = e.target.closest && e.target.closest('#main .fact.drill[data-ix]'); if (!t) return; e.preventDefault(); e.stopPropagation(); const hide = new Set(LOOK.scHide || []); if (hide.has(t.dataset.ix)) hide.delete(t.dataset.ix); else hide.add(t.dataset.ix); setLook({ scHide: [...hide] }); paintTiles(); }, true);

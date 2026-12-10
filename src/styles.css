@@ -512,3 +512,5 @@ html.hints [data-hint] { position: relative; } html.hints [data-hint]::before { 
 #lock { position: fixed; inset: 0; z-index: 200; background: var(--bg); display: grid; place-items: center; padding: 24px; }
 #lock .box { width: min(320px, 100%); display: grid; gap: 12px; text-align: center; } #lock input { text-align: center; font-size: 26px; letter-spacing: .3em; min-height: 56px; }
 #lock .err { color: var(--bad); min-height: 20px; }
+
+.fact.choosing { outline: 2px dashed var(--line); outline-offset: -4px; } .fact.faded { opacity: .4; }

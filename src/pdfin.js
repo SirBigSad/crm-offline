@@ -209,10 +209,13 @@ const PDF_KIND = { INVOICE: ['Invoice', 'k-invoice'], CREDIT: ['Credit memo', 'k
 async function importPdfs(files) {
   if (!files.length) return; closeSheet(); PDF_PLANS = []; PDF_STOPS = '';
   const limit = (p, ms) => Promise.race([p, new Promise((_, rej) => setTimeout(() => rej(new Error('Reading this PDF took too long and was stopped.')), ms))]);
+  // the next file starts being read while the current one is worked out, so a stack of PDFs goes through faster
+  const jobs = [], start = (i) => { const p = limit(pdfToText(files[i].buf), 45000); p.catch(() => {}); return p; };
   for (let i = 0; i < files.length; i++) {
     sheet('Reading PDFs', '<div class="empty"><b class="num" style="font-size:28px">' + (i + 1) + ' of ' + files.length + '</b><span>' + esc(files[i].name) + '</span></div>');
     try {
-      let text = await limit(pdfToText(files[i].buf), 45000), scanned = false;
+      const mine = jobs[i] || start(i); if (i + 1 < files.length && !jobs[i + 1]) jobs[i + 1] = start(i + 1);
+      let text = await mine, scanned = false;
       if (text.replace(/\s/g, '').length < 40) { scanned = true; text = await limit(pdfOcrText(files[i].buf.slice(0)), 90000); }
       if (text.replace(/\s/g, '').length < 40) PDF_PLANS.push({ file: files[i].name, error: 'This PDF is a scanned picture with no text in it. ' + (HOST && HOST.scan ? 'The print on it could not be read.' : 'The phone app can read those; this device cannot.') });
       else { const plan = planPdf(parseInvoiceText(text), files[i].name); if (scanned) plan.problems.unshift('Read from a scanned picture, so check every number against the paper'); PDF_PLANS.push(plan); }

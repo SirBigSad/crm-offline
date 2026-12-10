@@ -246,8 +246,11 @@ function invoiceSheet(id, preset) {
   $('ql').innerHTML = linesHtml();
 }
 function addSheet() {
-  const co = S.sel && S.sel.t === 'company' ? S.sel.id : '';
-  const T = [['log', 'Visit or call', 'log'], ['stop', 'Stop', 'truck'], ['noteq', 'Note', 'note'], ['quote', 'Quote', 'quote'], ['invoice', 'Invoice', 'invoice'], ['company', 'Customer', 'people'], ['part', 'Part', 'part'], ['contact', 'Contact', 'phone'], ['truck', 'Truck', 'truck']];
+  // the customer comes from whatever is open (the customer itself, or their truck, quote or invoice), and the kind of thing this screen is about is offered first
+  const cur = S.sel && S.sel.id ? DB.get(S.sel.id) : null, co = S.sel && S.sel.t === 'company' ? S.sel.id : cur && cur.f.company && DB.get(cur.f.company) ? cur.f.company : '';
+  const lead = { parts: 'part', quotes: 'quote', invoices: 'invoice', customers: co ? 'log' : 'company', stops: 'stop', notes: 'noteq', follow: 'log' }[S.tab];
+  let T = [['log', 'Visit or call', 'log'], ['stop', 'Stop', 'truck'], ['noteq', 'Note', 'note'], ['quote', 'Quote', 'quote'], ['invoice', 'Invoice', 'invoice'], ['company', 'Customer', 'people'], ['part', 'Part', 'part'], ['contact', 'Contact', 'phone'], ['truck', 'Truck', 'truck']];
+  if (lead) T = T.filter((x) => x[0] === lead).concat(T.filter((x) => x[0] !== lead));
   sheet('Add', '<div class="tiles">' + T.map(([k, l, i]) => '<button class="tile" data-a="new" data-k="' + k + '" data-co="' + esc(co) + '">' + ic(i) + l + '</button>').join('') + pdfPick('tile', ic('invoice') + 'Invoice PDFs') + '<button class="tile" data-a="scan">' + ic('cam') + 'Scan</button></div>');
 }
 function stopSheet(co, date) {
