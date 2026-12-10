@@ -17,6 +17,14 @@ const PRICE_SITES = [
   ['NAPA', (pn) => 'https://www.napaonline.com/en/search?text=' + encodeURIComponent(pn)],
   ['Bing Shopping', (pn, brand) => 'https://www.bing.com/shop?q=' + encodeURIComponent((brand ? brand + ' ' : '') + '"' + pn + '"')],
 ];
+// Shops and dealers that list a truck maker's own part numbers (Kenworth, PACCAR) where the general parts shops list nothing.
+// They are asked by plain page request when no catalogue has the number.
+const OEM_SITES = [
+  ["Raney's", (pn) => 'https://raneystruckparts.com/search.php?search_query=' + encodeURIComponent(pn)],
+  ['MHC Kenworth', (pn) => 'https://parts.mhc.com/search?q=' + encodeURIComponent(pn)],
+  ['Big Rig World', (pn) => 'https://bigrigworld.com/catalogsearch/result/?q=' + encodeURIComponent(pn)],
+  ['4 State Trucks', (pn) => 'https://www.4statetrucks.com/search.asp?keyword=' + encodeURIComponent(pn)],
+];
 const PRICE_TTL = 7 * 864e5;
 const pnRegex = (pn, flags) => { const k = normPn(pn); let p = '(?<![A-Za-z0-9])'; for (let i = 0; i < k.length; i++) p += (i ? '[\\s\\-./]?' : '') + k[i].replace(/[.*+?^${}()|[\]\\]/g, '\\$&'); return new RegExp(p + '(?![A-Za-z0-9])', flags || 'i'); };
 const htmlToText = (h) => String(h || '').replace(/<(script|style|noscript)[^>]*>[\s\S]*?<\/\1>/gi, ' ').replace(/<[^>]+>/g, ' ').replace(/&nbsp;/gi, ' ').replace(/&amp;/gi, '&').replace(/&quot;/gi, '"').replace(/&#0?39;|&apos;/gi, "'").replace(/&lt;/gi, '<').replace(/&gt;/gi, '>').replace(/\s+/g, ' ').trim();
@@ -149,7 +157,7 @@ const statedNew = (s) => (s.offers || []).some((o) => o.how === 'listed price' &
 let PN_FAM = {};
 function pnFamily(pn) { return String(pn || '').toUpperCase().replace(/\s+/g, '').replace(/\d/g, '9').slice(0, 12); }
 function famDead(pn) { const f = PN_FAM[pnFamily(pn)]; return !!f && f[1] >= 10 && f[0] * 25 < f[1]; }
-function famNote(pn, hit) { const k = pnFamily(pn), f = PN_FAM[k] || (PN_FAM[k] = [0, 0]); f[hit ? 0 : 1]++; clearTimeout(famNote.t); famNote.t = setTimeout(() => { if (typeof DISK !== 'undefined' && DISK) DISK.kvSet('pnFam', PN_FAM); }, 5000); }
+function famNote(pn, hit) { const k = pnFamily(pn), f = PN_FAM[k] || (PN_FAM[k] = [0, 0]); f[hit ? 0 : 1]++; clearTimeout(famNote.t); famNote.t = setTimeout(() => { if (typeof DISK !== 'undefined' && DISK) DISK.kvSet('pnFam2', PN_FAM); }, 5000); }
 async function lookupPart(pn, deep, onStep, bulk) {
   const part = partIndex().byPn.get(normPn(pn)), brand = part ? part.f.brand : '', alt = dealerBase(pn), sites = []; let done = 0, total = 0;
   const listed = () => sites.filter(statedNew).length;
@@ -169,6 +177,8 @@ async function lookupPart(pn, deep, onStep, bulk) {
         const had = s.info.more || { specs: [], xrefs: [], fits: { models: [], engines: [] } }; s.info.more = { specs: more.specs.length ? more.specs : had.specs, xrefs: [...new Set(had.xrefs.concat(more.xrefs))], fits: { models: [...new Set(had.fits.models.concat(more.fits.models))], engines: [...new Set(had.fits.engines.concat(more.fits.engines))] } };
         if (pi && pi.desc && pi.desc.length > (s.info.desc || '').length) s.info.desc = pi.desc; if (pi && !s.info.brand && pi.brand) s.info.brand = pi.brand; if (pi && !s.info.category && pi.category) s.info.category = pi.category;
       } catch (_) {} })); } })();
+  // 1b. when no catalogue has it, the number is likely a truck maker's own: ask the shops and dealers that list those
+  if (!listed()) await run(OEM_SITES.filter(([n]) => !shopDead(n) && !shopBanned(n)).map(([n, mk]) => [n, mk(alt ? alt.base : pn), false]), deep ? 0 : 2, 4);
   // 2. a web search for the number, unless two catalogues already state a price on a quick check: the search engines are the slow part and the first to refuse
   let found = [], refused = false, searched = null;
   // in a bulk run a family nobody has ever listed gets the catalogues only (one in thirty still gets the full try, in case that changes),

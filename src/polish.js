@@ -52,4 +52,4 @@ function fuzzySearch(q, limit) {
   return out;
 }
 
-async function loadPolish() { try { SHOP_SCORE = (await DISK.kvGet('shopScore')) || {}; NO_PROD = (await DISK.kvGet('shopNoProd')) || {}; PN_FAM = (await DISK.kvGet('pnFam')) || {}; SHOP_BAN = ((await DISK.kvGet('shopBan')) || []).filter((x) => typeof x === 'string'); SFX_USER = (await DISK.kvGet('sfxUser')) || {}; LEARNED_SHOPS = ((await DISK.kvGet('shopsLearned')) || []).filter((x) => Array.isArray(x) && /^[a-z0-9.-]+$/i.test(String(x[1] || ''))); } catch (_) {} }
+async function loadPolish() { try { SHOP_SCORE = (await DISK.kvGet('shopScore')) || {}; NO_PROD = (await DISK.kvGet('shopNoProd')) || {}; PN_FAM = (await DISK.kvGet('pnFam2')) || {}; SHOP_BAN = ((await DISK.kvGet('shopBan')) || []).filter((x) => typeof x === 'string'); SFX_USER = (await DISK.kvGet('sfxUser')) || {}; LEARNED_SHOPS = ((await DISK.kvGet('shopsLearned')) || []).filter((x) => Array.isArray(x) && /^[a-z0-9.-]+$/i.test(String(x[1] || ''))); } catch (_) {} }
