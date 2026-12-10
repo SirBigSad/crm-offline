@@ -35,7 +35,7 @@ const TOOL_BY_ID = {}; for (const [, list] of TOOL_GROUPS) for (const t of list)
 const TOOL = {};
 SCREENS.insights = () => {
   DRILLS.length = 0;
-  if (S.tool && TOOL[S.tool]) { const t = TOOL_BY_ID[S.tool]; return '<div class="bar"><button class="btn sm" data-a="tool-back">' + ic('back') + 'Insights</button></div><div class="bar">' + kico(t[3], t[4]) + '<div class="grow"><h2>' + t[1] + '</h2><div class="muted small">' + t[2] + '</div></div></div>' + TOOL[S.tool](); }
+  if (S.tool && TOOL[S.tool]) { const t = TOOL_BY_ID[S.tool]; return '<div class="bar"><button class="btn sm" data-a="tool-back">' + ic('back') + 'Insights</button></div><div class="bar">' + kico(t[3], t[4]) + '<div class="grow"><h2>' + t[1] + '</h2><div class="muted small">' + t[2] + '</div></div><button class="btn sm' + (PIN_TOOLS.includes(S.tool) ? ' ink' : '') + '" data-a="tool-pin" data-v="' + S.tool + '" title="Pinned reports open from Today">' + (PIN_TOOLS.includes(S.tool) ? 'On Today' : 'Pin to Today') + '</button></div>' + TOOL[S.tool](); }
   return TOOL_GROUPS.map(([g, list]) => '<section class="col" style="gap:8px"><h3>' + g + '</h3><div class="tools">' + list.map(([id, name, sub, kind, icon]) => '<button class="tool" data-a="tool" data-v="' + id + '">' + kico(kind, icon) + '<span><b>' + name + '</b><small>' + sub + '</small></span></button>').join('') + '</div></section>').join('');
 };
 // shared bits

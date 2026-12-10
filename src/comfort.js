@@ -3,6 +3,7 @@ let LOOK = { size: 1, hc: false }, SEEN_BUILD = '';
 const BUILD_NO = '__BUILD__';
 // what changed lately, newest first: shown once after an update
 const WHATS_NEW = [
+  'Insights: this year against last year, who moved most, and any report can be pinned to Today.',
   'Knowledge pages can be pinned to the top and show the pages that go with them. Today\'s stops list the cores to bring back.',
   'On the phone: pull down at the top of a screen to sync, drag a form down by its title to close it, and feel a small tick when something is saved.',
   'On PC: Ctrl+K jumps to any screen, tool or record. Drag the edge of a column heading to resize it; tables show their total.',
@@ -174,3 +175,22 @@ function wireTouch() {
     else if (m === 'pull' && d > 90) { if (typeof SY !== 'undefined' && SY) { syncNow(true); } else { render(); toast('Sync is not set up on this device yet'); } } };
   document.addEventListener('touchend', end, { passive: true }); document.addEventListener('touchcancel', end, { passive: true });
 }
+
+// ---------- this year against last year, and who moved most ----------
+TOOL.yoy = () => {
+  const by = new Map(); for (const i of DB.all('invoice')) { const ym = ymOf(i.f.date); if (ym) by.set(ym, (by.get(ym) || 0) + num(i.f.total)); }
+  const now = ymOf(today()), rows = []; let a = 0, b = 0, max = 1;
+  for (let n = 11; n >= 0; n--) { const ym = shiftMonth(now, -n), ly = shiftMonth(ym, -12), x = by.get(ym) || 0, y = by.get(ly) || 0; rows.push([ym, x, y]); a += x; b += y; max = Math.max(max, x, y); }
+  if (!b && !a) return '<div class="list"><div class="empty">No invoices yet.</div></div>';
+  const pct = (x, y) => y ? (x >= y ? '+' : '\u2212') + Math.abs(Math.round((x - y) / y * 100)) + '%' : '', name = (ym) => new Date(ym + '-15T12:00:00').toLocaleDateString('en-US', { month: 'short', year: '2-digit' });
+  return '<div class="stats pipe">' + '<div><b class="num">' + moneyShort(a) + '</b><span>last 12 months</span></div><div><b class="num">' + moneyShort(b) + '</b><span>the 12 before</span></div><div><b class="num" style="color:var(--' + (a >= b ? 'ok' : 'bad') + ')">' + (pct(a, b) || '\u2013') + '</b><span>change</span></div><div><b class="num">' + moneyShort(rows[11][1]) + '</b><span>this month so far, ' + (pct(rows[11][1], rows[11][2]) || 'no month to compare') + '</span></div></div>' +
+    '<div class="tbl-wrap"><table><tr><th>MONTH</th><th class="n">THIS YEAR</th><th class="n">YEAR BEFORE</th><th class="n">CHANGE</th><th></th></tr>' + rows.slice().reverse().map(([ym, x, y]) => '<tr><td style="white-space:nowrap">' + name(ym) + '</td><td class="n">' + money(x) + '</td><td class="n">' + (y ? money(y) : '') + '</td><td class="n" style="color:var(--' + (x >= y ? 'ok' : 'bad') + ')">' + pct(x, y) + '</td><td style="min-width:90px"><div style="height:6px;border-radius:3px;background:var(--steel);width:' + Math.round(x / max * 100) + '%"></div><div style="height:6px;border-radius:3px;background:var(--line);margin-top:2px;width:' + Math.round(y / max * 100) + '%"></div></td></tr>').join('') + '</table></div><div class="muted small">The top bar is this year, the bar under it is the same month a year before. The current month is not over yet.</div>';
+};
+TOOL.movers = () => {
+  const t = today(), a0 = shiftDate(t, -90), b0 = shiftDate(t, -180), cur = new Map(), prev = new Map();
+  for (const i of DB.all('invoice')) { const d = String(i.f.date || '').slice(0, 10), c = i.f.company; if (!c || !d || d < b0) continue; const m = d >= a0 ? cur : prev; m.set(c, (m.get(c) || 0) + num(i.f.total)); }
+  const all = [...new Set([...cur.keys(), ...prev.keys()])].filter((id) => DB.get(id)).map((id) => ({ id, now: cur.get(id) || 0, was: prev.get(id) || 0 })).map((x) => Object.assign(x, { d: x.now - x.was })), up = all.filter((x) => x.d > 0).sort((p, q) => q.d - p.d).slice(0, 8), down = all.filter((x) => x.d < 0).sort((p, q) => p.d - q.d).slice(0, 8);
+  const list = (rows, tone, word) => rows.length ? '<div class="list">' + rows.map((x) => row('company', x.id, coName(x.id), money(x.now) + ' in the last 90 days, ' + money(x.was) + ' in the 90 before', '<span class="num" style="color:var(--' + tone + ')">' + (x.d > 0 ? '+' : '\u2212') + moneyShort(Math.abs(x.d)) + '</span>', kico('company'))).join('') + '</div>' : '<div class="list"><div class="empty">Nobody ' + word + '.</div></div>';
+  return '<h2>Buying more</h2>' + list(up, 'ok', 'is buying more than before') + '<h2>Buying less</h2>' + list(down, 'bad', 'has dropped off') + '<div class="muted small">The last 90 days against the 90 days before. Tap a customer to open them.</div>';
+};
+{ const g = TOOL_GROUPS[0][1]; for (const row of [['yoy', 'This year against last year', 'Each month beside the same month a year before', 'ins', 'chart'], ['movers', 'Who moved most', 'Customers buying more, and less, than three months ago', 'company', 'chart']]) { g.push(row); TOOL_BY_ID[row[0]] = row; } }

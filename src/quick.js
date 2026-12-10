@@ -17,7 +17,9 @@ function autoUndo() { const mine = JOURNAL.filter((e) => { const r = DB.raw ? DB
 // ---------- recently opened ----------
 let RECENT = [];
 function noteRecent(t, id) { if (t === 'day' || !id) return; RECENT = [{ t, id }].concat(RECENT.filter((r) => r.id !== id)).slice(0, 10); if (DISK) DISK.kvSet('recent', RECENT); }
-let RECENT_Q = [];
+let RECENT_Q = [], PIN_TOOLS = [];
+const pinnedTools = () => { const t = PIN_TOOLS.map((id) => TOOL_BY_ID[id]).filter(Boolean); return t.length ? '<div class="chips" style="margin-bottom:10px">' + t.map((x) => '<button class="chip" data-a="jump-go" data-v="tool:' + x[0] + '">' + ic('chart') + esc(x[1]) + '</button>').join('') + '</div>' : ''; };
+ACT['tool-pin'] = (el) => { const id = el.dataset.v; PIN_TOOLS = PIN_TOOLS.includes(id) ? PIN_TOOLS.filter((x) => x !== id) : PIN_TOOLS.concat([id]).slice(-6); if (DISK) DISK.kvSet('pinTools', PIN_TOOLS); renderMain(); toast(PIN_TOOLS.includes(id) ? 'Pinned. It now opens from Today.' : 'Unpinned'); };
 // the last few searches that led somewhere, offered again when the search box is empty
 function rememberSearch(q) { q = String(q || '').trim(); if (q.length < 2) return; RECENT_Q = [q].concat(RECENT_Q.filter((x) => x.toLowerCase() !== q.toLowerCase())).slice(0, 8); if (DISK) DISK.kvSet('recentQ', RECENT_Q); }
 const recentQHtml = () => RECENT_Q.length ? '<div class="chips">' + RECENT_Q.map((q) => '<button class="chip" data-a="q-set" data-v="' + esc(q) + '">' + ic('search') + esc(q) + '</button>').join('') + '</div>' : '';
@@ -29,7 +31,7 @@ const SCROLL = {}; let _uiT = 0;
 function rememberPlace() { const m = $('main'); if (m && !S.q) SCROLL[S.tab + '|' + (S.tool || '')] = m.scrollTop; }
 function restorePlace() { const m = $('main'), y = SCROLL[S.tab + '|' + (S.tool || '')]; if (m && y) m.scrollTop = y; }
 function saveUi() { clearTimeout(_uiT); _uiT = setTimeout(() => { if (DISK) DISK.kvSet('ui', { at: Date.now(), tab: S.tab, f: S.f, month: S.month, stopsView: S.stopsView }); }, 250); }
-async function loadUi() { try { RECENT = (await DISK.kvGet('recent')) || []; RECENT_Q = ((await DISK.kvGet('recentQ')) || []).filter((x) => typeof x === 'string'); const u = await DISK.kvGet('ui'); if (!u) return; if (u.f) Object.assign(S.f, u.f, { hist: '' }); if (u.stopsView) S.stopsView = u.stopsView; if (u.month) S.month = u.month; if (u.tab && Date.now() - u.at < 20 * 60000 && TABS.some((t) => t[0] === u.tab)) S.tab = u.tab; } catch (_) {} }   // back within 20 minutes: same screen; later: Today
+async function loadUi() { try { RECENT = (await DISK.kvGet('recent')) || []; RECENT_Q = ((await DISK.kvGet('recentQ')) || []).filter((x) => typeof x === 'string'); PIN_TOOLS = ((await DISK.kvGet('pinTools')) || []).filter((x) => typeof x === 'string'); const u = await DISK.kvGet('ui'); if (!u) return; if (u.f) Object.assign(S.f, u.f, { hist: '' }); if (u.stopsView) S.stopsView = u.stopsView; if (u.month) S.month = u.month; if (u.tab && Date.now() - u.at < 20 * 60000 && TABS.some((t) => t[0] === u.tab)) S.tab = u.tab; } catch (_) {} }   // back within 20 minutes: same screen; later: Today
 
 // ---------- press and hold (or right-click) a row for its quick menu ----------
 function quickItems(r) {

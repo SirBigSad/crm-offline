@@ -28,7 +28,7 @@ SCREENS.today = () => {
   const A = agg(), fu = followUps(), due = fu.filter((x) => x.late >= 0).length, late = fu.filter((x) => x.late > 0).length;
   const oq = DB.all('quote').filter((q) => !q.f.status || q.f.status === 'Open'), owed = coresOwed(), needs = needsYou();
   const pins = DB.all('note').filter((n) => n.f.pinned && !n.f.done);
-  return '<h1 class="wide-only">' + esc(dayLabel(today())) + '</h1><div class="today"><div class="col">' + ticketHtml() +
+  return '<h1 class="wide-only">' + esc(dayLabel(today())) + '</h1>' + pinnedTools() + '<div class="today"><div class="col">' + ticketHtml() +
     '<section class="col" style="gap:8px"><div class="bar"><h2 class="grow">Needs you</h2><div class="legend"><span><span class="dot8 k-follow"></span>Follow-up</span><span><span class="dot8 k-quote"></span>Quote</span><span><span class="dot8 k-company"></span>Customer</span></div></div>' + listOf(needs.slice(0, S.limit > 120 ? 60 : 8).map(needRow), 'Nothing is waiting on you.', Math.min(needs.length, 60)) + '</section>' + todayInvoices() + '</div>' +
     '<div class="col"><div class="facts">' + fact(String(due), late ? late + ' late, ' + (due - late) + ' due today' : 'follow-ups due', 'go-follow', late ? 'bad' : '') + fact(moneyShort(A.monthTotal), 'invoiced this month, ' + A.monthCount + (A.monthCount === 1 ? ' invoice' : ' invoices'), 'go-inv') + fact(String(oq.length), 'open quotes, ' + moneyShort(oq.reduce((s, q) => s + num(q.f.total), 0)), 'go-quotes') + fact(String(owed.length), 'cores owed back', 'go-cores') + '</div>' +
     (pins.length ? '<section class="col" style="gap:8px"><h2>Pinned notes</h2><div class="list">' + pins.map(noteRow).join('') + '</div></section>' : '') + '</div></div>';
