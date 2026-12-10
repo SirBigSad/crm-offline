@@ -326,6 +326,12 @@ jobs:
               private Intent waiting;
               // a second browser, never shown, for shops that only answer a real browser (see browse)
               private WebView scout;
+              // PACCAR Parts in its own browser inside the app: kept out of sight while the app works a lookup, shown when the user has to do something
+              private WebView pc;
+              private android.widget.LinearLayout pcWrap;
+              private boolean pcLoading;
+              private String pcUser = "", pcPass = "";
+              private int pcAuthTries;
               private final ArrayList<String[]> scoutQueue = new ArrayList<>();
               private String[] scoutJob;
               private int scoutGen, scoutStatus;
@@ -543,6 +549,28 @@ jobs:
                               runOnUiThread(() -> web.evaluateJavascript(js, null));
                           }).start();
                       }
+                      // PACCAR Parts: the page tells this browser what to load and what to run in it, and gets back what the page shows
+                      @JavascriptInterface
+                      public void pcLoad(final String url) { runOnUiThread(() -> { if (!paccarHost(url)) return; pcMake(); pcLoading = true; pc.loadUrl(url); }); }
+                      @JavascriptInterface
+                      public void pcEval(final String id, final String js) {
+                          runOnUiThread(() -> {
+                              if (pc == null) { web.evaluateJavascript("window.__httpDone&&__httpDone(" + JSONObject.quote(id) + ",0,\"\")", null); return; }
+                              pc.evaluateJavascript(js, v -> web.evaluateJavascript("window.__httpDone&&__httpDone(" + JSONObject.quote(id) + ",200," + JSONObject.quote(v == null ? "null" : v) + ")", null));
+                          });
+                      }
+                      @JavascriptInterface
+                      public void pcInfo(final String id) {
+                          runOnUiThread(() -> {
+                              String j;
+                              try { j = new JSONObject().put("open", pc != null).put("loading", pc != null && pcLoading).put("url", pc != null && pc.getUrl() != null ? pc.getUrl() : "").toString(); } catch (Exception e) { j = "{}"; }
+                              web.evaluateJavascript("window.__httpDone&&__httpDone(" + JSONObject.quote(id) + ",200," + JSONObject.quote(j) + ")", null);
+                          });
+                      }
+                      @JavascriptInterface
+                      public void pcShow(final boolean on) { runOnUiThread(() -> { if (on) pcMake(); if (pcWrap != null) pcWrap.setVisibility(on ? View.VISIBLE : View.INVISIBLE); }); }
+                      @JavascriptInterface
+                      public void pcCreds(final String u, final String p) { pcUser = u == null ? "" : u; pcPass = p == null ? "" : p; pcAuthTries = 0; }
                   }, "Android");
                   setContentView(web);
                   LookupService.onStop = () -> runOnUiThread(() -> web.evaluateJavascript("window.__stopRun&&__stopRun()", null));
@@ -629,6 +657,52 @@ jobs:
 
               // The hidden browser: one page at a time. It has no bridge to the app, cannot open files, blocks pictures,
               // pop-ups and permissions, and only follows https links.
+              private boolean paccarHost(String url) {
+                  try { Uri u = Uri.parse(url); String h = u.getHost(); return "https".equals(u.getScheme()) && h != null && (h.equals("paccar.net") || h.endsWith(".paccar.net") || h.equals("paccar.com") || h.endsWith(".paccar.com")); } catch (Exception e) { return false; }
+              }
+              private void pcMake() {
+                  if (pc != null) return;
+                  pc = new WebView(this);
+                  WebSettings s = pc.getSettings();
+                  s.setJavaScriptEnabled(true);
+                  s.setDomStorageEnabled(true);
+                  s.setAllowFileAccess(false);
+                  s.setAllowContentAccess(false);
+                  s.setGeolocationEnabled(false);
+                  s.setSupportMultipleWindows(false);
+                  s.setBuiltInZoomControls(true);
+                  s.setDisplayZoomControls(false);
+                  s.setUseWideViewPort(true);
+                  s.setLoadWithOverviewMode(true);
+                  android.webkit.CookieManager.getInstance().setAcceptCookie(true);
+                  android.webkit.CookieManager.getInstance().setAcceptThirdPartyCookies(pc, true);
+                  pc.setWebChromeClient(new WebChromeClient());
+                  pc.setWebViewClient(new WebViewClient() {
+                      @Override
+                      public boolean shouldOverrideUrlLoading(WebView v, WebResourceRequest r) { return !paccarHost(r.getUrl().toString()); }
+                      @Override
+                      public void onPageStarted(WebView v, String url, android.graphics.Bitmap icon) { pcLoading = true; }
+                      @Override
+                      public void onPageFinished(WebView v, String url) { pcLoading = false; }
+                      // a sign-in box the site itself raises: answered once with the saved login, never retried, so a wrong password cannot lock the account
+                      @Override
+                      public void onReceivedHttpAuthRequest(WebView v, android.webkit.HttpAuthHandler h, String host, String realm) {
+                          boolean ours = host != null && (host.equals("paccar.net") || host.endsWith(".paccar.net") || host.equals("paccar.com") || host.endsWith(".paccar.com"));
+                          if (ours && pcUser.length() > 0 && pcPass.length() > 0 && pcAuthTries++ < 1) h.proceed(pcUser, pcPass); else h.cancel();
+                      }
+                  });
+                  pcWrap = new android.widget.LinearLayout(this);
+                  pcWrap.setOrientation(android.widget.LinearLayout.VERTICAL);
+                  pcWrap.setBackgroundColor(0xFFFFFFFF);
+                  android.widget.Button back = new android.widget.Button(this);
+                  back.setText("Back to CRM Offline");
+                  back.setAllCaps(false);
+                  back.setOnClickListener(x -> pcWrap.setVisibility(View.INVISIBLE));
+                  pcWrap.addView(back, new android.widget.LinearLayout.LayoutParams(-1, -2));
+                  pcWrap.addView(pc, new android.widget.LinearLayout.LayoutParams(-1, 0, 1f));
+                  pcWrap.setVisibility(View.INVISIBLE);
+                  addContentView(pcWrap, new android.view.ViewGroup.LayoutParams(-1, -1));
+              }
               private void scoutNext() {
                   if (scoutJob != null || scoutQueue.isEmpty()) return;
                   scoutJob = scoutQueue.remove(0);
@@ -765,6 +839,7 @@ jobs:
               // Back closes the open form, then the open record, then returns to Today; from Today it leaves the app running behind
               @Override
               public void onBackPressed() {
+                  if (pcWrap != null && pcWrap.getVisibility() == View.VISIBLE) { if (pc.canGoBack()) pc.goBack(); else pcWrap.setVisibility(View.INVISIBLE); return; }
                   web.evaluateJavascript("(window.__back&&window.__back())===true", v -> { if (!"true".equals(v)) moveTaskToBack(true); });
               }
           }

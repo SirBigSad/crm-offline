@@ -15,6 +15,12 @@ window.CRMHost = {
   copy: (text) => { clipboard.writeText(String(text)); return true; },
   // open PACCAR Parts in its own window, where the user signs in themselves and hands a page back with Read this page
   paccar: () => { ipcRenderer.send('paccar-open'); },
-  // look one part up in that window from start to finish and hand back the text of the answer
-  paccarLookup: (pn, creds) => ipcRenderer.invoke('paccar-lookup', pn, creds || null),
+  // the same PACCAR window, worked a step at a time: load a page, run a step in every frame, read what it shows, bring it into view
+  pc: {
+    load: (url) => ipcRenderer.invoke('pc-load', url),
+    eval: (js) => ipcRenderer.invoke('pc-eval', js),
+    info: () => ipcRenderer.invoke('pc-info'),
+    show: (on) => { ipcRenderer.send('pc-show', !!on); },
+    creds: (u, p) => { ipcRenderer.send('pc-creds', String(u || ''), String(p || '')); },
+  },
 };

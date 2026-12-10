@@ -80,8 +80,45 @@ if (typeof DETAIL !== 'undefined') {
 // Exception note. When PACCAR names a part to use instead, that part is looked up too, so the answer says where the replacement is.
 let _pcLogin = null, _pcRunning = false;
 async function paccarLogin() { if (!_pcLogin) { try { _pcLogin = (await DISK.kvGet('paccar')) || {}; } catch (_) { _pcLogin = {}; } } return _pcLogin; }
-function paccarCanAuto() { return !!(HOST && HOST.paccarLookup); }
-async function paccarOne(pn) { const r = await HOST.paccarLookup(pn, await paccarLogin()); if (!r || !r.ok) return { err: (r && r.step) || 'PACCAR did not answer.' }; const got = paccarTake(r.text); if (!got) return { err: 'PACCAR answered, but not with a page the app can read. Use Describe this page in the PACCAR window and send it to Claude.' }; if (r.note) paccarTake(r.note); return { part: DB.get(got.part.id) }; }
+function paccarCanAuto() { return !!(HOST && HOST.pc); }
+// The steps run inside the PACCAR page. Each is a small function sent to the page as text; the phone and the PC both run these same ones.
+const PCX_SET = 'const setv = (el, v) => { const d = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value"); d.set.call(el, v); el.dispatchEvent(new Event("input", { bubbles: true })); el.dispatchEvent(new Event("change", { bubbles: true })); }; const vis = (e) => !!(e && e.offsetParent !== null && !e.disabled);';
+const PCX = {
+  STATE: function () { const t = document.body ? document.body.innerText : ''; return { login: [...document.querySelectorAll('input[type=password]')].some(vis), inquiry: /PRICE AND AVAILABILITY INQUIRY/i.test(t), note: /ADDITIONAL DESCRIPTION/i.test(t) && !/PDC\s+AVAILABILITY/i.test(t), text: t.slice(0, 150000) }; },
+  LOGIN: function (user, pass) { const pw = [...document.querySelectorAll('input[type=password]')].find(vis); if (!pw) return false; const form = pw.form || document; const un = form.querySelector('#userNameInput, input[type=email], input[name*=user i], input[name*=login i], input[type=text]'); if (un && vis(un)) setv(un, user); setv(pw, pass); const go = form.querySelector('#submitButton, button[type=submit], input[type=submit]') || [...form.querySelectorAll('button, input[type=button], span[role=button], a')].find((b) => /^(sign in|log ?in|submit|next)$/i.test((b.innerText || b.value || '').trim())); if (go) go.click(); else if (pw.form) pw.form.submit(); return true; },
+  ASK: function (pn) { const inputs = [...document.querySelectorAll('input[type=text], input:not([type])')].filter(vis); if (!inputs.length || !/PRICE AND AVAILABILITY INQUIRY/i.test(document.body.innerText)) return ''; const near = (el) => { let n = el; for (let i = 0; i < 4 && n; i++) { n = n.parentElement; if (n && /Part Number/i.test(n.innerText || '') && (n.innerText || '').length < 400) return true; } return false; }; const box = inputs.find(near) || inputs[0]; box.focus(); setv(box, pn); const form = box.form || document; const isGo = (b) => /^submit$/i.test((b.innerText || b.value || '').trim()); const btns = [...form.querySelectorAll('button, input[type=submit], input[type=button], a')].filter(vis); const go = btns.find(isGo) || [...document.querySelectorAll('button, input[type=submit], input[type=button], a')].filter(vis).find(isGo); if (go) { go.click(); return 'clicked'; } box.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', keyCode: 13, bubbles: true })); if (box.form) { box.form.submit(); return 'submitted'; } return 'typed'; },
+  CLICK: function (label) { const want = String(label).toLowerCase(); const b = [...document.querySelectorAll('button, input[type=button], input[type=submit], a, [role=button]')].filter(vis).find((x) => (x.innerText || x.value || '').replace(/\s+/g, ' ').trim().toLowerCase() === want); if (!b) return false; b.click(); return true; },
+};
+async function pcIn(fn, args) { const r = await HOST.pc.eval('(() => { ' + PCX_SET + ' return (' + fn.toString() + ')(' + (args || []).map((a) => JSON.stringify(a)).join(',') + '); })()'); return (Array.isArray(r) ? r : [r]).filter((x) => x != null); }
+async function pcState() { const all = await pcIn(PCX.STATE); return { login: all.some((x) => x.login), inquiry: all.some((x) => x.inquiry), note: all.some((x) => x.note), text: all.map((x) => x.text || '').join('\n'), n: all.length }; }
+const pcNap = (ms) => new Promise((r) => setTimeout(r, ms));
+// One part from start to finish: sign in if the page asks (with the login saved in the app), type the number, read the answer,
+// open Exception for the "use instead" note, and come back. If a step needs the user, the PACCAR browser is brought into view.
+async function paccarDrive(pn, creds) {
+  const pc = HOST.pc, show = (step, text) => { pc.show(true); return { ok: false, step, text: text || '' }; }, flat = (x) => String(x || '').replace(/[^a-z0-9]/gi, '').toUpperCase();
+  pc.creds(creds && creds.user, creds && creds.pass);
+  const info = await pc.info(); if (!info.open || !/paccar\.(net|com)/i.test(info.url || '')) { await pc.load(PACCAR_URL); await pcNap(1500); }
+  let s, loginAt = 0, reloaded = false; const t0 = Date.now();
+  for (;;) {
+    s = await pcState();
+    if (s.inquiry && !s.login) break;
+    if (s.login) { if (!creds || !creds.user || !creds.pass) return show('Sign in to PACCAR on the page that opened, then press Look up in PACCAR again. Saving a PACCAR login in the app lets it sign in by itself.'); if (!loginAt) { await pcIn(PCX.LOGIN, [creds.user, creds.pass]); loginAt = Date.now(); } else if (Date.now() - loginAt > 15000) return show('PACCAR did not take the saved sign-in, or it is asking for something more. Finish signing in on the page, then try again.'); }
+    else if (s.note) { await pcIn(PCX.CLICK, ['PREVIOUS']); await pcNap(1200); }
+    else if (!reloaded && Date.now() - t0 > 15000 && !(await pc.info()).loading) { reloaded = true; await pc.load(PACCAR_URL); }
+    if (Date.now() - t0 > 60000) return show(creds && creds.user ? 'The price and availability page did not come up. If the page shown is not signed in, check the saved PACCAR login; otherwise open price and availability on it, then try again.' : 'The price and availability page did not come up. Open it on the page shown, then press Look up in PACCAR again.');
+    await pcNap(700);
+  }
+  if (!(await pcIn(PCX.ASK, [pn])).find(Boolean)) return show('The part number box was not found on the PACCAR page.');
+  await pcNap(1200); let text = ''; const t1 = Date.now();
+  for (;;) { s = await pcState(); if (!(await pc.info()).loading && s.inquiry && flat(s.text).includes(flat(pn)) && /VMRS|PDC\s+AVAILABILITY/i.test(s.text)) { text = s.text; break; } if (Date.now() - t1 > 25000) return { ok: false, step: 'PACCAR did not show ' + pn + '. It may not know that number.', text: s.text }; await pcNap(500); }
+  let note = '';
+  if ((await pcIn(PCX.CLICK, ['Exception'])).some(Boolean)) {
+    const t2 = Date.now(); for (;;) { await pcNap(500); s = await pcState(); if (s.note) { note = s.text; break; } if (Date.now() - t2 > 10000) break; }
+    if (note) { await pcIn(PCX.CLICK, ['PREVIOUS']); const t3 = Date.now(); for (;;) { await pcNap(500); s = await pcState(); if (s.inquiry || Date.now() - t3 > 10000) break; } }
+  }
+  pc.show(false); return { ok: true, text, note };
+}
+async function paccarOne(pn) { const r = await paccarDrive(pn, await paccarLogin()); if (!r || !r.ok) return { err: (r && r.step) || 'PACCAR did not answer.' }; const got = paccarTake(r.text); if (!got) return { err: 'PACCAR answered, but not with a page the app can read.' }; if (r.note) paccarTake(r.note); return { part: DB.get(got.part.id) }; }
 async function paccarAuto(pn) {
   if (_pcRunning) return toast('A PACCAR lookup is already running'); _pcRunning = true; toast('Asking PACCAR for ' + pn + '\u2026');
   try {
@@ -94,14 +131,14 @@ async function paccarAuto(pn) {
 function paccarDone(got) { if (!got) return toast('That does not look like a PACCAR price and availability page'); const pc = got.part.f.pc || {}, has = (pc.pdc || []).filter((e) => e.q > 0); openRec('part', got.part.id); toast(got.part.f.pn + (pc.use ? ': use ' + pc.use : has.length ? ': ' + has.map((e) => e.q + ' at ' + e.c).join(', ') : got.r.kind === 'note' ? ': note saved' : ': no warehouse shows stock')); }
 Object.assign(ACT, {
   'paccar-open': (el) => { const pn = el.dataset.pn || ''; if (pn && paccarCanAuto()) return paccarAuto(pn); if (pn) copyText(pn, pn + ' copied. Paste it into PACCAR.'); if (HOST && HOST.paccar) HOST.paccar(); else window.open(PACCAR_URL, '_blank', 'noopener'); },
-  'paccar-window': () => { if (HOST && HOST.paccar) HOST.paccar(); else window.open(PACCAR_URL, '_blank', 'noopener'); },
+  'paccar-window': async () => { if (HOST && HOST.pc) { const info = await HOST.pc.info(); if (!info.open) await HOST.pc.load(PACCAR_URL); HOST.pc.show(true); } else if (HOST && HOST.paccar) HOST.paccar(); else window.open(PACCAR_URL, '_blank', 'noopener'); },
   'paccar-login': async () => { const cur = await paccarLogin(); sheet('PACCAR login', '<div class="muted">With a login saved, Look up in PACCAR signs in by itself when PACCAR asks. Leave both empty to sign in yourself in the PACCAR window. Kept on this device only: not synced, not in backups.</div>' + field({ k: 'user', label: 'PACCAR username' }, cur.user || '') + field({ k: 'pass', label: 'Password', type: 'password' }, cur.pass || ''), { onSave: (v) => { _pcLogin = { user: (v.user || '').trim(), pass: v.pass || '' }; DISK.kvSet('paccar', _pcLogin); closeSheet(); renderMain(); toast(_pcLogin.user ? 'PACCAR login saved on this device' : 'PACCAR login cleared'); } }); },
   'paccar-ask': () => sheet('Look up in PACCAR', field({ k: 'pn', label: 'Part number' }, ''), { saveLabel: 'Look up', onSave: (v) => { const pn = (v.pn || '').trim(); if (!pn) return 'Type a part number'; closeSheet(); if (paccarCanAuto()) paccarAuto(pn); else { copyText(pn, pn + ' copied. Paste it into PACCAR.'); ACT['paccar-window'](); } } }),
   'paccar-paste': () => sheet('Paste a PACCAR page', '<div class="muted">On the PACCAR price and availability page (or its Exception page), select everything, copy it, and paste it here. On the phone you can also select the page text and share it to this app.</div>' + field({ k: 'text', label: 'Copied page', type: 'textarea' }, ''), { saveLabel: 'Read it', onSave: (v) => { const got = paccarTake(v.text); if (!got) return 'That does not look like a PACCAR price and availability page'; closeSheet(); paccarDone(got); } }),
 });
 TOOL.paccar = () => (paccarCanAuto()
-  ? '<div class="muted">On this PC, Look up in PACCAR does the whole thing: it signs in if PACCAR asks, types the number, reads the answer and the Exception note, and when PACCAR says to use another part it looks that one up too. One part at a time, when you ask.</div><div class="row-btns"><button class="btn ink" data-a="paccar-ask">Look up a part number</button><button class="btn" data-a="paccar-login">PACCAR login</button><button class="btn" data-a="paccar-window">Show the PACCAR window</button><button class="btn" data-a="paccar-paste">Paste a PACCAR page</button></div>'
-  : '<div class="muted">Look a part up in PACCAR Parts yourself, then hand the page to the app: select the page text and share it to this app, or copy it and use Paste a PACCAR page. The lookup that runs by itself is on the PC app; what it reads syncs to the phone.</div><div class="row-btns"><button class="btn ink" data-a="paccar-window">Open PACCAR</button><button class="btn" data-a="paccar-paste">Paste a PACCAR page</button></div>') +
+  ? '<div class="muted">Look up in PACCAR does the whole thing: it signs in if PACCAR asks, types the number, reads the answer and the Exception note, and when PACCAR says to use another part it looks that one up too. One part at a time, when you ask.</div><div class="row-btns"><button class="btn ink" data-a="paccar-ask">Look up a part number</button><button class="btn" data-a="paccar-login">PACCAR login</button><button class="btn" data-a="paccar-window">Show the PACCAR page</button><button class="btn" data-a="paccar-paste">Paste a PACCAR page</button></div>'
+  : '<div class="muted">Look a part up in PACCAR Parts yourself, then hand the page to the app: select the page text and share it to this app, or copy it and use Paste a PACCAR page. The lookup that runs by itself is in the installed phone and PC apps.</div><div class="row-btns"><button class="btn ink" data-a="paccar-window">Open PACCAR</button><button class="btn" data-a="paccar-paste">Paste a PACCAR page</button></div>') +
   '<div class="muted small">' + DB.all('part').filter((p) => p.f.pcAt).length + ' parts have a PACCAR reading. The app never sweeps PACCAR in the background.</div>';
 { const g = TOOL_GROUPS[2][1], row = ['paccar', 'PACCAR lookup', 'Supersessions and which warehouses have a part, read from a PACCAR page you open', 'part', 'search']; g.push(row); TOOL_BY_ID.paccar = row; }
 // text shared to the app, or read from the PC's PACCAR window: a PACCAR page is filed on its part; anything else stays a note as before

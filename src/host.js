@@ -21,6 +21,14 @@ if (typeof window !== 'undefined' && window.Android && !window.CRMHost) {
     // the same for a file (a PDF flyer): the answer's text is the file in base64
     webBytes: (url) => new Promise((res) => { const id = String(++n); waiting[id] = res; window.Android.fetchBytes(id, url); }),
     // the phone's own reader: barcodes, and printed text with where each line sits in the picture
+    // PACCAR Parts in a browser of its own inside the app: load a page, run a step in it, read what it shows, bring it into view
+    pc: window.Android.pcEval ? {
+      load: (url) => { window.Android.pcLoad(url); return Promise.resolve(true); },
+      eval: (js) => new Promise((res) => { const id = String(++n); waiting[id] = (r) => res([r && r.status === 200 ? r.json : null]); window.Android.pcEval(id, js); }),
+      info: () => new Promise((res) => { const id = String(++n); waiting[id] = (r) => res((r && r.json) || {}); window.Android.pcInfo(id); }),
+      show: (on) => { window.Android.pcShow(!!on); },
+      creds: (u, p) => { window.Android.pcCreds(String(u || ''), String(p || '')); },
+    } : null,
     scan: (jpegBase64, wantText) => new Promise((res) => { const id = String(++n); waiting['s' + id] = res; window.Android.scan(id, jpegBase64, !!wantText); }),
   };
 }
