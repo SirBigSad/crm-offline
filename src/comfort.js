@@ -3,6 +3,7 @@ let LOOK = { size: 1, hc: false }, SEEN_BUILD = '';
 const BUILD_NO = '__BUILD__';
 // what changed lately, newest first: shown once after an update
 const WHATS_NEW = [
+  'Knowledge pages can be pinned to the top and show the pages that go with them. Today\'s stops list the cores to bring back.',
   'On the phone: pull down at the top of a screen to sync, drag a form down by its title to close it, and feel a small tick when something is saved.',
   'On PC: Ctrl+K jumps to any screen, tool or record. Drag the edge of a column heading to resize it; tables show their total.',
   'A truck\'s long ECAT list opens as its sections; tap one to see its parts. Parts the customer has bought show when. Pick several and start a quote.',
