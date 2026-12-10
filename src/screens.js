@@ -244,6 +244,7 @@ SCREENS.settings = () => {
     sec('Shop', '<div class="two">' + set('shop', 'Shop name') + set('rep', 'Your name on quotes') + '</div>' + '<div class="two">' + set('quoteDays', 'Days a new quote stays good', '30', 'number') + set('goalActive', 'Active customers goal per month', '40', 'number') + '</div>' + set('ecatUrl', 'ECAT web address, for the ECAT buttons on trucks and parts', 'https://')) +
     sec('Bottom bar on the phone', tabsSetting()) +
     sec('Look', '<div class="seg" style="max-width:340px">' + [['', 'Match device'], ['light', 'Light'], ['dark', 'Dark']].map(([v, l]) => '<button class="' + (theme === v ? 'on' : '') + '" data-a="theme" data-v="' + v + '">' + l + '</button>').join('') + '</div>' + lookHtml()) +
+    sec('What this app can do', '<div class="muted small">Every feature on one page, with where to find it.</div><div class="row-btns"><button class="btn" data-a="guide">' + ic('book') + 'Everything this app can do</button></div>') +
     sec('Automatic backups', autoBackupHtml()) +
     sec('Lookups in the background', bulkHtml()) +
     sec('App lock', lockHtml()) +

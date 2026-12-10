@@ -533,3 +533,5 @@ html.pinned #app { padding-right: 420px; box-sizing: border-box; }
 #pinned .actions { position: static; } #pinned [data-a="close-rec"], #pinned .pin-bar, #pinned .crumbs { display: none; }
 .pin-bar { margin: -4px 0 -6px; min-height: 0; }
 #pinned [data-a="rtab"] { display: none; }
+
+.guide-areas { flex-wrap: wrap; } @media (max-width: 899px) { .guide-areas { flex-wrap: nowrap; overflow-x: auto; padding-bottom: 4px; scrollbar-width: none; } .guide-areas .chip { flex: none; } }

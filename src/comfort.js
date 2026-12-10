@@ -3,6 +3,7 @@ let LOOK = { size: 1, hc: false, dense: false, zebra: false }, SEEN_BUILD = '';
 const BUILD_NO = '__BUILD__';
 // what changed lately, newest first: shown once after an update
 const WHATS_NEW = [
+  'A page listing everything the app can do: Insights, Everything this app can do. Also under Settings and the PC Help menu.',
   'On a wide PC window, Keep beside holds one record open at the side while you look at another. Photos taken on mobile data upload smaller.',
   'Each customer reopens on the tab you left. A won quote with no invoice yet is marked. A second notice no longer hides an Undo. The phone held sideways gives more room to the page.',
   'On the phone: press and hold the app icon for shortcuts to log, scan, today\'s stops and a new quote. Text shared from another app lands in a new note.',
@@ -131,7 +132,7 @@ TOOL.devhealth = () => {
   ];
   return '<div class="list">' + checks.map(([tone, k, v]) => '<div class="row"><span class="grow"><div class="t">' + esc(k) + '</div><div class="s">' + esc(v) + '</div></span>' + pill(tone === 'ok' ? 'fine' : tone === 'warn' ? 'look' : 'act', tone === 'ok' ? 'ok' : tone) + '</div>').join('') + '</div>' +
     '<h2>Devices sharing this data</h2>' + (() => { const ds = deviceSeen(); return ds.length ? kv(ds.slice(0, 6).map(([d, ms]) => [(/^pc/.test(d) ? 'PC ' : /^phone/.test(d) ? 'Phone ' : '') + d.replace(/^(pc|phone)-/, ''), 'last changed something ' + ago(ms)])) : '<div class="muted small">Only sample records so far.</div>'; })() +
-    '<h2>What is stored here</h2>' + kv(rows) + '<div class="row-btns"><button class="btn" data-a="whats-new">What\'s new in this build</button></div>';
+    '<h2>What is stored here</h2>' + kv(rows) + '<div class="row-btns"><button class="btn" data-a="whats-new">What\'s new in this build</button><button class="btn" data-a="guide">Everything this app can do</button></div>';
 };
 { const g = TOOL_GROUPS[TOOL_GROUPS.length - 1][1], row = ['devhealth', 'Health check', 'Storage, sync, and anything that needs a look on this device', 'ins', 'check']; g.push(row); TOOL_BY_ID.devhealth = row; }
 

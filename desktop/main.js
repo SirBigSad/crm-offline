@@ -97,7 +97,7 @@ function create() {
     { label: 'Go', submenu: [{ label: 'Jump to\u2026', accelerator: 'CmdOrCtrl+K', click: act('jump') }, { type: 'separator' }].concat(['today', 'stops', 'follow', 'customers', 'parts', 'invoices', 'quotes', 'notes', 'knowledge', 'deals', 'insights', 'cores', 'settings'].map((t) => ({ label: ({ follow: 'Follow-ups', deals: 'Competitor deals' })[t] || t[0].toUpperCase() + t.slice(1), click: act('go', t) }))) },
     { label: 'View', submenu: [{ label: 'Bigger text', accelerator: 'CmdOrCtrl+=', click: act('look-step', '1') }, { label: 'Smaller text', accelerator: 'CmdOrCtrl+-', click: act('look-step', '-1') }, { label: 'Normal text size', accelerator: 'CmdOrCtrl+0', click: act('look-step', '0') }, { type: 'separator' }, { role: 'togglefullscreen', label: 'Full screen' }] },
     { label: 'Sync', submenu: [{ label: 'Sync now', click: act('sync-now') }, { label: 'Sync details', click: act('sync-sheet') }] },
-    { label: 'Help', submenu: [{ label: 'Keyboard shortcuts', click: act('keys') }, { label: 'What\u2019s new', click: act('whats-new') }, { label: 'Health check', click: act('tool', 'devhealth') }] },
+    { label: 'Help', submenu: [{ label: 'Everything this app can do', click: act('guide') }, { label: 'Keyboard shortcuts', click: act('keys') }, { label: 'What\u2019s new', click: act('whats-new') }, { label: 'Health check', click: act('tool', 'devhealth') }] },
   ]));
   if (!SMOKE) win.once('ready-to-show', () => { if (cfg.maximized) win.maximize(); win.show(); });
   win.webContents.on('context-menu', (e, p) => {
