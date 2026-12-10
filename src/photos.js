@@ -26,7 +26,9 @@ function scanMatches(codes, text) {
 const photosOf = (ownerId) => (DB.by('photo', 'owner').get(ownerId) || []).slice().sort((a, b) => num(a.f.at) - num(b.f.at));
 function shrink(source, max, quality) { const w = source.videoWidth || source.naturalWidth || source.width, h = source.videoHeight || source.naturalHeight || source.height, k = Math.min(1, max / Math.max(w, h)), c = document.createElement('canvas'); c.width = Math.round(w * k); c.height = Math.round(h * k); const g = c.getContext('2d'); g.fillStyle = '#fff'; g.fillRect(0, 0, c.width, c.height); g.drawImage(source, 0, 0, c.width, c.height); return c.toDataURL('image/jpeg', quality); }
 async function addPhoto(ownerType, ownerId, source) {
-  const full = shrink(source, 1400, 0.72), thumb = shrink(source, 220, 0.6);
+  // on mobile data the full picture is kept a little smaller, so it uploads quickly and costs less; on Wi-Fi it is kept at full size
+  const cell = typeof navigator !== 'undefined' && navigator.connection && (navigator.connection.type === 'cellular' || navigator.connection.saveData);
+  const full = shrink(source, cell ? 1000 : 1400, cell ? 0.62 : 0.72), thumb = shrink(source, 220, 0.6);
   const r = DB.put('photo', null, { owner: ownerId, ownerType, thumb, at: Date.now() });
   await DISK.blobPut(r.id, full); const q = (await DISK.kvGet('blobWait')) || []; q.push(r.id); await DISK.kvSet('blobWait', q); await flushBlobWait();
   return r;

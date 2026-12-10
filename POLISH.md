@@ -26,8 +26,18 @@ The two lists of 100 (1-100 polish and optimisation, 101-200 workflow and UI/UX)
 - Consistency round (build 69): 171 (one text scale: 16 off-scale sizes brought onto it), 165 (the one raw error message reworded). Audited and found already consistent: 91, 168, 174, 175, 176, 180
 - Batch 26 (build 70): 108, 133, 163, 198
 
+- Batch 27 (build 71): 18, 106
+
+## Looked at and left alone, with the reason
+- 6 shrink the app file: it loads from the device itself, so its size costs nothing noticeable
+- 63 running late: stops have no times to shift
+- 129 voice to text: the phone keyboard's mic key already does this
+- 154 related records as chips: the lists carry more than chips would
+- 172 breathing room on the phone: checked on screenshots, spacing is already even; waiting for a named screen
+- 187 multiple windows: two windows would overwrite each other's data
+
 ## Already in the app before the lists
-1, 10, 11, 12, 14, 16, 90, 70, 114, 128, 191, 194, 151, 156, 29, 32, 55, 103, 39, 40, 49, 51, 52, 95, 115, 125, 127, 134, 135, 61, 68, 92, 67, 96, 101, 110, 120, 123, 152, 159, 160, 162, 53, 71, 81, 82, 85, 119, 121, 122, 126, 139, 132, 76, 141, 144, 145, 146, 153 (partly), 155, 181, 185, 167, 173, 183, 190
+1, 10, 11, 12, 14, 16, 20, 90, 70, 114, 128, 191, 194, 151, 156, 29, 32, 55, 103, 39, 40, 49, 51, 52, 95, 115, 125, 127, 134, 135, 61, 68, 92, 67, 96, 101, 110, 120, 123, 152, 159, 160, 162, 53, 71, 81, 82, 85, 119, 121, 122, 126, 139, 132, 76, 141, 144, 145, 146, 153 (partly), 155, 181, 185, 167, 173, 183, 190
 
 ## Needs something from the user
 - 48: a real ECAT Chassis Print PDF to tune the reader against

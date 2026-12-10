@@ -3,6 +3,7 @@ let LOOK = { size: 1, hc: false, dense: false, zebra: false }, SEEN_BUILD = '';
 const BUILD_NO = '__BUILD__';
 // what changed lately, newest first: shown once after an update
 const WHATS_NEW = [
+  'On a wide PC window, Keep beside holds one record open at the side while you look at another. Photos taken on mobile data upload smaller.',
   'Each customer reopens on the tab you left. A won quote with no invoice yet is marked. A second notice no longer hides an Undo. The phone held sideways gives more room to the page.',
   'On the phone: press and hold the app icon for shortcuts to log, scan, today\'s stops and a new quote. Text shared from another app lands in a new note.',
   'Customers can be grouped by town, and the filter forgives punctuation. Tap a chart bar to read its value. On PC the import review can show the PDF beside its lines. The health check lists your devices.',
@@ -53,7 +54,7 @@ function comfortAfter() {
     if (inp.value && !has) inp.insertAdjacentHTML('afterend', '<button class="icon-btn clr" data-a="lf-clear" data-k="' + esc(inp.dataset.k) + '" aria-label="Clear the filter" title="Clear the filter (Esc)">' + ic('x') + '</button>');
     const empty = inp.value && $('list') && $('list').querySelector('.empty'); if (empty && !empty.querySelector('[data-a="lf-clear"]')) empty.insertAdjacentHTML('beforeend', '<div style="margin-top:10px"><button class="btn sm" data-a="lf-clear" data-k="' + esc(inp.dataset.k) + '">Clear the filter</button></div>');
   }
-  paintTop(); paintOffline(); paintWake(); paintCrumbs(); paintChanged(); paintFresh(); paintTiles();
+  paintTop(); paintOffline(); paintWake(); paintCrumbs(); paintChanged(); paintFresh(); paintTiles(); paintPin();
 }
 const scroller = () => (isWide() ? $('main') : document.scrollingElement || document.documentElement);
 function paintTop() { let b = $('totop'); if (!b) { b = document.createElement('button'); b.id = 'totop'; b.dataset.a = 'to-top'; b.setAttribute('aria-label', 'Back to the top'); b.innerHTML = ic('next'); b.hidden = true; document.body.appendChild(b); } const s = scroller(); b.hidden = !(s && s.scrollTop > 1400); }
@@ -375,3 +376,25 @@ if (typeof document !== 'undefined') document.addEventListener('click', (e) => {
 
 // ---------- which devices share this data, and when each last changed something (shown in the health check) ----------
 function deviceSeen() { const seen = new Map(); for (const r of DB.recs.values()) for (const k in r.m) { const st = r.m[k], i = st.indexOf('.', 10), dev = st.slice(i + 1), ms = parseInt(st.slice(0, 9), 36); if (ms > 1e12 && (!seen.has(dev) || ms > seen.get(dev))) seen.set(dev, ms); } return [...seen].filter(([d]) => d && d !== 'notion' && d !== 'demo').sort((a, b) => b[1] - a[1]); }
+
+// ---------- PC: keep one record open at the side while you look at another (two customers, a quote beside an invoice) ----------
+let PIN = null;
+const pinRoom = () => isWide() && window.innerWidth >= 1500;
+function paintPin() {
+  const d = $('detail'), col = d && d.querySelector('.col'); let box = $('pinned');
+  if (PIN && (!pinRoom() || !DB.get(PIN.id))) PIN = null;
+  document.documentElement.classList.toggle('pinned', !!PIN);
+  if (!PIN) { if (box) box.remove(); } else {
+    if (!box) { box = document.createElement('aside'); box.id = 'pinned'; document.body.appendChild(box); }
+    const r = DB.get(PIN.id), keep = { sel: S.sel, rtab: S.rtab, limit: S.limit }; let html = '';
+    try { S.sel = { t: PIN.t, id: PIN.id }; S.rtab = 'overview'; S.limit = 40; html = DETAIL[PIN.t](r) + (SECTIONS[PIN.t] || []).map((fn) => fn(r)).join(''); } catch (_) { html = '<div class="empty">This record cannot be shown at the side.</div>'; } finally { S.sel = keep.sel; S.rtab = keep.rtab; S.limit = keep.limit; }
+    box.innerHTML = '<div class="bar"><span class="muted small grow">Kept beside</span><button class="btn sm" data-a="pin-swap" title="Show this one in the main pane and keep the other beside">Swap</button><button class="icon-btn" data-a="pin-off" aria-label="Stop keeping this beside">' + ic('x') + '</button></div><div class="col">' + html.replace(/\sid="[^"]*"/g, '') + '</div>';
+  }
+  if (col && S.sel && S.sel.id && DETAIL[S.sel.t] && pinRoom() && !col.querySelector('[data-a="pin-rec"]') && !(PIN && PIN.id === S.sel.id)) col.insertAdjacentHTML('afterbegin', '<div class="bar pin-bar"><span class="grow"></span><button class="btn sm quiet" data-a="pin-rec" title="Keep this record open at the side while you open another">Keep beside</button></div>');
+}
+Object.assign(ACT, {
+  'pin-rec': () => { if (S.sel) { PIN = { t: S.sel.t, id: S.sel.id }; render(); toast('Kept at the side. Open anything else and compare.'); } },
+  'pin-off': () => { PIN = null; render(); },
+  'pin-swap': () => { if (!PIN) return; const was = S.sel && S.sel.id ? { t: S.sel.t, id: S.sel.id } : null, p = PIN; PIN = was; openRec(p.t, p.id, false); },
+});
+if (typeof window !== 'undefined') window.addEventListener('resize', () => { if (PIN && !pinRoom()) { PIN = null; render(); } else if (!pinRoom()) document.querySelectorAll('.pin-bar').forEach((n) => n.remove()); else paintPin(); });

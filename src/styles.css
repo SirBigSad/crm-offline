@@ -526,3 +526,10 @@ html.hints [data-hint] { position: relative; } html.hints [data-hint]::before { 
   .sheet, .sheet.big { max-height: 98vh; max-height: 98dvh; }
   #toast { bottom: calc(56px + env(safe-area-inset-bottom, 0px)); }
 }
+
+html.pinned #app { padding-right: 420px; box-sizing: border-box; }
+#pinned { position: fixed; top: 0; right: 0; bottom: 0; width: 420px; z-index: 18; background: var(--surface); border-left: 1px solid var(--line); overflow: auto; padding: 10px 14px 40px; box-sizing: border-box; }
+#pinned > .bar { position: sticky; top: -10px; background: var(--surface); padding: 6px 0; z-index: 2; border-bottom: 1px solid var(--line); margin-bottom: 8px; }
+#pinned .actions { position: static; } #pinned [data-a="close-rec"], #pinned .pin-bar, #pinned .crumbs { display: none; }
+.pin-bar { margin: -4px 0 -6px; min-height: 0; }
+#pinned [data-a="rtab"] { display: none; }
