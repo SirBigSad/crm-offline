@@ -23,6 +23,7 @@ The two lists of 100 (1-100 polish and optimisation, 101-200 workflow and UI/UX)
 - Batch 22 (build 66): 36, 46, 93, 199 (PC), 200 (PIN, not fingerprint)
 - Batch 23 (build 67): 8, 86, 111, 117; fixed list auto-loading pressing a button that could not move on
 - Batch 24 and 25 (build 68): 13, 27, 54, 87, 149, 195 (text; PDFs were already shared in), 196 (written without a phone to test on)
+- Consistency round (build 69): 171 (one text scale: 16 off-scale sizes brought onto it), 165 (the one raw error message reworded). Audited and found already consistent: 91, 168, 174, 175, 176, 180
 
 ## Already in the app before the lists
 1, 10, 11, 12, 14, 16, 90, 70, 114, 128, 191, 194, 151, 156, 29, 32, 55, 103, 39, 40, 49, 51, 52, 95, 115, 125, 127, 134, 135, 61, 68, 92, 67, 96, 101, 110, 120, 123, 152, 159, 160, 162, 53, 71, 81, 82, 85, 119, 121, 122, 126, 139, 132, 76, 141, 144, 145, 146, 153 (partly), 155, 181, 185, 167, 173, 183, 190

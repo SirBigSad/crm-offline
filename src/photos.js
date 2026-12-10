@@ -89,7 +89,7 @@ async function scanTick() {
     for (const u of m.unknown) if (!c.unknown.has(u)) { c.unknown.add(u); fresh = true; }
     if (fresh) { if (navigator.vibrate) navigator.vibrate(40); const hits = [...c.hits.values()].reverse();
       $('cam-out').innerHTML = '<div class="list">' + hits.slice(0, 5).map((h) => '<button class="row" data-a="cam-pick" data-t="' + h.r.t + '" data-id="' + h.r.id + '">' + kico(h.r.t) + '<span class="grow"><div class="t">' + esc(titleOf(h.r)) + '</div><div class="s">' + esc(subOf(h.r)) + '</div></span><span class="muted small">' + h.how + '</span></button>').join('') + (hits.length ? '' : [...c.unknown].slice(-2).map((u) => '<button class="row" data-a="cam-search" data-q="' + esc(u) + '">' + ic('search') + '<span class="grow"><div class="t">' + esc(u) + '</div><div class="s">Not a part or truck in the app. Tap to search for it.</div></span></button>' + (/^[A-HJ-NPR-Z0-9]{17}$/.test(u) ? '<button class="row" data-a="cam-truck" data-vin="' + esc(u) + '">' + kico('truck') + '<span class="grow"><div class="t">Add a truck with this VIN</div><div class="s">Year, make, model and engine are read from it when you save.</div></span></button>' : '')).join('')) + '</div>'; }
-  } catch (e) { if (CAM === c && !c.warned) { c.warned = true; toast(String(e.message || e)); } }
+  } catch (e) { if (CAM === c && !c.warned) { c.warned = true; toast('The camera could not read that: ' + String(e.message || e).replace(/^Error:\s*/, '').slice(0, 90)); } }
   finally { c.busy = false; }
 }
 Object.assign(ACT, {

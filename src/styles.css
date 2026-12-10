@@ -29,7 +29,7 @@ button { cursor: pointer; background: none; border: 0; padding: 0; text-align: i
 a { color: var(--steel); }
 :focus-visible { outline: 2px solid var(--steel); outline-offset: 2px; }
 h1, h2, h3 { font-family: var(--display); font-weight: 600; margin: 0; line-height: 1.1; text-wrap: balance; overflow-wrap: anywhere; }
-h1 { font-size: 30px; } h2 { font-size: 22px; } h3 { font-size: 18px; color: var(--muted); font-weight: 500; }
+h1 { font-size: 28px; } h2 { font-size: 22px; } h3 { font-size: 18px; color: var(--muted); font-weight: 500; }
 .num { font-family: var(--display); font-variant-numeric: tabular-nums; font-weight: 600; }
 .muted { color: var(--muted); } .small { font-size: 14px; } .pn { font-family: var(--display); font-weight: 600; font-size: 18px; letter-spacing: .02em; }
 svg.i { width: 22px; height: 22px; flex: none; fill: none; stroke: currentColor; stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; }
@@ -402,23 +402,23 @@ html.desk { --tap: 32px; }
 html.desk #app { grid-template-columns: 196px minmax(0, 1fr); grid-template-rows: auto auto minmax(0, 1fr) auto; grid-template-areas: "rail top" "rail jobs" "rail work" "status status"; }
 html.desk #rail { padding: 10px 8px; gap: 1px; }
 html.desk .brand { font-size: 18px; padding: 4px 8px 12px; } html.desk .brand small { font-size: 12px; }
-html.desk .nav { min-height: 30px; padding: 0 8px; gap: 9px; border-radius: 6px; font-size: 13.5px; }
+html.desk .nav { min-height: 30px; padding: 0 8px; gap: 9px; border-radius: 6px; font-size: 14px; }
 html.desk .nav svg.i { width: 17px; height: 17px; } html.desk .nav .count { font-size: 12px; padding: 0 6px; }
-html.desk #top { padding: 7px 14px; gap: 8px; } html.desk .search input { height: 32px; padding-left: 34px; font-size: 13.5px; } html.desk .search svg { width: 16px; height: 16px; left: 9px; }
-html.desk h1 { font-size: 24px; } html.desk h2 { font-size: 17px; } html.desk h3 { font-size: 14.5px; }
-html.desk .rec-head h1 { font-size: 26px; } html.desk .ticket .where { font-size: 28px; }
-html.desk .btn { padding: 0 12px; gap: 6px; font-size: 13.5px; } html.desk .btn.sm { min-height: 26px; padding: 0 9px; font-size: 13px; } html.desk .btn svg.i { width: 16px; height: 16px; }
+html.desk #top { padding: 7px 14px; gap: 8px; } html.desk .search input { height: 32px; padding-left: 34px; font-size: 14px; } html.desk .search svg { width: 16px; height: 16px; left: 9px; }
+html.desk h1 { font-size: 24px; } html.desk h2 { font-size: 18px; } html.desk h3 { font-size: 15px; }
+html.desk .rec-head h1 { font-size: 24px; } html.desk .ticket .where { font-size: 28px; }
+html.desk .btn { padding: 0 12px; gap: 6px; font-size: 14px; } html.desk .btn.sm { min-height: 26px; padding: 0 9px; font-size: 13px; } html.desk .btn svg.i { width: 16px; height: 16px; }
 html.desk .icon-btn { width: 30px; height: 30px; } html.desk .icon-btn svg.i { width: 17px; height: 17px; }
 html.desk .chip { min-height: 26px; padding: 0 10px; font-size: 13px; border-radius: 13px; }
 html.desk .pill { font-size: 12px; padding: 0 6px; } html.desk .sync { min-height: 28px; font-size: 13px; }
-html.desk .field input, html.desk .field select, html.desk .field textarea, html.desk .inp { padding: 5px 9px; font-size: 13.5px; } html.desk .field > span { font-size: 12.5px; }
+html.desk .field input, html.desk .field select, html.desk .field textarea, html.desk .inp { padding: 5px 9px; font-size: 14px; } html.desk .field > span { font-size: 13px; }
 html.desk .seg button { min-height: 30px; }
 html.desk #main { padding: 12px 14px; } html.desk #detail { padding: 16px 20px 32px; } html.desk .col { gap: 12px; }
-html.desk .row { min-height: 40px; padding: 5px 10px; gap: 9px; } html.desk .row .s { font-size: 12.5px; }
+html.desk .row { min-height: 40px; padding: 5px 10px; gap: 9px; } html.desk .row .s { font-size: 13px; }
 html.desk .row:not(.on):hover, html.desk table.desk tbody tr:hover { background: color-mix(in srgb, var(--steel) 7%, var(--surface)); }
 html.desk .kico { width: 26px; height: 26px; border-radius: 6px; } html.desk .kico svg.i { width: 16px; height: 16px; }
-html.desk .group { font-size: 12.5px; padding: 6px 10px 4px; }
-html.desk .fact { min-height: 56px; padding: 8px 12px; } html.desk .fact b { font-size: 21px; } html.desk .stats .fact b { font-size: 19px; } html.desk .fact span { font-size: 12.5px; } html.desk .stats .fact { min-height: 52px; }
+html.desk .group { font-size: 13px; padding: 6px 10px 4px; }
+html.desk .fact { min-height: 56px; padding: 8px 12px; } html.desk .fact b { font-size: 20px; } html.desk .stats .fact b { font-size: 20px; } html.desk .fact span { font-size: 13px; } html.desk .stats .fact { min-height: 52px; }
 html.desk .kv > * { padding: 6px 10px; } html.desk .kv dt { font-size: 13px; }
 html.desk .rtabs button { padding: 7px 11px; } html.desk th, html.desk td { padding: 6px 10px; } html.desk th { font-size: 12px; }
 html.desk .banner { padding: 6px 10px; } html.desk .ticket { padding: 12px 14px 14px; gap: 10px; } html.desk .tile { padding: 12px 6px; } html.desk .tile svg { width: 22px; height: 22px; }
@@ -430,7 +430,7 @@ html.desk :focus-visible { outline: 2px solid var(--steel); outline-offset: 1px;
 /* the table */
 .desk-wrap { border: 1px solid var(--line); border-radius: var(--r); background: var(--surface); }   /* no scrolling of its own: the page scrolls, and the headings stay put at the top */
 table.desk { border-radius: var(--r); table-layout: fixed; width: 100%; } table.desk th.wide { width: 26%; } table.desk th.n { width: 9.5%; }
-table.desk { font-size: 13.5px; } table.desk thead th { position: sticky; top: 0; z-index: 2; padding: 0; background: var(--bg); border-bottom: 1px solid var(--line); }
+table.desk { font-size: 14px; } table.desk thead th { position: sticky; top: 0; z-index: 2; padding: 0; background: var(--bg); border-bottom: 1px solid var(--line); }
 table.desk th button { width: 100%; padding: 7px 10px; text-align: left; font: inherit; color: inherit; letter-spacing: inherit; white-space: nowrap; } table.desk th.n button { text-align: right; }
 table.desk th button:hover, table.desk th.sorted button { color: var(--ink); } table.desk th span { font-size: 9px; }
 table.desk td { padding: 5px 10px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; vertical-align: middle; } table.desk td.n { text-align: right; } table.desk th button { overflow: hidden; text-overflow: ellipsis; }
@@ -510,7 +510,7 @@ html.hints [data-hint] { position: relative; } html.hints [data-hint]::before { 
 @media (prefers-reduced-motion: reduce) { #syncbar { animation: none; background: var(--k-company); opacity: .6; } }
 
 #lock { position: fixed; inset: 0; z-index: 200; background: var(--bg); display: grid; place-items: center; padding: 24px; }
-#lock .box { width: min(320px, 100%); display: grid; gap: 12px; text-align: center; } #lock input { text-align: center; font-size: 26px; letter-spacing: .3em; min-height: 56px; }
+#lock .box { width: min(320px, 100%); display: grid; gap: 12px; text-align: center; } #lock input { text-align: center; font-size: 24px; letter-spacing: .3em; min-height: 56px; }
 #lock .err { color: var(--bad); min-height: 20px; }
 
 .fact.choosing { outline: 2px dashed var(--line); outline-offset: -4px; } .fact.faded { opacity: .4; }
