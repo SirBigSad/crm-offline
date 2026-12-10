@@ -24,6 +24,7 @@ jobs:
           node tests/prices.test.js
           node tests/smart.test.js
           node tests/blaze.test.js
+          node tests/paccar.test.js
       - name: Fetch the PDF reader and check it against two sample invoices
         run: |
           npm install --no-save --no-audit --no-fund pdfjs-dist@3.11.174 @zxing/library@0.21.3

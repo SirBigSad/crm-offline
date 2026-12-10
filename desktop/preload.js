@@ -13,4 +13,6 @@ window.CRMHost = {
   background: (on, text) => { ipcRenderer.send('background', !!on, String(text || '')); },
   webBytes: (url) => ipcRenderer.invoke('web', url, true),
   copy: (text) => { clipboard.writeText(String(text)); return true; },
+  // open PACCAR Parts in its own window, where the user signs in themselves and hands a page back with Read this page
+  paccar: () => { ipcRenderer.send('paccar-open'); },
 };

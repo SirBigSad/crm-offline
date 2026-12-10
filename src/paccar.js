@@ -1,0 +1,96 @@
+// ===== paccar.js — PACCAR Parts price and availability, read from a page the user has open =====
+// The app never signs in to PACCAR and never asks it anything by itself. The user looks a part up in their own signed-in session,
+// then hands the page over: copied and pasted, shared to the app on the phone, or "Read this page" in the PC window.
+const PACCAR_URL = 'https://pol.lob.paccar.net/presto/presto';
+const PC_USE = /\b(?:CAN\s+USE|USE\s+INSTEAD|USE|SUPERSEDED\s+(?:BY|TO)|SUPERSEDES?\s+TO|REPLACED\s+(?:BY|WITH)|REPLACES?\s+WITH|SUB(?:STITUTE)?\s+(?:TO|WITH|IS)|SEE)\s*:?\s+((?=[A-Z0-9\-./]*\d)[A-Z0-9][A-Z0-9\-./]{2,24})/i;
+const pcPnShape = (s) => /^(?=.*\d)[A-Z0-9][A-Z0-9\-./]{2,24}$/i.test(s);
+function looksPaccar(text) { return /PRICE AND AVAILABILITY INQUIRY|PDC\s+AVAILABILITY|ADDITIONAL DESCRIPTION/i.test(String(text || '')); }
+function parsePaccar(text) {
+  const raw = String(text || '').replace(/\r/g, ''), lines = raw.split('\n').map((l) => l.replace(/ /g, ' ').trim()), flat = lines.filter(Boolean);
+  // the "Exception" screen: one part number and a line of words that often names the part to use instead
+  if (/ADDITIONAL DESCRIPTION/i.test(raw) && !/PDC\s+AVAILABILITY/i.test(raw)) {
+    const pm = raw.match(/Part Number\s*:\s*([A-Z0-9][A-Z0-9\-./]{2,24})/i), i = flat.findIndex((l) => /^Additional Description\s*:/i.test(l)); if (!pm) return null;
+    let note = i >= 0 ? flat[i].replace(/^Additional Description\s*:\s*/i, '') : ''; for (let j = i + 1; i >= 0 && j < flat.length && !/^(PREVIOUS|EXIT|English)\b/i.test(flat[j]); j++) note += (note ? ' ' : '') + flat[j];
+    const use = (note.match(PC_USE) || [])[1] || '';
+    return { kind: 'note', pn: pm[1].replace(/[-.\/]+$/, ''), note: note.trim(), use: use && normPn(use) !== normPn(pm[1]) ? use.replace(/[.\-\/]+$/, '') : '' };
+  }
+  if (!/PRICE AND AVAILABILITY INQUIRY|PDC\s+AVAILABILITY/i.test(raw)) return null;
+  // the part: the lines just above "VMRS" are its description, and above those its number with a status code after a dash
+  const v = flat.findIndex((l) => /^VMRS\b/i.test(l)); let pn = '', status = '', desc = [];
+  if (v > 0) for (let j = v - 1; j >= Math.max(0, v - 5); j--) {
+    const m = flat[j].match(/^([A-Z0-9][A-Z0-9\-./]{2,24})(?:\s*-\s*([A-Z]{2,5}))?(?:\s*-\s*(.+))?$/i);
+    if (m && pcPnShape(m[1]) && !/^(SUBMIT|EXIT)$/i.test(m[1])) { pn = m[1]; status = (m[2] || '').toUpperCase(); if (m[3]) desc.unshift(m[3]); break; }
+    if (/^(SUBMIT|EXIT|Quantity\s*:|Part Number\s*:)/i.test(flat[j])) break; desc.unshift(flat[j].replace(/^-\s*/, ''));
+  }
+  if (!pn) return null;
+  const out = { kind: 'inquiry', pn, status, desc: desc.join(' ').replace(/\s+/g, ' ').trim(), vmrs: v >= 0 ? flat[v].replace(/^VMRS\s*/i, '').trim() : '', prices: {}, details: {}, pdc: [] };
+  // prices: a row of headings, then a row starting WHS. Empty boxes survive a copy as tabs; without tabs the numbers are matched only when every box is filled.
+  const priceRow = (heads, keys) => {
+    const hi = lines.findIndex((l) => heads.every((h) => l.toLowerCase().includes(h))); if (hi < 0) return;
+    const wi = lines.findIndex((l, i) => i > hi && i <= hi + 4 && /^WHS\b/i.test(l)); if (wi < 0) return;
+    const amount = (s) => /^-?\$?[\d,]+\.\d{2,4}$/.test(s.trim()) ? num(s.replace(/[$,]/g, '')) : null;
+    const rawLine = raw.split('\n').find((l) => /^\s*WHS\b/i.test(l) && l.trim() === lines[wi]) || lines[wi], cells = rawLine.split('\t').map((c) => c.trim());
+    if (cells.length > keys.length) { cells.slice(1).forEach((c, i) => { const a = amount(c); if (a != null && keys[i]) out.prices[keys[i]] = a; }); return; }
+    const nums = lines[wi].replace(/^WHS\s*/i, '').split(/\s+/).map(amount).filter((x) => x != null);
+    if (nums.length === keys.length) keys.forEach((k, i) => { out.prices[k] = nums[i]; }); else if (nums.length === 1 && keys.includes('resale') && out.prices.shown == null) out.prices.shown = nums[0];
+  };
+  priceRow(['current list', 'resale'], ['list', 'future', 'resale', 'core']); priceRow(['std net', 'best net'], ['stdNet', 'bestNet', 'discount']);
+  // part details: "Label : value", with the value on the same line or the next
+  const LABELS = [['Standard Pack Qty', 'pack'], ['Unit of Measure', 'uom'], ['Stocking Indicator', 'stocking'], ['Stock Class', 'stockClass'], ['Return Flag', 'returnable'], ['Grp/Cls', 'group']];
+  for (const [label, key] of LABELS) { const i = flat.findIndex((l) => l.toLowerCase().startsWith(label.toLowerCase())); if (i < 0) continue; let val = flat[i].slice(label.length).replace(/^\s*:\s*/, '').trim(); if (!val && flat[i + 1] && !/:\s*$/.test(flat[i + 1]) && !/:/.test(flat[i + 1]) && flat[i + 1].length <= 12 && !/^(Qty|All|PDC)\b/i.test(flat[i + 1])) val = flat[i + 1]; if (val) out.details[key] = val; }
+  // where it is: a three-letter warehouse code, then a count or <NOF> (PACCAR does not carry it there) or nothing
+  const a = raw.search(/PDC\s+AVAILABILITY/i);
+  if (a >= 0) { const tok = raw.slice(a).replace(/PDC\s+AVAILABILITY/i, '').split(/All\s+PDC/i)[0].split(/\s+/).filter(Boolean);
+    for (let i = 0; i < tok.length; i++) { const m = tok[i].match(/^(\*?)([A-Z]{3})$/); if (!m) continue; const nx = tok[i + 1] || '', e = { c: m[2], star: !!m[1], q: null, nof: false }; if (/^\d+$/.test(nx)) { e.q = +nx; i++; } else if (/^<NOF>$/i.test(nx)) { e.nof = true; i++; } out.pdc.push(e); if (out.pdc.length > 30) break; } }
+  return out;
+}
+// Files a reading on its part (adding the part if it is new to the list) and, when PACCAR names a part to use instead, links the two.
+function filePaccar(r) {
+  if (!r || !r.pn) return null; const ix = partIndex().byPn; let p = ix.get(normPn(r.pn));
+  if (!p) p = DB.put('part', null, { pn: r.pn, desc: r.desc || '' });
+  const old = (p.f.pc && typeof p.f.pc === 'object') ? p.f.pc : {}, patch = { pcAt: Date.now() };
+  if (r.kind === 'note') patch.pc = Object.assign({}, old, { note: r.note, use: r.use });
+  else { patch.pc = { status: r.status, vmrs: r.vmrs, prices: r.prices, details: r.details, pdc: r.pdc, note: old.note || '', use: old.use || '' }; if (!p.f.desc && r.desc) patch.desc = r.desc; }
+  const use = patch.pc.use;
+  if (use && normPn(use) !== normPn(p.f.pn)) { if (!ix.get(normPn(use))) DB.put('part', null, { pn: use }); if (normPn(p.f.superTo) !== normPn(use)) patch.superTo = use; }
+  DB.put('part', p.id, patch); return DB.get(p.id);
+}
+function paccarTake(text) { const r = parsePaccar(text); if (!r) return null; const p = filePaccar(r); return p ? { part: p, r } : null; }
+
+// ---------- on a part's page ----------
+function paccarBlock(p) {
+  const f = p.f, pc = f.pc && typeof f.pc === 'object' ? f.pc : null, btns = '<div class="row-btns"><button class="btn sm" data-a="paccar-open" data-pn="' + esc(f.pn || '') + '">Look up in PACCAR</button><button class="btn sm" data-a="paccar-paste">Paste a PACCAR page</button></div>';
+  if (!pc) return '';
+  const has = (pc.pdc || []).filter((e) => e && e.q > 0), zero = (pc.pdc || []).filter((e) => e && !(e.q > 0)), pr = pc.prices || {}, d = pc.details || {};
+  const price = [['list', 'list'], ['resale', 'resale'], ['shown', 'price shown'], ['stdNet', 'std net'], ['bestNet', 'best net'], ['core', 'core']].filter(([k]) => num(pr[k]) > 0).map(([k, l]) => fact(money(pr[k]), l)).join('');
+  return '<section class="col" style="gap:8px"><h2>PACCAR</h2>' +
+    (pc.status ? '<div class="banner' + (/^N/.test(pc.status) ? ' warn' : '') + '">' + 'PACCAR status ' + esc(pc.status) + '</div>' : '') +
+    (pc.use ? '<div class="banner">Use <b class="pn">' + esc(pc.use) + '</b> instead.<button class="btn sm" data-a="open-pn" data-pn="' + esc(pc.use) + '">Open it</button></div>' : '') +
+    (pc.note ? '<div class="muted">PACCAR note: ' + esc(pc.note) + '</div>' : '') +
+    ((pc.pdc || []).length ? (has.length ? '<div class="stats">' + has.map((e) => fact(String(e.q), 'at ' + e.c + (e.star ? '*' : ''))).join('') + '</div>' : '<div class="muted">No PACCAR warehouse shows stock.</div>') +
+      (zero.length ? '<div class="muted small">' + esc(zero.map((e) => e.c + (e.star ? '*' : '') + ' ' + (e.nof ? 'not carried' : e.q === 0 ? '0' : 'no figure')).join('  •  ')) + '</div>' : '') : '') +
+    (price ? '<div class="stats">' + price + '</div>' : '') +
+    '<div class="muted small">' + esc([d.stocking ? 'stocking ' + d.stocking : '', d.stockClass ? 'class ' + d.stockClass : '', d.pack ? 'pack ' + d.pack : '', d.uom || '', pc.vmrs ? 'VMRS ' + pc.vmrs : '', f.pcAt ? 'read ' + ago(f.pcAt) : ''].filter(Boolean).join('  •  ')) + '</div>' + btns + '</section>';
+}
+if (typeof DETAIL !== 'undefined') {
+  const prev = DETAIL.part;
+  DETAIL.part = (p) => { const html = prev(p), block = paccarBlock(p) || '<section class="col" style="gap:8px"><h2>PACCAR</h2><div class="muted">Nothing read from PACCAR for this part yet.</div><div class="row-btns"><button class="btn sm" data-a="paccar-open" data-pn="' + esc(p.f.pn || '') + '">Look up in PACCAR</button><button class="btn sm" data-a="paccar-paste">Paste a PACCAR page</button></div></section>', mark = '<section class="col" style="gap:8px"><h2>Who buys it</h2>', i = html.indexOf(mark); return i < 0 ? html + block : html.slice(0, i) + block + html.slice(i); };
+}
+function paccarDone(got) { if (!got) return toast('That does not look like a PACCAR price and availability page'); const pc = got.part.f.pc || {}, has = (pc.pdc || []).filter((e) => e.q > 0); openRec('part', got.part.id); toast(got.part.f.pn + (pc.use ? ': use ' + pc.use : has.length ? ': ' + has.map((e) => e.q + ' at ' + e.c).join(', ') : got.r.kind === 'note' ? ': note saved' : ': no warehouse shows stock')); }
+Object.assign(ACT, {
+  'paccar-open': (el) => { const pn = el.dataset.pn || ''; if (pn) copyText(pn, pn + ' copied. Paste it into PACCAR.'); if (HOST && HOST.paccar) HOST.paccar(); else window.open(PACCAR_URL, '_blank', 'noopener'); },
+  'paccar-paste': () => sheet('Paste a PACCAR page', '<div class="muted">On the PACCAR price and availability page (or its Exception page), select everything, copy it, and paste it here. On the phone you can also select the page text and share it to this app.</div>' + field({ k: 'text', label: 'Copied page', type: 'textarea' }, ''), { saveLabel: 'Read it', onSave: (v) => { const got = paccarTake(v.text); if (!got) return 'That does not look like a PACCAR price and availability page'; closeSheet(); paccarDone(got); } }),
+});
+TOOL.paccar = () => '<div class="muted">Look a part up in PACCAR Parts yourself, then hand the page to the app. It keeps what PACCAR says on the part: its status, the part to use instead, which warehouses have it and the prices shown.</div>' +
+  '<ol class="muted"><li>Tap Look up in PACCAR on a part. The number is copied and PACCAR opens; sign in as usual and paste the number.</li><li>For a part marked NSP or NSS, also open Exception to see what to use instead.</li><li>Bring the page back: select all and copy, then Paste a PACCAR page. On the phone, select the text and share it to this app. On the PC, the PACCAR window has Read this page.</li></ol>' +
+  '<div class="row-btns"><button class="btn ink" data-a="paccar-open">Open PACCAR</button><button class="btn" data-a="paccar-paste">Paste a PACCAR page</button></div>' +
+  '<div class="muted small">' + DB.all('part').filter((p) => p.f.pcAt).length + ' parts have a PACCAR reading. The app does not sign in to PACCAR or look anything up there by itself.</div>';
+{ const g = TOOL_GROUPS[2][1], row = ['paccar', 'PACCAR lookup', 'Supersessions and which warehouses have a part, read from a PACCAR page you open', 'part', 'search']; g.push(row); TOOL_BY_ID.paccar = row; }
+// text shared to the app, or read from the PC's PACCAR window: a PACCAR page is filed on its part; anything else stays a note as before
+// (whoever sets the handler, before or after this runs, ends up behind the PACCAR check)
+function loadPaccar() {
+  if (typeof window === 'undefined' || loadPaccar.done) return; loadPaccar.done = true; let before = window.__textIn;
+  const mine = (text) => { if (looksPaccar(text)) { const go = () => { if (!DB || !$('main') || $('lock')) return setTimeout(go, 400); closeSheet(); paccarDone(paccarTake(text)); }; return go(); } if (before) before(text); };
+  try { Object.defineProperty(window, '__textIn', { configurable: true, get: () => mine, set: (f) => { before = f; } }); } catch (_) { window.__textIn = mine; }
+}
+loadPaccar();

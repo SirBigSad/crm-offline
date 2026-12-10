@@ -163,6 +163,31 @@ function blazeOpen() {
   blaze.on('closed', () => { blaze = null; });
   blaze.loadURL(url).catch(() => {});
 }
+// PACCAR Parts: a separate, visible window with its own sign-in. The app does nothing in it by itself; "Read this page" hands the
+// text now on screen to the app, which files it on the part.
+let paccar = null;
+const PACCAR_HOST = /(^|\.)paccar\.(net|com)$/i;
+function paccarOpen() {
+  if (paccar && !paccar.isDestroyed()) { paccar.show(); paccar.focus(); return; }
+  paccar = new BrowserWindow({ width: 1280, height: 900, title: 'PACCAR Parts', icon: path.join(__dirname, 'icon.png'), webPreferences: { partition: 'persist:paccar', sandbox: true, contextIsolation: true, nodeIntegration: false } });
+  paccar.setMenu(Menu.buildFromTemplate([
+    { label: 'Read this page into CRM', click: async () => {
+      let text = ''; for (const f of paccar.webContents.mainFrame.framesInSubtree) { try { text += '\n' + await f.executeJavaScript('document.body ? document.body.innerText : ""', true); } catch (e) {} }
+      if (!/PRICE AND AVAILABILITY INQUIRY|PDC\s+AVAILABILITY|ADDITIONAL DESCRIPTION/i.test(text)) { dialog.showMessageBox(paccar, { type: 'info', message: 'Not a price and availability page', detail: 'Look a part up first, then choose Read this page into CRM. The Exception page can be read too.' }); return; }
+      if (win && !win.isDestroyed()) { win.webContents.executeJavaScript('window.__textIn && window.__textIn(' + JSON.stringify(text.slice(0, 200000)) + ')').catch(() => {}); win.show(); win.focus(); }
+    } },
+    { label: 'Paste part number', click: () => paccar.webContents.paste() },
+    { label: 'Back', click: () => { if (paccar.webContents.canGoBack()) paccar.webContents.goBack(); } },
+    { label: 'Reload', click: () => paccar.webContents.reload() },
+    { label: 'Sign out and forget', click: async () => { await paccar.webContents.session.clearStorageData(); paccar.close(); } },
+  ]));
+  const inside = (to) => { try { const u = new URL(to); return u.protocol === 'https:' && PACCAR_HOST.test(u.hostname); } catch (e) { return false; } };
+  paccar.webContents.setWindowOpenHandler(({ url: to }) => inside(to) ? { action: 'allow' } : { action: 'deny' });
+  paccar.webContents.on('will-navigate', (e, to) => { if (!inside(to)) e.preventDefault(); });
+  paccar.on('closed', () => { paccar = null; });
+  paccar.loadURL('https://pol.lob.paccar.net/presto/presto').catch(() => {});
+}
+ipcMain.on('paccar-open', () => paccarOpen());
 ipcMain.handle('save-file', async (e, name, text) => {
   const ext = (path.extname(name) || '.json').slice(1);
   const r = await dialog.showSaveDialog(win, { title: 'Save', defaultPath: path.join(cfg.saveDir || app.getPath('documents'), name), filters: [{ name: ext.toUpperCase(), extensions: [ext] }] });
@@ -183,7 +208,7 @@ function create() {
     { label: 'Go', submenu: [{ label: 'Jump to\u2026', accelerator: 'CmdOrCtrl+K', click: act('jump') }, { type: 'separator' }].concat(['today', 'stops', 'follow', 'customers', 'parts', 'invoices', 'quotes', 'notes', 'knowledge', 'deals', 'insights', 'cores', 'settings'].map((t) => ({ label: ({ follow: 'Follow-ups', deals: 'Competitor deals' })[t] || t[0].toUpperCase() + t.slice(1), click: act('go', t) }))) },
     { label: 'View', submenu: [{ label: 'Bigger text', accelerator: 'CmdOrCtrl+=', click: act('look-step', '1') }, { label: 'Smaller text', accelerator: 'CmdOrCtrl+-', click: act('look-step', '-1') }, { label: 'Normal text size', accelerator: 'CmdOrCtrl+0', click: act('look-step', '0') }, { type: 'separator' }, { role: 'togglefullscreen', label: 'Full screen' }] },
     { label: 'Sync', submenu: [{ label: 'Sync now', click: act('sync-now') }, { label: 'Sync details', click: act('sync-sheet') }] },
-    { label: 'Help', submenu: [{ label: 'Everything this app can do', click: act('guide') }, { label: 'Keyboard shortcuts', click: act('keys') }, { label: 'What\u2019s new', click: act('whats-new') }, { label: 'Health check', click: act('tool', 'devhealth') }, { type: 'separator' }, { label: 'Blaze set-up\u2026', click: () => blazeOpen() }] },
+    { label: 'Help', submenu: [{ label: 'Everything this app can do', click: act('guide') }, { label: 'Keyboard shortcuts', click: act('keys') }, { label: 'What\u2019s new', click: act('whats-new') }, { label: 'Health check', click: act('tool', 'devhealth') }, { type: 'separator' }, { label: 'Blaze set-up\u2026', click: () => blazeOpen() }, { label: 'PACCAR Parts\u2026', click: () => paccarOpen() }] },
   ]));
   if (!SMOKE) win.once('ready-to-show', () => { if (cfg.maximized) win.maximize(); win.show(); });
   win.webContents.on('context-menu', (e, p) => {
@@ -208,7 +233,7 @@ function create() {
     else if (k.key === 'F11') { e.preventDefault(); win.setFullScreen(!win.isFullScreen()); }
     else if (c && k.shift && k.key.toLowerCase() === 'i' && !app.isPackaged) wc.toggleDevTools();
   });
-  win.on('closed', () => { if (scout && !scout.isDestroyed()) scout.destroy(); if (blaze && !blaze.isDestroyed()) blaze.destroy(); });
+  win.on('closed', () => { if (scout && !scout.isDestroyed()) scout.destroy(); if (blaze && !blaze.isDestroyed()) blaze.destroy(); if (paccar && !paccar.isDestroyed()) paccar.destroy(); });
   win.on('close', (e) => { if (SMOKE) return; if (running && !quitting) { e.preventDefault(); trayOn('Looking up parts. Click to open.'); win.hide(); return; } cfg.maximized = win.isMaximized(); if (!win.isMaximized() && !win.isFullScreen()) cfg.bounds = win.getBounds(); writeCfg(cfg); });
   win.loadFile(path.join(__dirname, 'app', 'index.html'));
   if (SMOKE) smoke();

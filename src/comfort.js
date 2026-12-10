@@ -3,6 +3,7 @@ let LOOK = { size: 1, hc: false, dense: false, zebra: false }, SEEN_BUILD = '';
 const BUILD_NO = '__BUILD__';
 // what changed lately, newest first: shown once after an update
 const WHATS_NEW = [
+  'PACCAR lookup: on a part, Look up in PACCAR copies the number and opens PACCAR Parts. Bring the page back (paste it, share its text to the app on the phone, or Read this page on the PC) and the part shows its PACCAR status, the part to use instead, and which warehouses have it.',
   'Fresh start from Blaze: in Insights, Blaze stock and prices, the app downloads Blaze\'s whole parts list, shows what would be added, kept and removed, saves a backup, and only then replaces your parts list. After that a refresh downloads the list again instead of asking part by part. Works from the phone.',
   'Faster: a Blaze refresh asks for parts whose numbers start alike in one request and re-asks trade only weekly or when net moves. Bulk online lookups run two parts at a time and stop spending time on kinds of number no shop has ever listed.',
   'Search answers plain questions: who buys brake drums, how many 3030Q in stock, who has not ordered in 60 days, top customers last month, sales this week, or a customer\'s name and a period.',
