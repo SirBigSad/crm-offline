@@ -87,7 +87,8 @@ const canFetch = () => !!(HOST && (HOST.web || HOST.browse));
 const _lastHit = new Map(), _needsBrowser = new Set();
 async function politeGet(url, preferBrowser, plain) {
   let host; try { host = new URL(url).host; } catch (_) { return { status: 0, text: '' }; }
-  const wait = (SEARCH_HOSTS.test(host) ? 4000 : 1200) - (Date.now() - (_lastHit.get(host) || 0)); if (wait > 0) await pause(wait); _lastHit.set(host, Date.now());
+  // a shop's catalogue answers small data requests and is paced lightly; whole pages are paced more gently, and search engines most of all
+  const wait = (SEARCH_HOSTS.test(host) ? 4000 : plain ? 450 : 1200) - (Date.now() - (_lastHit.get(host) || 0)); if (wait > 0) await pause(wait); _lastHit.set(host, Date.now());
   let r = { status: 0, text: '' }; const viaBrowser = !plain && HOST.browse && (preferBrowser || _needsBrowser.has(host) || !HOST.web);
   if (!viaBrowser) { try { r = (await HOST.web(url)) || r; } catch (_) {} }
   if (plain) return r;
@@ -146,28 +147,33 @@ async function lookupPart(pn, deep, onStep) {
   const part = partIndex().byPn.get(normPn(pn)), brand = part ? part.f.brand : '', alt = dealerBase(pn), sites = []; let done = 0, total = 0;
   const listed = () => sites.filter(statedNew).length;
   // up to three shops at a time (never two requests to one shop at once); on a quick check, stop as soon as enough shops state a price
-  const run = async (jobs, enough) => { total += jobs.length; const worker = async () => { while (jobs.length) { if (enough && listed() >= enough) { total -= jobs.length; jobs.length = 0; break; } const [name, url, pb] = jobs.shift(); try { const res = url.startsWith('shop:') ? await shopSite(name, url.slice(5), pn, alt) : await checkSite(name, url, pn, pb, alt); shopSeen(name, res.state); if (res.shopify) learnShop(url); sites.push(res); } catch (_) { sites.push({ site: name, state: 'no answer', offers: [] }); } if (onStep) onStep(++done, total, name); } }; await Promise.all([worker(), worker(), worker()]); };
+  // no shop is waited on for long: a catalogue that has not answered in 9 seconds, or a page in 25, counts as no answer and the lookup moves on
+  const within = (p, ms) => { let t; return Promise.race([p, new Promise((_, no) => { t = setTimeout(() => no(new Error('slow')), ms); })]).finally(() => clearTimeout(t)); };
+  const run = async (jobs, enough, lanes) => { total += jobs.length; const worker = async () => { while (jobs.length) { if (enough && listed() >= enough) { total -= jobs.length; jobs.length = 0; break; } const [name, url, pb] = jobs.shift(); try { const res = url.startsWith('shop:') ? await within(shopSite(name, url.slice(5), pn, alt), 9000) : await within(checkSite(name, url, pn, pb, alt), 25000); shopSeen(name, res.state); if (res.shopify) learnShop(url); sites.push(res); } catch (_) { sites.push({ site: name, state: 'no answer', offers: [] }); } if (onStep) onStep(++done, total, name); } }; await Promise.all(Array.from({ length: lanes || 3 }, worker)); };
   // 1. parts shops whose own catalogue answers directly: the surest and quickest source, asked first; the ones that have had your numbers before go first
-  const shops = allShops().filter(([n]) => deep || !shopDead(n)).sort((a, b) => shopRank(b[0]) - shopRank(a[0])).slice(0, deep ? 14 : 7);
-  await run(shops.map(([n, h]) => [n, 'shop:' + h, false]), 0);
+  // every catalogue is a different shop, so they are all asked at once; a shop that never answers rests for a week, on full checks too
+  const shops = allShops().filter(([n]) => !shopDead(n)).sort((a, b) => shopRank(b[0]) - shopRank(a[0])).slice(0, deep ? 14 : 8);
+  await run(shops.map(([n, h]) => [n, 'shop:' + h, false]), 0, 8);
   // 1b. a catalogue's short answer carries a price but little else. For a part that has no specifications yet, the product page of up to two shops that listed it is read once for its specifications, cross-references and fitment.
-  { const oldWeb = (priceRec(pn) || { f: {} }).f.web || {}, thin = deep || !((oldWeb.specs || []).length >= 3);
-    if (thin) { let read = 0; for (const s of sites.filter((x) => x.state === 'found' && x.info && x.offers[0] && x.offers[0].url && !(x.info.more && x.info.more.specs.length))) { if (read >= (deep ? 3 : 2)) break; read++;
-      try { const r = await politeGet(s.offers[0].url); if (!r.status || looksBlocked(r.status, r.text)) continue; const q = s.offers[0].alt && alt ? alt.base : pn, more = researchOf(r.text, q), pi = productInfo(r.text, q);
+  // The pages are read while the web search below goes on, both at once.
+  const reading = (async () => { const oldWeb = (priceRec(pn) || { f: {} }).f.web || {}, thin = deep || !((oldWeb.specs || []).length >= 3);
+    if (thin) { await Promise.all(sites.filter((x) => x.state === 'found' && x.info && x.offers[0] && x.offers[0].url && !(x.info.more && x.info.more.specs.length)).slice(0, deep ? 3 : 2).map(async (s) => {
+      try { const r = await within(politeGet(s.offers[0].url), 20000); if (!r.status || looksBlocked(r.status, r.text)) return; const q = s.offers[0].alt && alt ? alt.base : pn, more = researchOf(r.text, q), pi = productInfo(r.text, q);
         const had = s.info.more || { specs: [], xrefs: [], fits: { models: [], engines: [] } }; s.info.more = { specs: more.specs.length ? more.specs : had.specs, xrefs: [...new Set(had.xrefs.concat(more.xrefs))], fits: { models: [...new Set(had.fits.models.concat(more.fits.models))], engines: [...new Set(had.fits.engines.concat(more.fits.engines))] } };
         if (pi && pi.desc && pi.desc.length > (s.info.desc || '').length) s.info.desc = pi.desc; if (pi && !s.info.brand && pi.brand) s.info.brand = pi.brand; if (pi && !s.info.category && pi.category) s.info.category = pi.category;
-      } catch (_) {} } } }
+      } catch (_) {} })); } })();
   // 2. a web search for the number, unless two catalogues already state a price on a quick check: the search engines are the slow part and the first to refuse
   let found = [], refused = false, searched = null;
   if (deep || listed() < 2) {
     const srch = await webSearch(alt ? '"' + alt.base + '" ' + alt.brand + ' price' : '"' + pn + '"' + (brand ? ' ' + brand : '') + ' price', alt ? alt.base : pn); found = srch.links; refused = srch.refused; searched = found.length;
     if (deep && alt && found.length < 3) { const s2 = await webSearch('"' + pn + '"', pn); found = found.concat(s2.links).filter((u, i, a) => a.findIndex((x) => new URL(x).host === new URL(u).host) === i); searched = found.length; }
-    const isShop = (u) => allShops().some((x) => new URL(u).host === x[1]), links = found.filter((u) => !isShop(u) && !shopBanned(siteName(u)) && (deep || !shopDead(siteName(u)))).sort((a, b) => shopRank(siteName(b)) - shopRank(siteName(a))).slice(0, deep ? 7 : 5);
-    await run(links.map((u) => [siteName(u), u, false]), deep ? 0 : 3);
+    const isShop = (u) => allShops().some((x) => new URL(u).host === x[1]), links = found.filter((u) => !isShop(u) && !shopBanned(siteName(u)) && !shopDead(siteName(u))).sort((a, b) => shopRank(siteName(b)) - shopRank(siteName(a))).slice(0, deep ? 7 : 5);
+    await run(links.map((u) => [siteName(u), u, false]), deep ? 0 : 3, 4);
     // on a full check, or when all of that turned up nothing, also ask the big truck-parts shops directly, in the browser
-    const direct = (deep ? PRICE_SITES : found.length < 2 && !listed() ? PRICE_SITES.filter(([n]) => !shopDead(n)).slice(0, 4) : []).filter(([n]) => !shopBanned(n));
+    const direct = (deep ? PRICE_SITES.filter(([n]) => !shopDead(n)) : found.length < 2 && !listed() ? PRICE_SITES.filter(([n]) => !shopDead(n)).slice(0, 4) : []).filter(([n]) => !shopBanned(n));
     await run(direct.filter(([n]) => !sites.some((x) => x.site === n)).map(([n, mk]) => [n, mk(alt ? alt.base : pn, alt ? alt.brand : brand), true]), deep ? 0 : 3);
   }
+  await reading.catch(() => {});
   const sum = priceSummary(sites), old = priceRec(pn), hist = ((old && old.f.hist) || []).slice(-11); if (sum.n && sum.confirmed) hist.push([Date.now(), sum.med, sum.low]);
   const infos = sites.map((s) => s.info).filter(Boolean).sort((a, b) => (b.sure ? 1 : 0) - (a.sure ? 1 : 0) || b.desc.length - a.desc.length), info = infos[0] || null;
   const R = mergeResearch(infos.map((i) => i.more));

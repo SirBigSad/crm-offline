@@ -206,7 +206,14 @@ function tidyName(name, pn, brand) { let s = String(name || '').replace(/\s+/g, 
 // trucks with a VIN that has never been read, a few at a time
 async function fillTrucks(max) { let n = 0; for (const t of DB.all('truck')) { if (n >= (max || 15)) break; if (!t.f.vin || t.f.vinAt || String(t.f.vin).replace(/[^A-Za-z0-9]/g, '').length !== 17 || Store.isSample(t.id)) continue; try { if (!(await fillTruck(t.id))) DB.put('truck', t.id, { vinAt: Date.now() }); } catch (_) {} n++; } return n; }
 async function shopSearch(host, q, limit) { const r = await politeGet('https://' + host + '/search/suggest.json?q=' + encodeURIComponent(q) + '&resources[type]=product&resources[limit]=' + (limit || 6), false, true); try { const ps = JSON.parse(r.text).resources.results.products; return Array.isArray(ps) ? ps : null; } catch (_) { return null; } }
+// Most shops answer a search but hand out no product file. Once a shop has shown that, the two requests that would fail are skipped for two weeks, which is most of the time a lookup used to spend on that shop.
+let NO_PROD = {};
 async function shopProduct(host, path) {
+  if (NO_PROD[host] && Date.now() - NO_PROD[host] < 14 * 864e5) return null;
+  const o = await shopProductGet(host, path); if (!o) { NO_PROD[host] = Date.now(); if (typeof DISK !== 'undefined' && DISK) DISK.kvSet('shopNoProd', NO_PROD); } else if (NO_PROD[host]) delete NO_PROD[host];
+  return o;
+}
+async function shopProductGet(host, path) {
   const base = 'https://' + host + String(path).split('?')[0];
   try { const o = JSON.parse((await politeGet(base + '.js', false, true)).text); if (o && o.variants) return o; } catch (_) {}
   // some shops do not hand out that file; the other form has the same facts with prices in dollars
@@ -216,7 +223,8 @@ async function shopProduct(host, path) {
 const shopImage = (o) => { let i = o.featured_image || (o.images || [])[0] || ''; if (i && typeof i === 'object') i = i.src || i.url || ''; i = String(i || ''); return i.startsWith('//') ? 'https:' + i : /^https:/.test(i) ? i : ''; };
 // one shop's price and details for an exact part number
 async function shopSite(name, host, pn, alt) {
-  if (alt) { const r = await shopSite(name, host, pn); if (r.state !== 'not listed') return r; const r2 = await shopSite(name, host, alt.base); if (r2.state === 'found' && alt.re.test(((r2.info || {}).brand || '') + ' ' + (r2.offers[0].title || ''))) { r2.offers.forEach((o) => { o.alt = true; }); return r2; } return r; }
+  // a dealer number: shops list the maker's own number far more often, so that is asked first; the dealer number is asked only when it finds nothing
+  if (alt) { const r2 = await shopSite(name, host, alt.base); if (r2.state === 'no answer') return r2; if (r2.state === 'found' && alt.re.test(((r2.info || {}).brand || '') + ' ' + (r2.offers[0].title || ''))) { r2.offers.forEach((o) => { o.alt = true; }); return r2; } return shopSite(name, host, pn); }
   const key = normPn(pn), re = pnRegex(pn), ps = await shopSearch(host, pn, 5); if (!ps) return { site: name, state: 'no answer', offers: [] };
   for (const p of ps.filter((x) => re.test(String(x.title || '')) || re.test(String(x.handle || '').replace(/-/g, ' '))).slice(0, 2).concat(ps.slice(0, 1)).filter((x, i, a) => a.indexOf(x) === i).slice(0, 2)) {
     let o = await shopProduct(host, p.url);
