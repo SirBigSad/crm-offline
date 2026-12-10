@@ -114,12 +114,42 @@ function blazeOpen() {
     if (!/^(xhr|fetch|webSocket|other)$/i.test(d.resourceType) && d.resourceType !== 'mainFrame' && d.resourceType !== 'subFrame') return;
     try { const u = new URL(d.url); blazeCalls.push(d.method + ' ' + d.statusCode + ' ' + d.resourceType + ' ' + u.origin + u.pathname.replace(/[0-9]{3,}/g, '999').replace(/[0-9a-f]{8}-[0-9a-f-]{27}/gi, 'ID') + (u.search ? ' ?' + [...u.searchParams.keys()].join(',') : '')); if (blazeCalls.length > 60) blazeCalls.shift(); } catch (e) {}
   });
+  // What the page asks Blaze and the shape of each answer: field names kept, every value blanked.
+  const shape = (v, hide, d) => {
+    d = d || 0; if (v === null) return null;
+    if (Array.isArray(v)) return d > 6 ? '[...]' : { list_of: v.length, first: v.slice(0, 2).map((x) => shape(x, hide, d + 1)) };
+    if (typeof v === 'object') { if (d > 6) return '{...}'; const o = {}; Object.keys(v).slice(0, 120).forEach((k) => { o[k.replace(/[0-9]{3,}/g, '999')] = shape(v[k], hide, d + 1); }); return o; }
+    if (hide) return typeof v;
+    if (typeof v === 'string') return v.slice(0, 40).replace(/[A-Za-z]/g, 'A').replace(/[0-9]/g, '9') + (v.length > 40 ? '...' : '');
+    if (typeof v === 'number') return String(v).replace(/[0-9]/g, '9');
+    return v;
+  };
+  const tryShape = (t, hide) => { try { return shape(JSON.parse(t), hide); } catch (e) { return t ? 'not JSON, ' + String(t).length + ' characters' : ''; } };
+  const blazeAsk = new Map(), blazeShapes = [];
+  try {
+    const dbg = blaze.webContents.debugger; dbg.attach('1.3'); dbg.sendCommand('Network.enable');
+    dbg.on('message', async (e, method, pr) => {
+      try {
+        if (method === 'Network.requestWillBeSent') {
+          const u = new URL(pr.request.url); if (!BLAZE_HOST.test(u.hostname) || !u.pathname.startsWith('/api/')) return;
+          const hide = /auth|login|password|token/i.test(u.pathname), q = {}; u.searchParams.forEach((v, k) => { q[k] = hide ? 'hidden' : shape(v); });
+          blazeAsk.set(pr.requestId, { call: pr.request.method + ' ' + u.pathname.replace(/[0-9]{3,}/g, '999'), query: q, headers: Object.keys(pr.request.headers || {}).filter((h) => !/^(accept|user-agent|referer|sec-|origin|content-length|accept-)/i.test(h)), sent: pr.request.postData ? tryShape(pr.request.postData, hide) : undefined, hide });
+        } else if (method === 'Network.loadingFinished' && blazeAsk.has(pr.requestId)) {
+          const a = blazeAsk.get(pr.requestId); blazeAsk.delete(pr.requestId);
+          let body = ''; try { const r = await dbg.sendCommand('Network.getResponseBody', { requestId: pr.requestId }); body = r.base64Encoded ? '' : r.body; } catch (err) {}
+          a.answer = tryShape(body, a.hide); delete a.hide;
+          const at = blazeShapes.findIndex((x) => x.call === a.call); if (at >= 0) blazeShapes.splice(at, 1);
+          blazeShapes.push(a); if (blazeShapes.length > 40) blazeShapes.shift();
+        }
+      } catch (err) {}
+    });
+  } catch (e) {}
   blaze.setMenu(Menu.buildFromTemplate([
     { label: 'Describe this page', click: async () => {
-      const out = { calls: blazeCalls.slice(), frames: [] };
+      const out = { calls: blazeCalls.slice(), asked: blazeShapes.slice(), frames: [] };
       for (const f of blaze.webContents.mainFrame.framesInSubtree) { try { out.frames.push(await f.executeJavaScript(DESCRIBE, true)); } catch (e) { out.frames.push({ could_not_read: String(e && e.message || e).slice(0, 80) }); } }
       const text = 'BLAZE PAGE LAYOUT (names and numbers blanked)\n' + JSON.stringify(out, null, 1);
-      clipboard.writeText(text.slice(0, 120000));
+      clipboard.writeText(text.slice(0, 400000));
       dialog.showMessageBox(blaze, { type: 'info', message: 'Copied', detail: 'The layout of this page is on the clipboard: labels, boxes and tables, with names and numbers replaced by A and 9. Paste it into a text editor to look it over, then paste it to Claude.' });
     } },
     { label: 'Back', click: () => { if (blaze.webContents.canGoBack()) blaze.webContents.goBack(); } },
