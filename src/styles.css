@@ -497,3 +497,6 @@ html.zebra .list > .row:nth-child(even), html.zebra table.desk tbody tr:nth-chil
 .crumbs { gap: 4px; margin-bottom: 2px; flex-wrap: nowrap; overflow: hidden; } .crumbs .btn { padding: 0 6px; min-height: 26px; font-size: 13px; }
 .changed { margin-top: 14px; padding-top: 8px; border-top: 1px solid var(--line); }
 [data-a="go"].fresh { position: relative; } [data-a="go"].fresh::after { content: ''; position: absolute; top: 6px; right: 8px; width: 8px; height: 8px; border-radius: 50%; background: var(--k-company); box-shadow: 0 0 0 2px var(--surface); }
+
+@media (prefers-reduced-motion: no-preference) { @media (max-width: 899px) { #sheet .sheet { animation: rise .16s ease-out; } } #toast:not([hidden]) { animation: rise .14s ease-out; } }
+@keyframes rise { from { transform: translateY(18px); opacity: .5; } }

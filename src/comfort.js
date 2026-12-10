@@ -3,6 +3,8 @@ let LOOK = { size: 1, hc: false, dense: false, zebra: false }, SEEN_BUILD = '';
 const BUILD_NO = '__BUILD__';
 // what changed lately, newest first: shown once after an update
 const WHATS_NEW = [
+  'Quotes: save a quote as a template, and add a customer\'s usual parts with one tap each. Cores show the ones that came back and the invoice that returned them.',
+  'On the phone, swipe in from the left edge to go back.',
   'A dot marks a tab when sync brings something new for it. Records show when they last changed. Notes can become follow-ups or knowledge pages. The Parts filter understands a truck model.',
   'Stops show a rough driving time. A truck shows who else runs that model, and the ECAT sections you open most. Follow-ups for one customer sit together.',
   'Search finds a phone number typed any way, and invoices by what a line says. Customers show their buying rhythm. Duplicate people can be merged.',
@@ -54,7 +56,7 @@ function whatsNew(force) {
 }
 function wireComfort() {
   AFTER_MAIN.push(comfortAfter);
-  wireTouch();
+  wireTouch(); wireEdge();
   // PC tables: drag the edge of a heading to resize its column; the width is remembered per screen
   document.addEventListener('mousedown', (e) => { const h = e.target.closest && e.target.closest('i.rz'); if (!h) return; e.preventDefault(); e.stopPropagation(); const th = h.parentElement, [tab, i] = h.dataset.rz.split(':'), x0 = e.clientX, w0 = th.getBoundingClientRect().width; let w = w0;
     const move = (ev) => { w = Math.max(48, Math.round(w0 + ev.clientX - x0)); th.style.width = w + 'px'; }, up = () => { document.removeEventListener('mousemove', move); document.removeEventListener('mouseup', up); if (w !== w0) { S.f['tw_' + tab] = Object.assign({}, S.f['tw_' + tab] || {}, { [i]: w }); saveUi(); } };
@@ -126,7 +128,7 @@ Object.assign(ACT, {
 // ---------- a form closed by accident: what you typed is kept for ten minutes and offered back when the same form opens again ----------
 let SHEET_SAVING = false, DRAFT = null, _dirty = false, _sheetTitle = '';
 function keepDraft() { if (typeof SHEET === 'undefined' || !SHEET || !SHEET.onSave || SHEET_SAVING || !_dirty || !$('sheet') || $('sheet').hidden) { _dirty = false; return; } const v = vals(); if (Object.values(v).some((x) => typeof x === 'string' && x.trim().length > 2)) DRAFT = { title: _sheetTitle, v, at: Date.now() }; _dirty = false; }
-function sheetOpened(title) { _sheetTitle = title; _dirty = false; if (SHEET_SAVING) { DRAFT = null; return; } if (!DRAFT || DRAFT.title !== title || Date.now() - DRAFT.at > 600000 || !SHEET || !SHEET.onSave) return; const b = $('sheet-body'); if (b) b.insertAdjacentHTML('afterbegin', '<div class="banner" id="draft-offer">You closed this before saving.<button type="button" class="btn sm" data-a="draft-back">Put back what I typed</button></div>'); }
+function sheetOpened(title) { _sheetTitle = title; _dirty = false; if (title === 'New quote' || title === 'Edit quote') setTimeout(quoteHelp, 0); if (SHEET_SAVING) { DRAFT = null; return; } if (!DRAFT || DRAFT.title !== title || Date.now() - DRAFT.at > 600000 || !SHEET || !SHEET.onSave) return; const b = $('sheet-body'); if (b) b.insertAdjacentHTML('afterbegin', '<div class="banner" id="draft-offer">You closed this before saving.<button type="button" class="btn sm" data-a="draft-back">Put back what I typed</button></div>'); }
 ACT['draft-back'] = () => { if (!DRAFT) return; for (const e of document.querySelectorAll('#sheet [name]')) { if (!(e.name in DRAFT.v)) continue; if (e.type === 'checkbox') e.checked = !!DRAFT.v[e.name]; else if (e.type !== 'hidden' || !e.value) e.value = DRAFT.v[e.name]; } DRAFT = null; const o = $('draft-offer'); if (o) o.remove(); _dirty = true; };
 if (typeof document !== 'undefined') document.addEventListener('input', (e) => { if (e.target.closest && e.target.closest('#sheet')) _dirty = true; }, true);
 
@@ -250,3 +252,24 @@ Object.assign(ACT, {
   'note-fu': (el) => { const n = DB.get(el.dataset.id); if (!n) return; const to = shiftDate(today(), +el.dataset.n), a = DB.put('activity', null, { type: 'Task', text: n.f.text || '', company: n.f.company || '', date: today(), followUp: to }); DB.put('note', n.id, { done: true }); closeSheet(); render(); toast('Follow-up set for ' + relDay(to), () => { DB.del(a.id); DB.put('note', n.id, { done: false }); render(); }); },
   'note-know': (el) => { const n = DB.get(el.dataset.id); if (!n) return; const lines = String(n.f.text || '').split('\n'), name = (lines[0] || 'Note').slice(0, 80), r = DB.put('misc', null, { db: dbNameFor(/knowledge/i, 'Industry Knowledge'), name, notes: lines.length > 1 ? lines.slice(1).join('\n').trim() : String(n.f.text || '') }); closeSheet(); S.tab = 'knowledge'; openRec('misc', r.id); toast('Knowledge page made from the note', () => { DB.del(r.id); render(); }); },
 });
+
+// ---------- quotes: templates for jobs you quote often, and the customer's usual parts one tap each ----------
+function qlAdd(l) { if (!SHEET || !SHEET.lines) return; const L = SHEET.lines; let i = L.findIndex((x) => !String(x.pn || '').trim() && !String(x.desc || '').trim()); if (i < 0) { L.push({ pn: '', desc: '', qty: 1, price: '' }); i = L.length - 1; } L[i] = { pn: l.pn || '', desc: l.desc || '', qty: l.qty == null ? 1 : l.qty, price: l.price == null ? '' : l.price }; if (L[i].pn) fillLine(i); }
+function quoteHelp() { const ql = $('ql'); if (!ql || !SHEET || !SHEET.lines) return; let box = $('ql-help'); if (!box) { ql.parentElement.insertAdjacentHTML('beforebegin', '<div id="ql-help" class="col" style="gap:6px"></div>'); box = $('ql-help'); }
+  const co = resolveQuiet(), have = new Set(SHEET.lines.map((x) => normPn(x.pn))), usual = co ? usualParts(co).filter((u) => !have.has(u.k)).slice(0, 8) : [], tpls = DB.all('tpl').sort((a, b) => (a.f.name || '').localeCompare(b.f.name || ''));
+  box.innerHTML = (tpls.length ? '<div class="chips" style="flex-wrap:wrap"><span class="muted small">Templates</span>' + tpls.map((t) => '<button type="button" class="chip" data-a="tpl-use" data-id="' + t.id + '">' + esc(t.f.name) + '<span class="muted" style="margin-left:6px">' + (t.f.lines || []).length + '</span></button>').join('') + '<button type="button" class="btn sm quiet" data-a="tpl-manage">Manage</button></div>' : '') +
+    (usual.length ? '<div class="chips" style="flex-wrap:wrap"><span class="muted small">They usually buy</span>' + usual.map((u) => { const p = partIndex().byPn.get(u.k); return '<button type="button" class="chip" data-a="ql-usual" data-k="' + esc(u.k) + '" title="' + esc((p && p.f.desc) || u.desc || '') + '">' + esc(p ? p.f.pn : u.k.toUpperCase()) + '</button>'; }).join('') + '</div>' : ''); }
+const qlRedraw = () => { $('ql').innerHTML = linesHtml(); quoteHelp(); _dirty = true; };
+Object.assign(ACT, {
+  'ql-usual': (el) => { const u = usualParts(resolveQuiet()).find((x) => x.k === el.dataset.k), p = partIndex().byPn.get(el.dataset.k); if (!u) return; qlAdd({ pn: p ? p.f.pn : u.k.toUpperCase(), desc: (p && p.f.desc) || u.desc || '', qty: Math.max(1, Math.round(u.qty / Math.max(1, u.n))), price: u.price || '' }); qlRedraw(); },
+  'tpl-use': (el) => { const t = DB.get(el.dataset.id); if (!t) return; for (const l of t.f.lines || []) qlAdd({ pn: l.pn, desc: l.desc, qty: l.qty, price: '' }); qlRedraw(); toast('Added ' + (t.f.lines || []).length + ' lines from ' + t.f.name + '. Prices are filled from what this customer last paid.'); },
+  'tpl-save': (el) => { const q = DB.get(el.dataset.id); if (!q || !(q.f.lines || []).length) return toast('This quote has no lines to keep'); sheet('Save as a template', field({ k: 'name', label: 'Name it for the job', ph: 'Brake job, drive axle' }, '') + '<div class="muted small">' + q.f.lines.length + ' lines are kept, with their quantities. Prices are not kept: each new quote fills them in for its own customer.</div>', { onSave: (v) => { if (!v.name.trim()) return 'Give it a name'; DB.put('tpl', null, { name: v.name.trim(), lines: q.f.lines.map((l) => ({ pn: l.pn, desc: l.desc, qty: l.qty })) }); closeSheet(); toast('Template saved. It is offered on every new quote.'); } }); },
+  'tpl-manage': () => { const keep = SHEET; const tpls = DB.all('tpl'); const box = $('ql-help'); if (box) box.insertAdjacentHTML('beforeend', '<div class="list" id="tpl-list">' + tpls.map((t) => '<div class="row"><span class="grow"><div class="t">' + esc(t.f.name) + '</div><div class="s">' + esc((t.f.lines || []).map((l) => l.pn || l.desc).slice(0, 5).join(', ')) + '</div></span><button type="button" class="btn sm" data-a="tpl-del" data-id="' + t.id + '">Delete</button></div>').join('') + '</div>'); },
+  'tpl-del': (el) => { DB.del(el.dataset.id); quoteHelp(); },
+});
+if (typeof document !== 'undefined') document.addEventListener('change', (e) => { if (e.target.closest && e.target.closest('#sheet') && /company/i.test(e.target.name || '') && $('ql-help')) setTimeout(quoteHelp, 50); }, true);
+
+// ---------- the phone: swipe in from the left edge to go back; a one-time hint that rows can be swiped ----------
+function wireEdge() { let x0 = -1, y0 = 0; document.addEventListener('touchstart', (e) => { x0 = e.touches.length === 1 && e.touches[0].clientX < 22 && !isWide() ? e.touches[0].clientX : -1; y0 = e.touches[0].clientY; }, { passive: true });
+  document.addEventListener('touchend', (e) => { if (x0 < 0) return; const t = e.changedTouches[0], dx = t.clientX - x0, dy = Math.abs(t.clientY - y0); x0 = -1; if (dx > 90 && dy < 60) back(); }, { passive: true });
+  setTimeout(async () => { try { if (isWide() || (await DISK.kvGet('swipeHint')) || !document.querySelector('#list .row')) return; await DISK.kvSet('swipeHint', 1); toast('Tip: swipe a row sideways, or press and hold it, for quick actions'); } catch (_) {} }, 20000); }
