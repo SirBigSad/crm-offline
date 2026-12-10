@@ -178,7 +178,8 @@ async function lookupPart(pn, deep, onStep, bulk) {
         if (pi && pi.desc && pi.desc.length > (s.info.desc || '').length) s.info.desc = pi.desc; if (pi && !s.info.brand && pi.brand) s.info.brand = pi.brand; if (pi && !s.info.category && pi.category) s.info.category = pi.category;
       } catch (_) {} })); } })();
   // 1b. when no catalogue has it, the number is likely a truck maker's own: ask the shops and dealers that list those
-  if (!listed()) await run(OEM_SITES.filter(([n]) => !shopDead(n) && !shopBanned(n)).map(([n, mk]) => [n, mk(alt ? alt.base : pn), false]), deep ? 0 : 2, 4);
+  // (these refuse plain requests, so they go through the hidden browser, one at a time, and never in a bulk run)
+  if (!listed() && !bulk) await run(OEM_SITES.filter(([n]) => !shopDead(n) && !shopBanned(n)).slice(0, deep ? 4 : 2).map(([n, mk]) => [n, mk(alt ? alt.base : pn), true]), deep ? 0 : 1, 1);
   // 2. a web search for the number, unless two catalogues already state a price on a quick check: the search engines are the slow part and the first to refuse
   let found = [], refused = false, searched = null;
   // in a bulk run a family nobody has ever listed gets the catalogues only (one in thirty still gets the full try, in case that changes),
