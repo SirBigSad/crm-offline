@@ -3,6 +3,7 @@ let LOOK = { size: 1, hc: false, dense: false, zebra: false }, SEEN_BUILD = '';
 const BUILD_NO = '__BUILD__';
 // what changed lately, newest first: shown once after an update
 const WHATS_NEW = [
+  'On the phone: press and hold the app icon for shortcuts to log, scan, today\'s stops and a new quote. Text shared from another app lands in a new note.',
   'Customers can be grouped by town, and the filter forgives punctuation. Tap a chart bar to read its value. On PC the import review can show the PDF beside its lines. The health check lists your devices.',
   'The Add menu puts first what fits the screen you are on. New customer and part forms ask for the essentials first. The scorecard lets you choose its tiles. Stacks of PDFs read faster.',
   'Settings: an optional PIN lock, and a choice to hold background lookups for Wi-Fi and charging. Scanning an unknown VIN offers to add the truck. Faint text is easier to read.',
@@ -66,6 +67,10 @@ function wireComfort() {
   // the PC menu bar and other hosts ask for actions by name
   window.__act = (a, v) => { try { if (a === 'go') return go(v); if (a === 'log') return logSheet({}); if (a === 'quote') return quoteSheet(null, {}); if (a === 'stop') return stopSheet(''); if (a === 'tool') { go('insights'); S.tool = v; return render(); } if (a === 'sync-sheet') return syncSheet(); if (a === 'look-step') { setLook({ size: v === '0' ? 1 : LOOK.size + 0.05 * +v }); return toast('Text size ' + Math.round(LOOK.size * 100) + '%'); } if (ACT[a]) return ACT[a]({ dataset: { v: v || '' } }); } catch (e) { toast('That did not work: ' + (e && e.message || e)); } };
   wireHints();
+  // the phone app hands over home-screen shortcuts and text shared from other apps
+  const whenReady = (fn) => { const go = () => { if (typeof DB === 'undefined' || !DB || !$('main') || $('lock')) return setTimeout(go, 400); fn(); }; go(); };
+  window.__shortcut = (what) => whenReady(() => { closeSheet(); if (what === 'log') logSheet({}); else if (what === 'quote') quoteSheet(null, {}); else if (what === 'stops') go('stops'); else if (what === 'scan' && ACT.scan) ACT.scan({ dataset: {} }); });
+  window.__textIn = (text) => whenReady(() => { const t = String(text || '').trim(); if (!t) return; closeSheet(); logSheet({ type: 'Note', text: t }); toast('Shared text is in the box. Pick the customer and save, or change it first.'); });
   wireTouch(); wireEdge(); wireLock(); wireRunNotice();
   // PC tables: drag the edge of a heading to resize its column; the width is remembered per screen
   document.addEventListener('mousedown', (e) => { const h = e.target.closest && e.target.closest('i.rz'); if (!h) return; e.preventDefault(); e.stopPropagation(); const th = h.parentElement, [tab, i] = h.dataset.rz.split(':'), x0 = e.clientX, w0 = th.getBoundingClientRect().width; let w = w0;

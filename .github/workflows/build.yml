@@ -118,6 +118,33 @@ jobs:
           <?xml version="1.0" encoding="utf-8"?>
           <resources><style name="App" parent="@android:style/Theme.Material.Light.NoActionBar"/></resources>
           EOF2
+          mkdir -p $P/res/xml
+          cat > $P/res/values/shortcut_strings.xml <<'EOF2'
+          <?xml version="1.0" encoding="utf-8"?>
+          <resources>
+              <string name="sc_log">Log a visit or call</string>
+              <string name="sc_scan">Scan</string>
+              <string name="sc_stops">Today\'s stops</string>
+              <string name="sc_quote">New quote</string>
+          </resources>
+          EOF2
+          cat > $P/res/xml/shortcuts.xml <<'EOF2'
+          <?xml version="1.0" encoding="utf-8"?>
+          <shortcuts xmlns:android="http://schemas.android.com/apk/res/android">
+              <shortcut android:shortcutId="log" android:enabled="true" android:icon="@mipmap/ic_launcher" android:shortcutShortLabel="@string/sc_log">
+                  <intent android:action="com.sirbigsad.crmoffline.DO" android:targetPackage="com.sirbigsad.crmoffline" android:targetClass="com.sirbigsad.crmoffline.MainActivity" android:data="crmdo:log"/>
+              </shortcut>
+              <shortcut android:shortcutId="scan" android:enabled="true" android:icon="@mipmap/ic_launcher" android:shortcutShortLabel="@string/sc_scan">
+                  <intent android:action="com.sirbigsad.crmoffline.DO" android:targetPackage="com.sirbigsad.crmoffline" android:targetClass="com.sirbigsad.crmoffline.MainActivity" android:data="crmdo:scan"/>
+              </shortcut>
+              <shortcut android:shortcutId="stops" android:enabled="true" android:icon="@mipmap/ic_launcher" android:shortcutShortLabel="@string/sc_stops">
+                  <intent android:action="com.sirbigsad.crmoffline.DO" android:targetPackage="com.sirbigsad.crmoffline" android:targetClass="com.sirbigsad.crmoffline.MainActivity" android:data="crmdo:stops"/>
+              </shortcut>
+              <shortcut android:shortcutId="quote" android:enabled="true" android:icon="@mipmap/ic_launcher" android:shortcutShortLabel="@string/sc_quote">
+                  <intent android:action="com.sirbigsad.crmoffline.DO" android:targetPackage="com.sirbigsad.crmoffline" android:targetClass="com.sirbigsad.crmoffline.MainActivity" android:data="crmdo:quote"/>
+              </shortcut>
+          </shortcuts>
+          EOF2
           cat > $P/res/values-night/styles.xml <<'EOF2'
           <?xml version="1.0" encoding="utf-8"?>
           <resources><style name="App" parent="@android:style/Theme.Material.NoActionBar"/></resources>
@@ -142,6 +169,14 @@ jobs:
                       <intent-filter>
                           <action android:name="android.intent.action.MAIN"/>
                           <category android:name="android.intent.category.LAUNCHER"/>
+                      </intent-filter>
+                      <!-- press and hold the app icon: log, scan, today's stops, new quote -->
+                      <meta-data android:name="android.app.shortcuts" android:resource="@xml/shortcuts"/>
+                      <!-- text shared from another app (a message, a web page's selected text) becomes a note to file -->
+                      <intent-filter>
+                          <action android:name="android.intent.action.SEND"/>
+                          <category android:name="android.intent.category.DEFAULT"/>
+                          <data android:mimeType="text/plain"/>
                       </intent-filter>
                       <!-- "Share" or "Open with" on a PDF in email or Files hands it to the invoice importer -->
                       <intent-filter>
@@ -523,6 +558,22 @@ jobs:
               private void shared(Intent i) {
                   if (i == null) return;
                   String a = i.getAction();
+                  // a home-screen shortcut names what to open; shared text becomes a note. Both are handed to the page, which decides what to show.
+                  try {
+                      if ("com.sirbigsad.crmoffline.DO".equals(a) && i.getData() != null) {
+                          final String what = String.valueOf(i.getData().getSchemeSpecificPart());
+                          if (what.matches("[a-z]{1,12}")) web.evaluateJavascript("window.__shortcut&&__shortcut(" + JSONObject.quote(what) + ")", null);
+                          return;
+                      }
+                      if (Intent.ACTION_SEND.equals(a) && i.getParcelableExtra(Intent.EXTRA_STREAM) == null) {
+                          CharSequence txt = i.getCharSequenceExtra(Intent.EXTRA_TEXT);
+                          if (txt != null && txt.length() > 0) {
+                              String t = txt.toString(); if (t.length() > 20000) t = t.substring(0, 20000);
+                              web.evaluateJavascript("window.__textIn&&__textIn(" + JSONObject.quote(t) + ")", null);
+                          }
+                          return;
+                      }
+                  } catch (Exception e) { return; }
                   final ArrayList<Uri> uris = new ArrayList<>();
                   try {
                       if (Intent.ACTION_SEND.equals(a)) {
