@@ -217,7 +217,7 @@ TOOL.blaze = () => {
     (BZ.on ? '<div class="banner">Reading Blaze: ' + BZ.done + ' of ' + BZ.total + (BZ.done > 20 ? ', about ' + Math.max(1, Math.round((BZ.total - BZ.done) * ((Date.now() - BZ.t0) / BZ.done) / 60000)) + ' min left' : '') + '.<button class="btn sm" data-a="blaze-stop">Stop</button></div>' : '') +
     (BZ.err ? '<div class="banner warn">' + esc(BZ.err) + '</div>' : '') +
     (BZL.on ? '<div class="banner">' + esc(BZL.step || 'Reading Blaze') + ': ' + BZL.got + (BZL.total ? ' of about ' + BZL.total : '') + ' parts, ' + BZL.asks + ' requests.<button class="btn sm" data-a="blaze-list-stop">Stop and use what has arrived</button></div>' : '') + (BZL.err ? '<div class="banner warn">' + esc(BZL.err) + '</div>' : '') +
-    '<div class="muted">' + (BLAZE_SCOPE ? 'Your parts list follows Blaze. A refresh downloads Blaze\'s list again.' : 'Fresh start replaces your parts list with Blaze\'s. It shows the numbers and asks before anything changes.') + '</div><div class="row-btns"><button class="btn" data-a="blaze-fresh">Fresh start from Blaze</button></div>' +
+    '<div class="muted">' + (BLAZE_SCOPE ? 'Your parts list follows Blaze. A refresh downloads Blaze\'s list again.' : 'Fresh start replaces your parts list with Blaze\'s. It shows the numbers and asks before anything changes.') + '</div><div class="row-btns"><button class="btn" data-a="blaze-fresh">Fresh start from Blaze</button><button class="btn" data-a="blaze-prune">Remove parts Blaze does not list</button></div>' +
     '<div class="row-btns"><button class="btn ink" data-a="blaze-run">Refresh now</button><button class="btn" data-a="blaze-test">Test the connection</button><button class="btn" data-a="blaze-setup">Change login</button><button class="btn" data-a="blaze-forget">Forget login</button></div>' + '<h2>Trade price</h2><div class="muted">' + (blazeTradeOn() ? 'Trade is what account ' + esc(BLAZE.tradeAcct) + ' pays in Blaze' + (BLAZE_SLOT == null ? '. Press Read again on any part once to show the app which amount is the price.' : '. Each part takes two requests, so a full refresh takes twice as long.') : 'Trade is Blaze\'s own trade figure. To use what one account pays instead, add your PPC and that account number under Change login.') + '</div>' + '<h2>Customer prices</h2><div class="muted">' + (BLAZE.ppc ? 'On a part, Price for a customer asks Blaze what that customer pays. ' + DB.all('bzprice').length + ' read so far.' : 'Add your PPC under Change login to read what each customer pays.') + '</div>' + (BLAZE_SLOT != null ? '<div class="row-btns"><button class="btn sm" data-a="blaze-slot-forget">Ask me again which amount is the price</button></div>' : '');
 };
 Object.assign(ACT, {
@@ -352,7 +352,32 @@ Object.assign(ACT, {
       '<div class="muted small">A backup of everything is saved on this device first (Health check, backups). Invoices, quotes and sales history are not touched. Parts you add by hand afterwards are never removed by a Blaze refresh.</div>', { onSave: (v) => {
         const scope = v.scope === labels.all ? 'all' : v.scope === labels.onhand ? 'onhand' : 'active', plan = blazePlan(got.rows, scope, !!v.wipe && got.complete); closeSheet();
         (async () => { BZL.on = true; BZL.step = 'Saving a backup'; renderMain(); const ok = await blazeBackup(); if (!ok && plan.remove.length) { BZL.on = false; BZL.step = ''; renderMain(); return toast('The backup could not be saved, so nothing was changed'); }
-          const changed = await blazeApply(plan, got.complete); BLAZE_SCOPE = scope; DISK.kvSet('blazeScope', scope); DISK.kvSet('blazeListAt', Date.now()); BZL.on = false; BZL.step = ''; render(); toast('Fresh start done: ' + plan.add.length + ' added, ' + plan.update.length + ' kept, ' + plan.remove.length + ' removed'); })();
+          const changed = await blazeApply(plan, got.complete); BLAZE_SCOPE = scope; DISK.kvSet('blazeScope', scope); DISK.kvSet('blazeFreshAt', Date.now()); DISK.kvSet('blazeListAt', Date.now()); BZL.on = false; BZL.step = ''; render(); toast('Fresh start done: ' + plan.add.length + ' added, ' + plan.update.length + ' kept, ' + plan.remove.length + ' removed'); })();
       } });
+  },
+});
+
+// ---------- removing what Blaze does not list, checked part by part ----------
+// This does not lean on the downloaded list being whole: every part without a Blaze match is looked up in Blaze by its own number,
+// and only the ones Blaze answers "no such part" for are offered for removal. Parts added by hand after the fresh start are left alone.
+async function blazePruneList() { const freshAt = num(await DISK.kvGet('blazeFreshAt')); return DB.all('part').filter((p) => !Store.isSample(p.id) && p.f.pn && normPn(p.f.pn).length >= 2 && !p.f.bzId && !(freshAt && p.f.src !== 'blaze' && partBornAt(p) > freshAt)); }
+async function blazePruneCheck(cand) {
+  Object.assign(BZ, { on: true, done: 0, total: cand.length, err: '', stop: false, t0: Date.now(), asks: 0 }); const gone = []; let bad = 0;
+  for (const p of cand) {
+    if (BZ.stop) break; const k = normPn(p.f.pn), seen = BLAZE_SEEN[k] || 0; let got = null;
+    if (!(seen < 0 && Date.now() + seen < 24 * 3600000)) { try { BZ.asks++; const r = await blazeOne(p, undefined, true); got = r && r.got; bad = 0; await bzWait(500); } catch (e) { BZ.err = String(e && e.message || e); if (++bad >= 3 || /username|sign-in code|not set up/i.test(BZ.err)) break; BZ.done++; continue; } }
+    if (!got) gone.push(p); BZ.done++; if (S.tool === 'blaze' && BZ.done % 10 === 0) renderMain();
+  }
+  BZ.on = false; if (bad < 3) BZ.err = ''; return gone;
+}
+Object.assign(ACT, {
+  'blaze-prune': async () => {
+    if (BZ.on || BZL.on) return toast('Blaze is already being read'); if (!blazeReady()) return toast('Set up Blaze first');
+    const cand = await blazePruneList(); if (!cand.length) return toast('Every part in your list is in Blaze');
+    toast('Checking ' + cand.length + ' parts against Blaze'); setTimeout(renderMain, 200);
+    const gone = await blazePruneCheck(cand), checked = BZ.done; renderMain();
+    if (BZ.err && !gone.length) return toast('Blaze: ' + BZ.err);
+    if (!gone.length) return toast('All ' + checked + ' checked parts are in Blaze');
+    sheet('Parts Blaze does not list', '<div class="muted">' + checked + ' of ' + cand.length + ' parts were checked in Blaze by their own number. Blaze has no part for ' + gone.length + ' of them, for example ' + esc(gone.slice(0, 10).map((p) => p.f.pn).join(', ')) + '.</div><div class="muted">Save removes those ' + gone.length + ' parts from your list. A backup is saved on this device first, and invoices and sales history are not touched.</div>', { onSave: () => { closeSheet(); (async () => { if (!(await blazeBackup())) return toast('The backup could not be saved, so nothing was removed'); let n = 0; for (const p of gone) { if (DB.get(p.id)) { DB.del(p.id); n++; } if (n % 400 === 0) await bzWait(0); } if (!num(await DISK.kvGet('blazeFreshAt'))) DISK.kvSet('blazeFreshAt', Date.now()); try { await DB.flush(); } catch (_) {} render(); toast(n + ' parts removed'); })(); } });
   },
 });

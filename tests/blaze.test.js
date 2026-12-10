@@ -37,6 +37,12 @@ X.__eval('(f) => { window.CRMHost = { http: async (url, o) => f(url, o) }; }')(a
   await X.__eval('blazeSyncAll(false)');
   assert.ok(d.get(own.id) && !d.gone(d.recs.get(own.id)), 'my own part is kept'); assert.ok(d.gone(d.recs.get(keep.id)), 'a Blaze part Blaze dropped is removed');
   assert.equal(d.all('part').find((p) => p.f.pn === 'HDX1003').f.bzOn, 99);
+  // removing by checking each part: a part Blaze lists is kept, one it does not list is offered, one added by hand after the fresh start is not even asked about
+  X.__eval('DISK.kv.blazeFreshAt = Date.now() - 5000; BLAZE_SEEN = {}');
+  const real = d.put('part', null, { pn: 'ZZ-REAL-1' }), fake = d.put('part', null, { pn: 'NOPE-77' }); for (const r of [real, fake]) { const m = d.recs.get(r.id).m; m.pn = '000000001' + m.pn.slice(9); } inv = inv.concat([{ itemid: 'K:ZZ-REAL-1', 'On Hand': '1' }]);
+  const cand = await X.__eval('blazePruneList()'); 
+  const pruned = await X.__eval('(c) => blazePruneCheck(c)')(cand);
+  assert.ok(pruned.some((p) => p.id === fake.id), 'a part Blaze does not list is offered for removal'); assert.ok(!pruned.some((p) => p.id === real.id), 'a part Blaze lists is kept'); assert.ok(!cand.some((p) => p.id === own.id), 'a part added by hand after the fresh start is not asked about'); assert.ok(d.get(real.id).f.bzId, 'and gets its Blaze reading');
   console.log('  ok fresh start keeps what you added to matching parts, removes the rest, and later refreshes never touch your own parts');
 })().catch((e) => { console.error(e); process.exit(1); });
 function ok1() { console.log('  ok the whole Blaze list is downloaded whichever way Blaze pages it'); }
