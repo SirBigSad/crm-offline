@@ -5,10 +5,11 @@ let BLAZE = { url: '', user: '', pass: '', ppc: '', tradeAcct: '' }, BLAZE_SEEN 
 const _bzBusy = new Set();
 const BZ = { on: false, done: 0, total: 0, err: '', last: 0, stop: false };
 const BLAZE_HOST = /(^|\.)databridge\.solutions$/i;
-async function loadBlaze() { try { BLAZE_SLOT = await DISK.kvGet('blazeSlot'); if (typeof BLAZE_SLOT !== 'number') BLAZE_SLOT = null; BLAZE = Object.assign({ url: '', user: '', pass: '', ppc: '', tradeAcct: '' }, (await DISK.kvGet('blaze')) || {}); BLAZE_SEEN = (await DISK.kvGet('blazeSeen')) || {}; BLAZE_TSEEN = (await DISK.kvGet('blazeTSeen')) || {}; BLAZE_AUTH = (await DISK.kvGet('blazeAuth')) || ''; } catch (_) {} if (typeof setInterval !== 'undefined') { setTimeout(() => blazeRun(false), 25000); setInterval(() => blazeRun(false), 30 * 60000); } }
+async function loadBlaze() { try { BLAZE_SLOT = await DISK.kvGet('blazeSlot'); if (typeof BLAZE_SLOT !== 'number') BLAZE_SLOT = null; BLAZE = Object.assign({ url: '', user: '', pass: '', ppc: '', tradeAcct: '' }, (await DISK.kvGet('blaze')) || {}); BLAZE_SEEN = (await DISK.kvGet('blazeSeen')) || {}; BLAZE_TSEEN = (await DISK.kvGet('blazeTSeen')) || {}; BLAZE_SCOPE = (await DISK.kvGet('blazeScope')) || ''; BLAZE_AUTH = (await DISK.kvGet('blazeAuth')) || ''; } catch (_) {} if (typeof setInterval !== 'undefined') { setTimeout(() => blazeRun(false), 25000); setInterval(() => blazeRun(false), 30 * 60000); } }
 function blazeOrigin() { try { const u = new URL(BLAZE.url); return u.protocol === 'https:' && BLAZE_HOST.test(u.hostname) ? u.origin : ''; } catch (_) { return ''; } }
 function blazeReady() { return !!(blazeOrigin() && BLAZE.user && BLAZE.pass && typeof window !== 'undefined' && window.CRMHost && window.CRMHost.http); }
-const bzWait = (ms) => new Promise((r) => setTimeout(r, ms));
+let BZ_PACE = 1;
+const bzWait = (ms) => new Promise((r) => setTimeout(r, ms * BZ_PACE));
 
 async function blazeSignIn() {
   const r = await window.CRMHost.http(blazeOrigin() + '/api/auth/login', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ username: BLAZE.user, password: BLAZE.pass }) });
@@ -82,7 +83,8 @@ function blazeGroups(parts) {
 // the first n letters and digits of a part number as it is written, dashes included, so Blaze's search sees what a person would type
 function blazePrefix(pn, n) { let out = '', c = 0; for (const ch of String(pn)) { if (c >= n) break; out += ch; if (/[a-z0-9]/i.test(ch)) c++; } return out.replace(/[^a-z0-9]+$/i, ''); }
 async function blazeRun(byHand) {
-  if (BZ.on || !blazeReady() || (typeof navigator !== 'undefined' && navigator.onLine === false)) return;
+  if (BLAZE_SCOPE) { if (byHand || Date.now() - num(await DISK.kvGet('blazeListAt')) > 12 * 3600000) return blazeSyncAll(byHand); return; }
+  if (BZL.on || BZ.on || !blazeReady() || (typeof navigator !== 'undefined' && navigator.onLine === false)) return;
   const q = blazeQueue(byHand ? 10 * 60000 : 12 * 3600000).slice(0, byHand ? 20000 : 1500); if (!q.length) { if (byHand) toast('Every part was read from Blaze in the last ten minutes'); return; }
   Object.assign(BZ, { on: true, done: 0, total: q.length, err: '', stop: false, t0: Date.now(), asks: 0 }); let bad = 0, changed = 0, grouped = 0, groupHit = 0, useGroups = true;
   const fail = (e) => { BZ.err = String(e && e.message || e); return ++bad >= 3 || /username|sign-in code|not set up/i.test(BZ.err); };
@@ -214,6 +216,8 @@ TOOL.blaze = () => {
     '<div class="muted">Signed in as ' + esc(BLAZE.user) + ' at ' + esc(blazeOrigin().replace('https://', '')) + '. Stock is refreshed about twice a day while the app is open, and when you open a part.</div>' +
     (BZ.on ? '<div class="banner">Reading Blaze: ' + BZ.done + ' of ' + BZ.total + (BZ.done > 20 ? ', about ' + Math.max(1, Math.round((BZ.total - BZ.done) * ((Date.now() - BZ.t0) / BZ.done) / 60000)) + ' min left' : '') + '.<button class="btn sm" data-a="blaze-stop">Stop</button></div>' : '') +
     (BZ.err ? '<div class="banner warn">' + esc(BZ.err) + '</div>' : '') +
+    (BZL.on ? '<div class="banner">' + esc(BZL.step || 'Reading Blaze') + ': ' + BZL.got + (BZL.total ? ' of about ' + BZL.total : '') + ' parts, ' + BZL.asks + ' requests.<button class="btn sm" data-a="blaze-list-stop">Stop</button></div>' : '') + (BZL.err ? '<div class="banner warn">' + esc(BZL.err) + '</div>' : '') +
+    '<div class="muted">' + (BLAZE_SCOPE ? 'Your parts list follows Blaze. A refresh downloads Blaze\'s list again.' : 'Fresh start replaces your parts list with Blaze\'s. It shows the numbers and asks before anything changes.') + '</div><div class="row-btns"><button class="btn" data-a="blaze-fresh">Fresh start from Blaze</button></div>' +
     '<div class="row-btns"><button class="btn ink" data-a="blaze-run">Refresh now</button><button class="btn" data-a="blaze-test">Test the connection</button><button class="btn" data-a="blaze-setup">Change login</button><button class="btn" data-a="blaze-forget">Forget login</button></div>' + '<h2>Trade price</h2><div class="muted">' + (blazeTradeOn() ? 'Trade is what account ' + esc(BLAZE.tradeAcct) + ' pays in Blaze' + (BLAZE_SLOT == null ? '. Press Read again on any part once to show the app which amount is the price.' : '. Each part takes two requests, so a full refresh takes twice as long.') : 'Trade is Blaze\'s own trade figure. To use what one account pays instead, add your PPC and that account number under Change login.') + '</div>' + '<h2>Customer prices</h2><div class="muted">' + (BLAZE.ppc ? 'On a part, Price for a customer asks Blaze what that customer pays. ' + DB.all('bzprice').length + ' read so far.' : 'Add your PPC under Change login to read what each customer pays.') + '</div>' + (BLAZE_SLOT != null ? '<div class="row-btns"><button class="btn sm" data-a="blaze-slot-forget">Ask me again which amount is the price</button></div>' : '');
 };
 Object.assign(ACT, {
@@ -243,3 +247,89 @@ Object.assign(ACT, {
   'blaze-one': async (el) => { const p = DB.get(el.dataset.id); if (!p) return; toast('Asking Blaze…'); try { let r = await blazeOne(p); if (r && r.got && blazeTradeOn() && BLAZE_SLOT == null) { const fl = await blazeAsk(BLAZE.tradeAcct, r.got.id); if (!fl) throw new Error('Blaze gave no price line for account ' + BLAZE.tradeAcct + '.'); await blazeAskSlot(fl, p.f.pn, 'account ' + BLAZE.tradeAcct); r = await blazeOne(DB.get(p.id)); } render(); toast(r && r.got ? r.got.on + ' on hand' + (r.got.by ? ', trade ' + money(r.got.trade) : '') : 'Blaze does not list this number'); } catch (e) { toast('Blaze: ' + String(e && e.message || e)); } },
 });
 { const g = TOOL_GROUPS[2][1], row = ['blaze', 'Blaze stock and prices', 'On-hand stock, bin and list prices read from Blaze with your login', 'part', 'search']; g.push(row); TOOL_BY_ID.blaze = row; }
+
+// ---------- the whole Blaze parts list: a fresh start, and after that a refresh that downloads the list instead of asking part by part ----------
+// How Blaze hands out its list in pages is not known ahead of time, so the first download finds out: one request if that is all it takes,
+// then the usual ways of asking for the next page, then one large request, and last of all asking by the start of the number.
+const BZL = { on: false, got: 0, total: 0, asks: 0, err: '', stop: false, step: '' };
+let BLAZE_SCOPE = '';
+const bzListUrl = (q, limit, extra) => '/api/list/PIV1?limit=' + limit + '&q=' + encodeURIComponent(q) + '&skipAttachments=true&skipNotes=true&skipOnHandBoost=false&skipPageMeta=true&cs=1' + (extra || '');
+const bzN = (v) => { const x = Number(String(v == null ? '' : v).replace(/[$,]/g, '')); return Number.isFinite(x) ? x : 0; };
+function bzSlim(x) { return { id: String(x.itemid || ''), pn: String(x.itemid || '').replace(/^[^:]*:/, ''), desc: String(x.Description || ''), on: bzN(x['On Hand']), ord: bzN(x['On Order']), bin: [x.Bin, x['2nd Bins']].filter(Boolean).join(', '), net: bzN(x.Net), trade: bzN(x.Trade), sold12: bzN(x['Twelve Month Sales']), inv: bzN(x['Invoice Count']), quiet: x['Months No Sale'] == null || x['Months No Sale'] === '' ? null : bzN(x['Months No Sale']) }; }
+async function blazeListAll() {
+  const rows = new Map(), add = (list) => { let fresh = 0; for (const x of list || []) { const id = String((x && x.itemid) || ''); if (!id) continue; if (!rows.has(id)) fresh++; rows.set(id, bzSlim(x)); } BZL.got = rows.size; return fresh; };
+  const ask = async (q, limit, extra) => { if (BZL.stop) throw new Error('Stopped.'); BZL.asks++; const j = await blazeGet(bzListUrl(q, limit, extra)); await bzWait(700); if (S.tool === 'blaze' && BZL.asks % 3 === 0) renderMain(); return j; };
+  const done = (how, complete) => { DISK.kvSet('blazeListHow', how); return { rows: [...rows.values()], how, complete: complete !== false }; };
+  const known = (await DISK.kvGet('blazeListHow')) || '';
+  BZL.step = 'Asking Blaze for its parts list';
+  const first = await ask('', 500), l1 = first.list || [], total = bzN(first.resultCount) || bzN(first.count), page = l1.length; BZL.total = total; add(l1);
+  if (page && total && page >= total) return done('one request');
+  if (page) {
+    const ids1 = new Set(l1.map((x) => x.itemid)), ways = [['offset', page], ['skip', page], ['start', page], ['from', page], ['page', 2], ['pageNumber', 2], ['p', 2]];
+    const m = known.match(/^pages by (\w+)$/); if (m) ways.sort((a, b) => (b[0] === m[1] ? 1 : 0) - (a[0] === m[1] ? 1 : 0));
+    BZL.step = 'Finding how Blaze pages its list';
+    for (const [name, val] of ways) {
+      const j = await ask('', page, '&' + name + '=' + val), l = j.list || []; if (!l.length || l.some((x) => ids1.has(x.itemid))) continue;
+      add(l); BZL.step = 'Downloading the list'; const byPage = /page|^p$/i.test(name); let n = 2;
+      while ((!total || rows.size < total) && n < 3000) { const jj = await ask('', page, '&' + name + '=' + (byPage ? n + 1 : n * page)); if (!(jj.list || []).length || !add(jj.list)) break; n++; }
+      return done('pages by ' + name, !total || rows.size >= total * 0.98);
+    }
+    if (total && total <= 150000) { BZL.step = 'Asking for the whole list at once'; const j = await ask('', total + 100); if ((j.list || []).length > page * 1.5) { add(j.list); if (rows.size >= total * 0.98) return done('one large request'); } }
+  }
+  // by the start of the number: 0 to 9 and A to Z, and any start that comes back full is split one character further
+  BZL.step = 'Downloading the list by the start of the number'; const chars = '0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZ'.split(''), queue = chars.slice(), cap = Math.max(100, page || 100); let complete = true;
+  while (queue.length && BZL.asks < 4000) { const pre = queue.shift(), j = await ask(pre, cap), l = j.list || []; add(l); if (l.length >= cap) { if (pre.replace(/-/g, '').length < 6) { for (const c of chars) queue.push(pre + c); if (!pre.endsWith('-')) queue.push(pre + '-'); } else complete = false; } }
+  if (queue.length) complete = false;
+  return done('by the start of the number', complete && (!total || rows.size >= total * 0.9));
+}
+// One row per part number (a number held under two divisions keeps the one with stock), and which rows a scope takes.
+function blazeByPn(rows) { const by = new Map(); for (const r of rows) { const k = normPn(r.pn); if (k.length < 2) continue; const cur = by.get(k); if (!cur || r.on > cur.on) by.set(k, r); } return by; }
+function blazeInScope(r, scope, soldKeys) { if (scope === 'all') return true; if (r.on > 0) return true; if (scope === 'onhand') return false; return r.ord > 0 || !!r.bin || r.sold12 > 0 || (r.inv > 0 && r.quiet != null && r.quiet <= 24) || soldKeys.has(normPn(r.pn)); }
+function blazePlan(rows, scope, removeRest) {
+  const by = blazeByPn(rows), sold = new Set(partIndex().sold.keys()), mine = new Map(); for (const p of DB.all('part')) { if (Store.isSample(p.id)) continue; const k = normPn(p.f.pn); if (k && !mine.has(k)) mine.set(k, p); }
+  const add = [], update = [], remove = [];
+  for (const [k, r] of by) { const p = mine.get(k); if (p) update.push([p, r]); else if (blazeInScope(r, scope, sold)) add.push(r); }
+  if (removeRest) for (const [k, p] of mine) if (!by.has(k)) remove.push(p);
+  return { add, update, remove };
+}
+const bzFields = (r) => ({ bzOn: r.on, bzOrd: r.ord, bzBin: r.bin, bzNet: r.net, bzId: r.id });
+async function blazeApply(plan, complete) {
+  const now = Date.now(); let n = 0, changed = 0; const breathe = async () => { if (++n % 400 === 0) { BZL.step = 'Filing parts, ' + n + ' done'; if (S.tool === 'blaze') renderMain(); await bzWait(0); } };
+  for (const [p, r] of plan.update) { const f = p.f, want = bzFields(r); if (!(f.bzBy && num(f.bzTrade) > 0)) { want.bzTrade = r.trade; want.bzBy = ''; } if (f.src !== 'blaze') want.src = 'blaze'; if (!f.desc && r.desc) want.desc = r.desc; const patch = {}; for (const k in want) if (String(f[k] == null ? '' : f[k]) !== String(want[k])) patch[k] = want[k]; if (Object.keys(patch).length) { DB.put('part', p.id, patch); changed++; } BLAZE_SEEN[normPn(f.pn)] = now; await breathe(); }
+  for (const r of plan.add) { DB.put('part', null, Object.assign({ pn: r.pn, desc: r.desc, src: 'blaze', bzTrade: r.trade, bzBy: '' }, bzFields(r))); BLAZE_SEEN[normPn(r.pn)] = now; changed++; await breathe(); }
+  if (complete) for (const p of plan.remove) { DB.del(p.id); changed++; await breathe(); }
+  blazeSeenSave(); try { await DB.flush(); } catch (_) {}
+  return changed;
+}
+async function blazeBackup() { try { const text = backupJson(); if (text.length > 60e6) return false; const at = Date.now(); AUTO_BK = AUTO_BK.concat([{ at, n: DB.recs.size }]).slice(-4); await DISK.kvSet('autoBk:' + at, text); await DISK.kvSet('autoBk', AUTO_BK); await DISK.kvSet('autoBkAll', [...new Set((((await DISK.kvGet('autoBkAll')) || [])).concat([at]))]); return true; } catch (_) { return false; } }
+// After a fresh start the regular refresh downloads the list again: it updates what changed, adds parts that have come into scope,
+// and removes Blaze parts that Blaze no longer has. Parts you added yourself are never removed by it.
+async function blazeSyncAll(byHand) {
+  if (BZL.on || BZ.on || !blazeReady()) return; Object.assign(BZL, { on: true, got: 0, total: 0, asks: 0, err: '', stop: false, step: '' }); if (S.tool === 'blaze') renderMain();
+  try {
+    const got = await blazeListAll(), by = blazeByPn(got.rows), plan = blazePlan(got.rows, BLAZE_SCOPE || 'active', false);
+    if (got.complete) for (const p of DB.all('part')) if (p.f.src === 'blaze' && !Store.isSample(p.id) && !by.has(normPn(p.f.pn))) plan.remove.push(p);
+    const changed = await blazeApply(plan, got.complete); DISK.kvSet('blazeListAt', Date.now());
+    if (byHand) toast(got.rows.length + ' parts read from Blaze, ' + changed + ' changed');
+    // trade from the chosen account is asked only for parts you have sold, a few at a time
+    if (blazeTradeOn() && BLAZE_SLOT != null) { const sold = partIndex().sold; let k = 0; for (const p of DB.all('part')) { if (BZL.stop || k >= 300) break; const key = normPn(p.f.pn); if (!p.f.bzId || !sold.has(key) || (p.f.bzBy === BLAZE.tradeAcct && Date.now() - num(BLAZE_TSEEN[key]) < 7 * 864e5)) continue; const r = by.get(key); if (!r) continue; try { await blazeOne(p, { on: r.on, ord: r.ord, bin: r.bin, net: r.net, trade: r.trade, desc: r.desc, id: r.id }, true); } catch (_) { break; } k++; await bzWait(900); } DISK.kvSet('blazeTSeen', BLAZE_TSEEN); }
+  } catch (e) { BZL.err = String(e && e.message || e); if (byHand) toast('Blaze: ' + BZL.err); }
+  BZL.on = false; BZL.step = ''; renderMain();
+}
+Object.assign(ACT, {
+  'blaze-list-stop': () => { BZL.stop = true; toast('Stopping'); },
+  'blaze-fresh': async () => {
+    if (BZL.on || BZ.on) return toast('Blaze is already being read'); Object.assign(BZL, { on: true, got: 0, total: 0, asks: 0, err: '', stop: false, step: '' }); renderMain();
+    let got = null; try { got = await blazeListAll(); } catch (e) { BZL.err = String(e && e.message || e); } BZL.on = false; BZL.step = ''; renderMain(); if (!got) return toast('Blaze: ' + BZL.err);
+    const count = (scope) => blazePlan(got.rows, scope, true), a = count('active'), all = count('all'), oh = count('onhand'), labels = { active: 'Stocked and active parts (' + (a.add.length + a.update.length) + ')', all: 'Every part in Blaze (' + (all.add.length + all.update.length) + ')', onhand: 'Only parts on hand now (' + (oh.add.length + oh.update.length) + ')' };
+    sheet('Fresh start from Blaze', '<div class="muted">Blaze sent ' + got.rows.length + ' parts' + (got.complete ? '' : ', which may not be its whole list, so nothing will be removed') + '. Stocked and active means on hand, on order, has a bin, sold in the last two years, or on one of your invoices.</div>' +
+      field({ k: 'scope', label: 'Bring across', type: 'select', options: [labels.active, labels.all, labels.onhand] }, labels.active) +
+      '<div class="muted">' + a.update.length + ' of your parts are in Blaze and are kept with their photos, notes and research. ' + a.remove.length + ' of your parts are not in Blaze.</div>' +
+      (got.complete ? '<label class="bar"><input type="checkbox" name="wipe" checked> Remove my ' + a.remove.length + ' parts that Blaze does not have</label>' : '') +
+      '<div class="muted small">A backup of everything is saved on this device first (Health check, backups). Invoices, quotes and sales history are not touched. Parts you add by hand afterwards are never removed by a Blaze refresh.</div>', { onSave: (v) => {
+        const scope = v.scope === labels.all ? 'all' : v.scope === labels.onhand ? 'onhand' : 'active', plan = blazePlan(got.rows, scope, !!v.wipe && got.complete); closeSheet();
+        (async () => { BZL.on = true; BZL.step = 'Saving a backup'; renderMain(); const ok = await blazeBackup(); if (!ok && plan.remove.length) { BZL.on = false; BZL.step = ''; renderMain(); return toast('The backup could not be saved, so nothing was changed'); }
+          const changed = await blazeApply(plan, got.complete); BLAZE_SCOPE = scope; DISK.kvSet('blazeScope', scope); DISK.kvSet('blazeListAt', Date.now()); BZL.on = false; BZL.step = ''; render(); toast('Fresh start done: ' + plan.add.length + ' added, ' + plan.update.length + ' kept, ' + plan.remove.length + ' removed'); })();
+      } });
+  },
+});

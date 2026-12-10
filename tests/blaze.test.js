@@ -1,0 +1,41 @@
+// the whole Blaze parts list: finding how it pages, a fresh start, and the refresh after it
+const assert = require('assert'); const X = require('./load.js')();
+const INV = []; for (let i = 0; i < 1234; i++) { const pn = ['K066-', 'LF', '30', 'HDX', 'A22-'][i % 5] + (1000 + i); INV.push({ itemid: 'K:' + pn, Description: 'Part ' + i, 'On Hand': i % 3 === 0 ? '4' : '0', 'On Order': i % 7 === 0 ? '2' : '0', Bin: i % 4 === 0 ? 'B' + i : null, Net: '10.00', Trade: '15.00', 'Twelve Month Sales': i % 11 === 0 ? '5' : '0', 'Invoice Count': '0', 'Months No Sale': '40' }); }
+let style = 'offset', calls = 0, inv = INV;
+const answer = (url, o) => {
+  if (url.endsWith('/auth/login')) return { status: 200, json: { token: 'T' } }; calls++;
+  const u = new URL(url), q = (u.searchParams.get('q') || '').toUpperCase(), lim = +u.searchParams.get('limit');
+  let hits = q ? inv.filter((x) => x.itemid.slice(2).toUpperCase().startsWith(q)) : inv, cap = lim, off = 0;
+  if (style === 'offset') { cap = Math.min(lim, 500); off = +(u.searchParams.get('offset') || 0); }
+  else if (style === 'page') { cap = Math.min(lim, 200); off = ((+(u.searchParams.get('page') || 1)) - 1) * cap; }
+  else if (style === 'big') { cap = lim; }
+  else if (style === 'prefix') { cap = Math.min(lim, 100); }
+  return { status: 200, json: { list: hits.slice(off, off + cap), count: String(inv.length), resultCount: String(hits.length) } };
+};
+X.__eval(`DISK = { kv: {}, kvSet(k, v) { this.kv[k] = v; }, kvGet: async function (k) { return this.kv[k]; } }; S = {}; renderMain = () => {}; render = () => {}; toast = () => {}; navigator = { onLine: true }; AUTO_BK = []; BZ_PACE = 0;
+  BLAZE = { url: 'https://demo.databridge.solutions/PIN1', user: 'u', pass: 'p', ppc: '', tradeAcct: '' };`);
+X.__eval('(f) => { window.CRMHost = { http: async (url, o) => f(url, o) }; }')(answer);
+(async () => {
+  for (const st of ['offset', 'page', 'big', 'prefix']) { style = st; calls = 0; X.__eval('DISK.kv = {}'); const got = await X.__eval('blazeListAll()'); assert.equal(got.rows.length, 1234, st + ' got ' + got.rows.length + ' by ' + got.how); assert.equal(got.complete, true, st); console.log('    ' + st + ': ' + got.how + ', ' + calls + ' requests'); }
+  ok1();
+  // a fresh start: matching parts kept with what was added to them, the rest removed, in-scope parts added
+  style = 'offset'; const d = new X.Store('fs', new X.MemDisk()); X.setDB(d);
+  const keep = d.put('part', null, { pn: 'K066-1000', desc: 'My words', brand: 'Kenworth', tags: ['x'] }), gone = d.put('part', null, { pn: 'TYPO-1' }), co = d.put('company', null, { name: 'A' });
+  const inv1 = d.put('invoice', null, { number: 'P1', company: co.id, date: '2026-11-01', total: 5 }); d.put('line', null, { invoice: inv1.id, pn: 'LF1001', qty: 1, price: 5 });
+  const got = await X.__eval('blazeListAll()');
+  const plans = { active: X.blazePlan(got.rows, 'active', true), all: X.blazePlan(got.rows, 'all', true), onhand: X.blazePlan(got.rows, 'onhand', true) };
+  assert.equal(plans.all.add.length, 1233); assert.equal(plans.all.update.length, 1); assert.deepEqual(plans.all.remove.map((p) => p.id), [gone.id]);
+  assert.ok(plans.onhand.add.length < plans.active.add.length && plans.active.add.length < plans.all.add.length);
+  assert.ok(plans.active.add.some((r) => r.pn === 'LF1001'), 'a part on one of my invoices is active even with no stock');
+  await X.__eval('(p) => blazeApply(p, true)')(plans.active);
+  const k = d.get(keep.id).f; assert.deepEqual([k.desc, k.brand, k.src, k.bzOn, k.bzNet], ['My words', 'Kenworth', 'blaze', 4, 10]); assert.ok(d.gone(d.recs.get(gone.id)));
+  assert.equal(d.all('part').length, plans.active.add.length + 1); assert.equal(d.all('invoice').length, 1);
+  // afterwards: my own part stays, a part Blaze drops goes, a changed quantity is filed
+  const own = d.put('part', null, { pn: 'MY-OWN-1', desc: 'Mine' }); X.__eval('BLAZE_SCOPE = "active"');
+  inv = INV.filter((x) => x.itemid !== 'K:K066-1000').map((x) => x.itemid === 'K:HDX1003' ? Object.assign({}, x, { 'On Hand': '99' }) : x);
+  await X.__eval('blazeSyncAll(false)');
+  assert.ok(d.get(own.id) && !d.gone(d.recs.get(own.id)), 'my own part is kept'); assert.ok(d.gone(d.recs.get(keep.id)), 'a Blaze part Blaze dropped is removed');
+  assert.equal(d.all('part').find((p) => p.f.pn === 'HDX1003').f.bzOn, 99);
+  console.log('  ok fresh start keeps what you added to matching parts, removes the rest, and later refreshes never touch your own parts');
+})().catch((e) => { console.error(e); process.exit(1); });
+function ok1() { console.log('  ok the whole Blaze list is downloaded whichever way Blaze pages it'); }
