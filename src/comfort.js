@@ -3,6 +3,7 @@ let LOOK = { size: 1, hc: false }, SEEN_BUILD = '';
 const BUILD_NO = '__BUILD__';
 // what changed lately, newest first: shown once after an update
 const WHATS_NEW = [
+  'On the phone: pull down at the top of a screen to sync, drag a form down by its title to close it, and feel a small tick when something is saved.',
   'On PC: Ctrl+K jumps to any screen, tool or record. Drag the edge of a column heading to resize it; tables show their total.',
   'A truck\'s long ECAT list opens as its sections; tap one to see its parts. Parts the customer has bought show when. Pick several and start a quote.',
   'Quotes show the pipeline at the top, mark a price below what the customer last paid, show margin when a part has your cost, and set a follow-up when you copy one to send.',
@@ -46,6 +47,7 @@ function whatsNew(force) {
 }
 function wireComfort() {
   AFTER_MAIN.push(comfortAfter);
+  wireTouch();
   // PC tables: drag the edge of a heading to resize its column; the width is remembered per screen
   document.addEventListener('mousedown', (e) => { const h = e.target.closest && e.target.closest('i.rz'); if (!h) return; e.preventDefault(); e.stopPropagation(); const th = h.parentElement, [tab, i] = h.dataset.rz.split(':'), x0 = e.clientX, w0 = th.getBoundingClientRect().width; let w = w0;
     const move = (ev) => { w = Math.max(48, Math.round(w0 + ev.clientX - x0)); th.style.width = w + 'px'; }, up = () => { document.removeEventListener('mousemove', move); document.removeEventListener('mouseup', up); if (w !== w0) { S.f['tw_' + tab] = Object.assign({}, S.f['tw_' + tab] || {}, { [i]: w }); saveUi(); } };
@@ -154,3 +156,20 @@ function jumpSheet() { sheet('Jump to', '<input class="inp" id="jump-q" data-i="
 INPUT.jump = (el) => { const l = $('jump-list'); if (l) l.innerHTML = jumpHtml(el.value); };
 ACT.jump = () => jumpSheet();
 ACT['jump-go'] = (el) => { const [kind, a, b] = el.dataset.v.split(':'); closeSheet(); if (kind === 'tab') go(a); else if (kind === 'tool') { go('insights'); S.tool = a; render(); } else if (kind === 'rec') openRec(a, b); else if (a === 'log') logSheet({}); else if (a === 'quote') quoteSheet(null, {}); else if (a === 'stop') stopSheet(''); else ACT.add(); };
+
+// ---------- the phone: a small tick when something is saved or done, pull down to sync, drag a form down to close it ----------
+function buzz() { try { if (!isWide() && navigator.vibrate && LOOK.buzz !== false) navigator.vibrate(8); } catch (_) {} }
+function wireTouch() {
+  let y0 = 0, mode = '', dy = 0, tip = null;
+  const pullTip = () => { if (!tip) { tip = document.createElement('div'); tip.id = 'pull'; document.body.appendChild(tip); } return tip; };
+  document.addEventListener('touchstart', (e) => { mode = ''; dy = 0; if (e.touches.length !== 1 || isWide()) return; const t = e.target, sh = $('sheet'), open = sh && sh.hidden === false;
+    if (open) { if (t.closest && t.closest('#sheet .sheet > header')) { mode = 'sheet'; y0 = e.touches[0].clientY; } return; }
+    const s = document.scrollingElement || document.documentElement; if (s.scrollTop <= 0 && !(t.closest && t.closest('input,textarea,select,.grip,.tbl-wrap,.chips'))) { mode = 'pull'; y0 = e.touches[0].clientY; } }, { passive: true });
+  document.addEventListener('touchmove', (e) => { if (!mode) return; dy = e.touches[0].clientY - y0;
+    if (mode === 'sheet') { const box = document.querySelector('#sheet .sheet'); if (box && dy > 0) box.style.transform = 'translateY(' + dy + 'px)'; }
+    else if (mode === 'pull') { if (dy < 0) { mode = ''; if (tip) tip.hidden = true; return; } const el = pullTip(); el.hidden = dy < 24; el.textContent = dy > 90 ? 'Let go to sync' : 'Pull down to sync'; el.style.opacity = String(Math.min(1, dy / 90)); } }, { passive: true });
+  const end = () => { const m = mode, d = dy; mode = ''; dy = 0; if (tip) tip.hidden = true;
+    if (m === 'sheet') { const box = document.querySelector('#sheet .sheet'); if (d > 110) closeSheet(); else if (box) box.style.transform = ''; }
+    else if (m === 'pull' && d > 90) { if (typeof SY !== 'undefined' && SY) { syncNow(true); } else { render(); toast('Sync is not set up on this device yet'); } } };
+  document.addEventListener('touchend', end, { passive: true }); document.addEventListener('touchcancel', end, { passive: true });
+}

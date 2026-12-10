@@ -112,7 +112,7 @@ const ext = (url, html, cls) => '<a class="' + (cls || 'btn') + '" target="_blan
 
 // ---------- toast with undo ----------
 let _toastT = 0, _undo = null;
-function toast(msg, undo) { let el = $('toast'); if (!el) { el = document.createElement('div'); el.id = 'toast'; el.setAttribute('role', 'status'); document.body.appendChild(el); } undo = undo || autoUndo(); _undo = undo || null; el.innerHTML = '<span>' + esc(msg) + '</span>' + (undo ? '<button data-a="undo">Undo</button>' : ''); el.hidden = false; clearTimeout(_toastT); _toastT = setTimeout(() => { el.hidden = true; }, undo ? 6000 : 3500); }
+function toast(msg, undo) { if (typeof buzz === 'function') buzz(); let el = $('toast'); if (!el) { el = document.createElement('div'); el.id = 'toast'; el.setAttribute('role', 'status'); document.body.appendChild(el); } undo = undo || autoUndo(); _undo = undo || null; el.innerHTML = '<span>' + esc(msg) + '</span>' + (undo ? '<button data-a="undo">Undo</button>' : ''); el.hidden = false; clearTimeout(_toastT); _toastT = setTimeout(() => { el.hidden = true; }, undo ? 6000 : 3500); }
 
 // ---------- sheets (forms) ----------
 let SHEET = null;

@@ -483,3 +483,6 @@ button.group.fold > span:first-of-type { flex: 1; text-align: left; }
 
 table.desk th { position: relative; } table.desk th i.rz { position: absolute; right: -3px; top: 0; bottom: 0; width: 8px; cursor: col-resize; z-index: 3; } table.desk th i.rz:hover { background: var(--line); }
 #jump-list { margin-top: 8px; max-height: 52vh; overflow: auto; }
+
+#pull { position: fixed; top: calc(58px + env(safe-area-inset-top, 0px)); left: 50%; transform: translateX(-50%); z-index: 35; background: var(--ink); color: var(--surface); padding: 6px 14px; border-radius: 999px; font-size: 13px; pointer-events: none; }
+#sheet .sheet > header { touch-action: none; }
