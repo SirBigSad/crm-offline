@@ -225,3 +225,6 @@ const secondBlock = (async () => {
     assert.equal(by('10-30').sys, 'TRANSMISSIONS'); assert.equal(by('19220-02M').sys, 'OTHER SECTIONS'); }
   ok('ECAT: a printed or pasted parts list is read, kept once on the truck, and found by searching the truck model');
 })().catch((e) => { console.error(e); process.exit(1); });
+{ assert.equal(X.pnFamily('k066-4120'), 'K999-9999'); assert.equal(X.pnFamily('LF14000NN'), 'LF99999NN'); assert.equal(X.famDead('K066-4120'), false);
+  for (let i = 0; i < 10; i++) X.famNote('K066-41' + i + '0', false); assert.equal(X.famDead('K111-2222'), true); X.famNote('K066-0000', true); assert.equal(X.famDead('K111-2222'), false);
+  console.log('  ok part number families: a shape nobody lists is learned, and one listing brings it back'); }

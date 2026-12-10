@@ -31,7 +31,7 @@ function agg() {
     if (!e.last) { e.health = null; continue; }
     const days = daysBetween(e.last, t0);
     e.days = days;
-    e.health = Math.round(Math.max(0, 1 - days / 180) * 40 + Math.min(1, e.count12 / 12) * 30 + Math.sqrt(e.spend12 / maxSpend) * 30);
+    e.health = Math.round(Math.max(0, 1 - days / 180) * 40 + Math.min(1, e.count12 / 12) * 30 + Math.sqrt(Math.max(0, e.spend12) / (maxSpend > 0 ? maxSpend : 1)) * 30); if (!isFinite(e.health)) e.health = 0;   // a year of net credits is zero spend, not a broken score
     const ds = [...e.dates].sort();
     if (ds.length >= 3) { const gaps = []; for (let i = 1; i < ds.length; i++) gaps.push(daysBetween(ds[i - 1], ds[i])); gaps.sort((a, b) => a - b); const mid = gaps.length >> 1; e.cycle = Math.max(1, gaps.length % 2 ? gaps[mid] : (gaps[mid - 1] + gaps[mid]) / 2); e.ratio = days / e.cycle; }
   }

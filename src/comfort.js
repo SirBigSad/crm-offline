@@ -3,6 +3,7 @@ let LOOK = { size: 1, hc: false, dense: false, zebra: false }, SEEN_BUILD = '';
 const BUILD_NO = '__BUILD__';
 // what changed lately, newest first: shown once after an update
 const WHATS_NEW = [
+  'Faster: a Blaze refresh asks for parts whose numbers start alike in one request and re-asks trade only weekly or when net moves. Bulk online lookups run two parts at a time and stop spending time on kinds of number no shop has ever listed.',
   'Search answers plain questions: who buys brake drums, how many 3030Q in stock, who has not ordered in 60 days, top customers last month, sales this week, or a customer\'s name and a period.',
   'Quotes use Blaze: each line shows stock and bin, fills in that customer\'s Blaze price (or trade), shows GP on net, and the quote shows its overall GP. Trade can be set to what one Blaze account pays.',
   'Blaze: Insights, Blaze stock and prices. Give it your Blaze address and login once on each device and parts show on-hand stock, bin, net and trade from Blaze, refreshed by themselves. The login stays on the device. With your PPC added, Price for a customer on a part asks Blaze what that customer pays.',

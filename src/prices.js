@@ -88,7 +88,8 @@ const _lastHit = new Map(), _needsBrowser = new Set();
 async function politeGet(url, preferBrowser, plain) {
   let host; try { host = new URL(url).host; } catch (_) { return { status: 0, text: '' }; }
   // a shop's catalogue answers small data requests and is paced lightly; whole pages are paced more gently, and search engines most of all
-  const wait = (SEARCH_HOSTS.test(host) ? 4000 : plain ? 450 : 1200) - (Date.now() - (_lastHit.get(host) || 0)); if (wait > 0) await pause(wait); _lastHit.set(host, Date.now());
+  // each request takes the next free slot for its host before it waits, so two lookups running side by side still keep the gap
+  const gap = SEARCH_HOSTS.test(host) ? 4000 : plain ? 450 : 1200, slot = Math.max(Date.now(), (_lastHit.get(host) || 0) + gap); _lastHit.set(host, slot); if (slot > Date.now()) await pause(slot - Date.now());
   let r = { status: 0, text: '' }; const viaBrowser = !plain && HOST.browse && (preferBrowser || _needsBrowser.has(host) || !HOST.web);
   if (!viaBrowser) { try { r = (await HOST.web(url)) || r; } catch (_) {} }
   if (plain) return r;
@@ -143,7 +144,13 @@ async function checkSite(name, url, pn, preferBrowser, alt) {
   return { site: name, state: offers.length ? 'found' : 'not listed', offers: offers.slice(0, 6), info, shopify: /cdn\.shopify\.com/i.test(res.text) && offers.some((o) => o.how === 'listed price') };
 }
 const statedNew = (s) => (s.offers || []).some((o) => o.how === 'listed price' && !o.used && !o.reman && !o.core);
-async function lookupPart(pn, deep, onStep) {
+// Part numbers built the same way tend to fare the same online: a dealer's own numbering is listed by nobody, a filter maker's by everybody.
+// The shape of a number (letters kept, digits blanked) is its family, and each family's record decides how hard a bulk run tries.
+let PN_FAM = {};
+function pnFamily(pn) { return String(pn || '').toUpperCase().replace(/\s+/g, '').replace(/\d/g, '9').slice(0, 12); }
+function famDead(pn) { const f = PN_FAM[pnFamily(pn)]; return !!f && f[1] >= 10 && f[0] * 25 < f[1]; }
+function famNote(pn, hit) { const k = pnFamily(pn), f = PN_FAM[k] || (PN_FAM[k] = [0, 0]); f[hit ? 0 : 1]++; clearTimeout(famNote.t); famNote.t = setTimeout(() => { if (typeof DISK !== 'undefined' && DISK) DISK.kvSet('pnFam', PN_FAM); }, 5000); }
+async function lookupPart(pn, deep, onStep, bulk) {
   const part = partIndex().byPn.get(normPn(pn)), brand = part ? part.f.brand : '', alt = dealerBase(pn), sites = []; let done = 0, total = 0;
   const listed = () => sites.filter(statedNew).length;
   // up to three shops at a time (never two requests to one shop at once); on a quick check, stop as soon as enough shops state a price
@@ -164,13 +171,16 @@ async function lookupPart(pn, deep, onStep) {
       } catch (_) {} })); } })();
   // 2. a web search for the number, unless two catalogues already state a price on a quick check: the search engines are the slow part and the first to refuse
   let found = [], refused = false, searched = null;
-  if (deep || listed() < 2) {
+  // in a bulk run a family nobody has ever listed gets the catalogues only (one in thirty still gets the full try, in case that changes),
+  // and the web is searched only when no catalogue lists the part at all
+  const lean = !!bulk && !deep && famDead(pn) && Math.random() > 0.033;
+  if (!lean && (deep || listed() < (bulk ? 1 : 2))) {
     const srch = await webSearch(alt ? '"' + alt.base + '" ' + alt.brand + ' price' : '"' + pn + '"' + (brand ? ' ' + brand : '') + ' price', alt ? alt.base : pn); found = srch.links; refused = srch.refused; searched = found.length;
     if (deep && alt && found.length < 3) { const s2 = await webSearch('"' + pn + '"', pn); found = found.concat(s2.links).filter((u, i, a) => a.findIndex((x) => new URL(x).host === new URL(u).host) === i); searched = found.length; }
     const isShop = (u) => allShops().some((x) => new URL(u).host === x[1]), links = found.filter((u) => !isShop(u) && !shopBanned(siteName(u)) && !shopDead(siteName(u))).sort((a, b) => shopRank(siteName(b)) - shopRank(siteName(a))).slice(0, deep ? 7 : 5);
     await run(links.map((u) => [siteName(u), u, false]), deep ? 0 : 3, 4);
     // on a full check, or when all of that turned up nothing, also ask the big truck-parts shops directly, in the browser
-    const direct = (deep ? PRICE_SITES.filter(([n]) => !shopDead(n)) : found.length < 2 && !listed() ? PRICE_SITES.filter(([n]) => !shopDead(n)).slice(0, 4) : []).filter(([n]) => !shopBanned(n));
+    const direct = (deep ? PRICE_SITES.filter(([n]) => !shopDead(n)) : found.length < 2 && !listed() ? PRICE_SITES.filter(([n]) => !shopDead(n)).slice(0, bulk ? 2 : 4) : []).filter(([n]) => !shopBanned(n));
     await run(direct.filter(([n]) => !sites.some((x) => x.site === n)).map(([n, mk]) => [n, mk(alt ? alt.base : pn, alt ? alt.brand : brand), true]), deep ? 0 : 3, 1);      // these go through the one hidden browser, so they take turns: asked side by side they would only queue and run out of time
   }
   await reading.catch(() => {});
@@ -181,6 +191,7 @@ async function lookupPart(pn, deep, onStep) {
   { const own = new Set([normPn(pn), alt ? normPn(alt.base) : ''].filter(Boolean)), keys = new Set(R.xrefs.map(normPn)); R.xrefs = R.xrefs.filter((x) => { const k = normPn(x); if (own.has(k)) return false; const d = dealerBase(x); return !(d && (keys.has(normPn(d.base)) || own.has(normPn(d.base)))); }); }
   // a part nobody lists is not asked about every week: after two empty checks it waits a month (a refused search is not an empty check)
   const miss = sum.n ? 0 : num(old && old.f.miss) + (refused ? 0 : 1);
+  if (!lean && (sum.n || !refused)) famNote(pn, !!sum.n);
   DB.put('price', 'price-' + normPn(pn), { pn: part ? part.f.pn : pn, at: Date.now(), n: sum.n, low: sum.low || '', med: sum.med || '', high: sum.high || '', solid: !!sum.solid, confirmed: !!sum.confirmed, per: sum.per, sites: sites.map((s) => ({ site: s.site, state: s.state, offers: s.offers.slice(0, 2) })), hist, web: info ? Object.assign({ name: info.name, brand: info.brand, desc: info.desc, category: info.category, image: info.image }, R) : (old && old.f.web) || '', searched, miss, via: alt && (sum.per || []).some((x) => x.alt) ? alt.brand + ' ' + alt.base : '' });
   // 3. research: fill in what is blank on the part, never overwrite what you typed
   if (part && info && info.sure) { const patch = {}; if (!part.f.desc && info.name) patch.desc = tidyName(info.name, alt && (sum.per || []).some((x) => x.alt) ? alt.base : pn, info.brand || (alt && alt.brand) || '') || info.name; if (!part.f.brand && info.brand) patch.brand = info.brand; if (!part.f.category && info.category) patch.category = info.category; if (Object.keys(patch).length) DB.put('part', part.id, Object.assign(patch, { webFilled: (part.f.webFilled || []).concat(Object.keys(patch)), researched: Date.now() })); }
@@ -227,8 +238,11 @@ async function priceRun(pns, scope) {
   if (RUN.on || !canFetch() || !pns.length) return; Object.assign(RUN, { on: true, stop: false, done: 0, total: pns.length, now: '', scope: scope || '', t0: Date.now() }); if (scope === 'all') DISK.kvSet('lookupAll', 1);
   let refusedRow = 0;
   try { if (scope !== 'modelcat') { try { await fillTrucks(scope === 'auto' ? 5 : 25); } catch (_) {} }
-    for (const pn of pns) { if (RUN.stop) break; RUN.now = Array.isArray(pn) ? pn.join(', ') : pn; paintRun(); try { const s = Array.isArray(pn) ? await discoverType(pn[0], pn[1]) : await lookupPart(pn, false); refusedRow = s.refused ? refusedRow + 1 : 0; } catch (e) { ERRORS.push('lookup ' + pn + ': ' + (e && e.message)); } RUN.done++; paintRun();
-    if (refusedRow >= 5 && !RUN.stop) { RUN.rest = Date.now() + 10 * 60000; paintRun(); await nap(10 * 60000); RUN.rest = 0; refusedRow = 0; } } } finally { RUN.on = false; tellHost(false); job('lookup', ''); DB.flush(); }
+    // two parts at a time: they ask different shops for the most part, and each shop's own pacing still holds
+    const list = pns.slice(), lanes = list.length > 3 && !Array.isArray(list[0]) ? 2 : 1;
+    const lane = async () => { while (list.length && !RUN.stop) { const pn = list.shift(); RUN.now = Array.isArray(pn) ? pn.join(', ') : pn; paintRun(); try { const s = Array.isArray(pn) ? await discoverType(pn[0], pn[1]) : await lookupPart(pn, false, null, pns.length > 3); refusedRow = s.refused ? refusedRow + 1 : 0; } catch (e) { ERRORS.push('lookup ' + pn + ': ' + (e && e.message)); } RUN.done++; paintRun();
+      if (refusedRow >= 5 && !RUN.stop) { refusedRow = 0; RUN.rest = Date.now() + 10 * 60000; paintRun(); await nap(10 * 60000); RUN.rest = 0; } while (RUN.rest && !RUN.stop) await pause(1000); } };
+    await Promise.all(Array.from({ length: lanes }, lane)); } finally { RUN.on = false; tellHost(false); job('lookup', ''); DB.flush(); }
   if (scope === 'all' && (RUN.stop || !lookupQueue('all', 1).length)) DISK.kvSet('lookupAll', 0);
   if (scope === 'modelcat' && (RUN.stop || !modelQueue((await DISK.kvGet('modelRun')) || []).length)) DISK.kvSet('modelRun', 0);
   if (S.tab === 'insights' && (S.tool === 'pricecheck' || S.tool === 'modelcat')) renderMain(); else renderSoon();

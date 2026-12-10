@@ -2,6 +2,33 @@
 // Runs the same in the browser, the phone app, the PC app and in Node tests.
 
 const pad2 = (n) => String(n).padStart(2, '0');
+// Dates are kept as text, yyyy-mm-dd (a time may follow). Anything else that arrives in a date field (a number, 12/31/2026,
+// a day that does not exist) is turned into that form, or emptied, so no screen ever has to cope with it.
+const DATE_KEYS = new Set(['date', 'followUp', 'expires', 'opened', 'due', 'since', 'ends', 'returned', 'closed']);
+function normDate(v) {
+  if (v == null || v === '') return '';
+  if (typeof v === 'number') v = String(v); if (typeof v !== 'string') return '';
+  v = v.trim(); let m = v.match(/^(\d{4})-(\d{2})-(\d{2})(.*)$/), y, mo, d, rest = '';
+  if (m) { y = +m[1]; mo = +m[2]; d = +m[3]; rest = m[4]; }
+  else if ((m = v.match(/^(\d{4})(\d{2})(\d{2})$/))) { y = +m[1]; mo = +m[2]; d = +m[3]; }
+  else if ((m = v.match(/^(\d{1,2})[\/.\-](\d{1,2})[\/.\-](\d{2}|\d{4})$/))) { mo = +m[1]; d = +m[2]; y = +m[3]; if (y < 100) y += 2000; }
+  else { const t = /[a-z]{3}/i.test(v) && /\d{4}/.test(v) ? Date.parse(v) : NaN; if (!isFinite(t)) return ''; const x = new Date(t); y = x.getFullYear(); mo = x.getMonth() + 1; d = x.getDate(); }
+  if (y < 1900 || y > 2200 || mo < 1 || mo > 12 || d < 1 || d > new Date(y, mo, 0).getDate()) return '';
+  return y + '-' + (mo < 10 ? '0' : '') + mo + '-' + (d < 10 ? '0' : '') + d + (/^T\d\d:\d\d/.test(rest) ? rest : '');
+}
+// Words are kept as text and line lists as lists, whatever an import or an old file handed over: a part number that arrived as a
+// number becomes its digits, and anything that is not text at all is emptied.
+const TEXT_KEYS = new Set(['name', 'title', 'desc', 'text', 'pn', 'number', 'phone', 'email', 'city', 'state', 'zip', 'address', 'note', 'notes', 'unit', 'make', 'model', 'vin', 'brand', 'category', 'role', 'type', 'status', 'account', 'dock', 'topic', 'direction', 'driver', 'aka', 'xref', 'bzBin', 'bzId', 'bzBy', 'bzCust']);
+function normField(k, v) {
+  if (DATE_KEYS.has(k)) return normDate(v);
+  if (TEXT_KEYS.has(k)) return typeof v === 'string' ? v : typeof v === 'number' && isFinite(v) ? String(v) : '';
+  if (k === 'fitsModels') return Array.isArray(v) ? v.filter((x) => typeof x === 'string') : typeof v === 'string' && v ? [v] : [];
+  if (k === 'per' || k === 'sites') return Array.isArray(v) ? v.filter((x) => x && typeof x === 'object') : [];
+  if (k === 'hist') return Array.isArray(v) ? v.filter((x) => Array.isArray(x) && x[0] > 1e11 && isFinite(x[1]) && x[1] > 0) : [];
+  if (k === 'lines') return Array.isArray(v) ? v.filter((l) => l && typeof l === 'object' && !Array.isArray(l)) : [];
+  return v;
+}
+function fixDates(r) { for (const k in r.f) { const v = r.f[k], n = normField(k, v); if (n !== v && !(Array.isArray(n) && Array.isArray(v) && n.length === v.length)) r.f[k] = n; } return r; }
 function dstr(d) { return d.getFullYear() + '-' + pad2(d.getMonth() + 1) + '-' + pad2(d.getDate()); }
 let NOW = () => new Date();              // tests can replace this
 function today() { return dstr(NOW()); }
@@ -77,7 +104,7 @@ class Store {
   }
   async load() {
     if (!this.disk) return;
-    for (const r of await this.disk.loadAll()) { this.recs.set(r.id, r); for (const k in r.m) this.clock.see(r.m[k]); }
+    for (const r of await this.disk.loadAll()) { fixDates(r); this.recs.set(r.id, r); for (const k in r.m) this.clock.see(r.m[k]); }
     const ob = await this.disk.kvGet('outbox');
     if (ob) for (const [id, fs] of ob) this.outbox.set(id, new Set(fs));
   }
@@ -111,6 +138,7 @@ class Store {
     for (const k in fields) {
       let v = fields[k]; if (v === undefined) continue;
       if (typeof v === 'string') v = v.trim();
+      v = normField(k, v);
       if (same(r.f[k], v) && r.m[k]) continue;
       r.f[k] = v; r.m[k] = this.clock.now(); changed.push(k);
     }
@@ -126,7 +154,7 @@ class Store {
     if (!r) { r = { id: inc.id, t: inc.t, f: {}, m: {} }; this.recs.set(r.id, r); }
     for (const k in inc.m) {
       const st = inc.m[k]; this.clock.see(st);
-      if (!r.m[k] || st > r.m[k]) { r.f[k] = inc.f[k]; r.m[k] = st; changed = true; got.push(k); }
+      if (!r.m[k] || st > r.m[k]) { r.f[k] = normField(k, inc.f[k]); r.m[k] = st; changed = true; got.push(k); }
     }
     if (changed) this.touch(r, !!queue && !Store.isSample(r.id), got);
     return changed;
