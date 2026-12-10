@@ -10,13 +10,14 @@ const answer = (url, o) => {
   else if (style === 'page') { cap = Math.min(lim, 200); off = ((+(u.searchParams.get('page') || 1)) - 1) * cap; }
   else if (style === 'big') { cap = lim; }
   else if (style === 'prefix') { cap = Math.min(lim, 100); }
+  else if (style === 'capped') { cap = Math.min(lim, 100); off = +(u.searchParams.get('offset') || 0); if (off + cap > 300) return off >= 300 ? { status: 400, json: null, text: 'too deep' } : { status: 200, json: { list: hits.slice(off, 300), count: String(inv.length), resultCount: String(Math.min(hits.length, 300)) } }; }
   return { status: 200, json: { list: hits.slice(off, off + cap), count: String(inv.length), resultCount: String(hits.length) } };
 };
 X.__eval(`DISK = { kv: {}, kvSet(k, v) { this.kv[k] = v; }, kvGet: async function (k) { return this.kv[k]; } }; S = {}; renderMain = () => {}; render = () => {}; toast = () => {}; navigator = { onLine: true }; AUTO_BK = []; BZ_PACE = 0;
   BLAZE = { url: 'https://demo.databridge.solutions/PIN1', user: 'u', pass: 'p', ppc: '', tradeAcct: '' };`);
 X.__eval('(f) => { window.CRMHost = { http: async (url, o) => f(url, o) }; }')(answer);
 (async () => {
-  for (const st of ['offset', 'page', 'big', 'prefix']) { style = st; calls = 0; X.__eval('DISK.kv = {}'); const got = await X.__eval('blazeListAll()'); assert.equal(got.rows.length, 1234, st + ' got ' + got.rows.length + ' by ' + got.how); assert.equal(got.complete, true, st); console.log('    ' + st + ': ' + got.how + ', ' + calls + ' requests'); }
+  for (const st of ['offset', 'page', 'big', 'prefix', 'capped']) { style = st; calls = 0; X.__eval('DISK.kv = {}'); const got = await X.__eval('blazeListAll()'); assert.equal(got.rows.length, 1234, st + ' got ' + got.rows.length + ' by ' + got.how); assert.equal(got.complete, true, st); console.log('    ' + st + ': ' + got.how + ', ' + calls + ' requests'); }
   ok1();
   // a fresh start: matching parts kept with what was added to them, the rest removed, in-scope parts added
   style = 'offset'; const d = new X.Store('fs', new X.MemDisk()); X.setDB(d);

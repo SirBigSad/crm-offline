@@ -259,28 +259,41 @@ function bzSlim(x) { return { id: String(x.itemid || ''), pn: String(x.itemid ||
 async function blazeListAll() {
   const rows = new Map(), add = (list) => { let fresh = 0; for (const x of list || []) { const id = String((x && x.itemid) || ''); if (!id) continue; if (!rows.has(id)) fresh++; rows.set(id, bzSlim(x)); } BZL.got = rows.size; return fresh; };
   const ask = async (q, limit, extra) => { if (BZL.stop) throw new Error('Stopped.'); BZL.asks++; const j = await blazeGet(bzListUrl(q, limit, extra)); await bzWait(700); if (S.tool === 'blaze' && BZL.asks % 3 === 0) renderMain(); return j; };
-  const done = (how, complete) => { DISK.kvSet('blazeListHow', how); return { rows: [...rows.values()], how, complete: complete !== false }; };
+  const done = (how, complete) => { DISK.kvSet('blazeListHow', how); return { rows: [...rows.values()], how, complete: complete !== false, total: BZL.total }; };
   const known = (await DISK.kvGet('blazeListHow')) || '';
   BZL.step = 'Asking Blaze for its parts list';
-  const first = await ask('', 500), l1 = first.list || [], total = bzN(first.resultCount) || bzN(first.count), page = l1.length; BZL.total = total; add(l1);
-  if (page && total && page >= total) return done('one request');
+  // "count" is how many parts Blaze holds in all; "resultCount" is how many a search matched, and a search may stop short of that
+  const first = await ask('', 500), l1 = first.list || [], total = Math.max(bzN(first.count), bzN(first.resultCount)), page = l1.length; BZL.total = total; add(l1);
+  const whole = () => total > 0 && rows.size >= total;
+  if (page && whole()) return done('one request');
+  // how to ask for the next page of a search, if Blaze has a way
+  let way = null;
   if (page) {
     const ids1 = new Set(l1.map((x) => x.itemid)), ways = [['offset', page], ['skip', page], ['start', page], ['from', page], ['page', 2], ['pageNumber', 2], ['p', 2]];
-    const m = known.match(/^pages by (\w+)$/); if (m) ways.sort((a, b) => (b[0] === m[1] ? 1 : 0) - (a[0] === m[1] ? 1 : 0));
+    const m = known.match(/pages by (\w+)/); if (m) ways.sort((a, b) => (b[0] === m[1] ? 1 : 0) - (a[0] === m[1] ? 1 : 0));
     BZL.step = 'Finding how Blaze pages its list';
-    for (const [name, val] of ways) {
-      const j = await ask('', page, '&' + name + '=' + val), l = j.list || []; if (!l.length || l.some((x) => ids1.has(x.itemid))) continue;
-      add(l); BZL.step = 'Downloading the list'; const byPage = /page|^p$/i.test(name); let n = 2;
-      while ((!total || rows.size < total) && n < 3000) { const jj = await ask('', page, '&' + name + '=' + (byPage ? n + 1 : n * page)); if (!(jj.list || []).length || !add(jj.list)) break; n++; }
-      return done('pages by ' + name, !total || rows.size >= total * 0.98);
-    }
-    if (total && total <= 150000) { BZL.step = 'Asking for the whole list at once'; const j = await ask('', total + 100); if ((j.list || []).length > page * 1.5) { add(j.list); if (rows.size >= total * 0.98) return done('one large request'); } }
+    for (const [name, val] of ways) { const j = await ask('', page, '&' + name + '=' + val), l = j.list || []; if (!l.length || l.some((x) => ids1.has(x.itemid))) continue; add(l); way = { name, byPage: /page|^p$/i.test(name) }; break; }
+    if (!way && total && total <= 150000) { BZL.step = 'Asking for the whole list at once'; const j = await ask('', total + 100); if ((j.list || []).length > page * 1.5) { add(j.list); if (whole()) return done('one large request'); } }
   }
-  // by the start of the number: 0 to 9 and A to Z, and any start that comes back full is split one character further
-  BZL.step = 'Downloading the list by the start of the number'; const chars = '0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZ'.split(''), queue = chars.slice(), cap = Math.max(100, page || 100); let complete = true;
-  while (queue.length && BZL.asks < 4000) { const pre = queue.shift(), j = await ask(pre, cap), l = j.list || []; add(l); if (l.length >= cap) { if (pre.replace(/-/g, '').length < 6) { for (const c of chars) queue.push(pre + c); if (!pre.endsWith('-')) queue.push(pre + '-'); } else complete = false; } }
-  if (queue.length) complete = false;
-  return done('by the start of the number', complete && (!total || rows.size >= total * 0.9));
+  // Every page of one search. A search system often refuses to go past a fixed depth (10,000 is common), so a search that ends
+  // on a full page, or short of what it said it matched, is reported as cut short.
+  const size = Math.max(100, page || 100);
+  const sweep = async (q, from) => {
+    let n = from || 0, got = 0, said = 0, lastFull = false;
+    for (let guard = 0; guard < 400; guard++) {
+      let j; try { j = await ask(q, size, way && n ? '&' + way.name + '=' + (way.byPage ? Math.floor(n / size) + 1 : n) : ''); } catch (e) { if (/Stopped|username|sign-in|not set up|reached/i.test(String(e && e.message))) throw e; return { cut: true }; }   // refusing to go deeper counts as cut short
+      const l = j.list || []; said = Math.max(said, bzN(j.resultCount)); add(l); got += l.length; n += l.length; lastFull = l.length >= size;
+      if (!l.length || !lastFull || !way) break;
+    }
+    return { cut: lastFull || (said > 0 && n < said) };
+  };
+  BZL.step = 'Downloading the list';
+  if (way) { const all = await sweep('', rows.size); if (!all.cut && whole()) return done('pages by ' + way.name); if (whole()) return done('pages by ' + way.name); }
+  // by the start of the number: 0 to 9 and A to Z, and any start whose search is cut short is split one character further
+  BZL.step = 'Downloading the list by the start of the number'; const chars = '0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZ'.split(''), queue = chars.slice(); let complete = true;
+  while (queue.length && BZL.asks < 6000 && !whole()) { const pre = queue.shift(), r = await sweep(pre, 0); if (r.cut) { if (pre.replace(/-/g, '').length < 6) { for (const c of chars) queue.push(pre + c); if (!pre.endsWith('-')) queue.push(pre + '-'); } else complete = false; } }
+  if (queue.length && !whole()) complete = false;
+  return done((way ? 'pages by ' + way.name + ', ' : '') + 'by the start of the number', total ? whole() : complete);
 }
 // One row per part number (a number held under two divisions keeps the one with stock), and which rows a scope takes.
 function blazeByPn(rows) { const by = new Map(); for (const r of rows) { const k = normPn(r.pn); if (k.length < 2) continue; const cur = by.get(k); if (!cur || r.on > cur.on) by.set(k, r); } return by; }
@@ -322,10 +335,10 @@ Object.assign(ACT, {
     if (BZL.on || BZ.on) return toast('Blaze is already being read'); Object.assign(BZL, { on: true, got: 0, total: 0, asks: 0, err: '', stop: false, step: '' }); renderMain();
     let got = null; try { got = await blazeListAll(); } catch (e) { BZL.err = String(e && e.message || e); } BZL.on = false; BZL.step = ''; renderMain(); if (!got) return toast('Blaze: ' + BZL.err);
     const count = (scope) => blazePlan(got.rows, scope, true), a = count('active'), all = count('all'), oh = count('onhand'), labels = { active: 'Stocked and active parts (' + (a.add.length + a.update.length) + ')', all: 'Every part in Blaze (' + (all.add.length + all.update.length) + ')', onhand: 'Only parts on hand now (' + (oh.add.length + oh.update.length) + ')' };
-    sheet('Fresh start from Blaze', '<div class="muted">Blaze sent ' + got.rows.length + ' parts' + (got.complete ? '' : ', which may not be its whole list, so nothing will be removed') + '. Stocked and active means on hand, on order, has a bin, sold in the last two years, or on one of your invoices.</div>' +
+    sheet('Fresh start from Blaze', '<div class="muted">Blaze sent ' + got.rows.length + (got.total ? ' of its ' + got.total : '') + ' parts' + (got.complete ? '' : ', which is not its whole list, so nothing will be removed') + '. Stocked and active means on hand, on order, has a bin, sold in the last two years, or on one of your invoices.</div>' +
       field({ k: 'scope', label: 'Bring across', type: 'select', options: [labels.active, labels.all, labels.onhand] }, labels.active) +
       '<div class="muted">' + a.update.length + ' of your parts are in Blaze and are kept with their photos, notes and research. ' + a.remove.length + ' of your parts are not in Blaze.</div>' +
-      (got.complete ? '<label class="bar"><input type="checkbox" name="wipe" checked> Remove my ' + a.remove.length + ' parts that Blaze does not have</label>' : '') +
+      (got.complete && a.remove.length > a.update.length ? '<div class="banner warn">Most of your parts were not found in Blaze. That is unusual for parts that came from Blaze invoices, so the box below starts unticked. Check a few of them in Blaze first.</div>' : '') + (got.complete ? '<label class="bar"><input type="checkbox" name="wipe"' + (a.remove.length > a.update.length ? '' : ' checked') + '> Remove my ' + a.remove.length + ' parts that Blaze does not have</label>' : '') +
       '<div class="muted small">A backup of everything is saved on this device first (Health check, backups). Invoices, quotes and sales history are not touched. Parts you add by hand afterwards are never removed by a Blaze refresh.</div>', { onSave: (v) => {
         const scope = v.scope === labels.all ? 'all' : v.scope === labels.onhand ? 'onhand' : 'active', plan = blazePlan(got.rows, scope, !!v.wipe && got.complete); closeSheet();
         (async () => { BZL.on = true; BZL.step = 'Saving a backup'; renderMain(); const ok = await blazeBackup(); if (!ok && plan.remove.length) { BZL.on = false; BZL.step = ''; renderMain(); return toast('The backup could not be saved, so nothing was changed'); }
