@@ -516,3 +516,13 @@ html.hints [data-hint] { position: relative; } html.hints [data-hint]::before { 
 .fact.choosing { outline: 2px dashed var(--line); outline-offset: -4px; } .fact.faded { opacity: .4; }
 
 #pdfview { position: fixed; left: 0; top: 0; bottom: 0; right: min(520px, 100%); z-index: 45; background: var(--sunk); padding: 12px; display: grid; grid-template-rows: auto 1fr; gap: 10px; border-right: 1px solid var(--line); } #pdfview .pages { overflow: auto; display: grid; gap: 10px; align-content: start; } #pdfview canvas { background: #fff; box-shadow: var(--shadow); }
+
+#toast small { opacity: .8; font-size: 13px; }
+/* a phone held sideways has little height: the bars slim down and the action row scrolls with the page instead of pinning itself */
+@media (max-width: 899px) and (max-height: 480px) {
+  #top { padding-top: 4px; padding-bottom: 4px; }
+  #tabs .tab { height: 40px; font-size: 0; gap: 0; } #tabs .tab .count { font-size: 12px; } #tabs .tab.add > span { transform: scale(.78); }
+  .actions { position: static; margin: 0; padding: 0; border-top: 0; order: 0; }
+  .sheet, .sheet.big { max-height: 98vh; max-height: 98dvh; }
+  #toast { bottom: calc(56px + env(safe-area-inset-bottom, 0px)); }
+}

@@ -34,7 +34,7 @@ const isWide = () => window.matchMedia('(min-width: 900px)').matches;
 
 // ---------- navigation ----------
 function go(tab) { const same = tab === S.tab && !S.sel && !S.tool; rememberPlace(); S.tool = ''; S.selMode = ''; S.searching = false; S.recents = false; S.tab = tab; S.sel = null; S.stack = []; S.q = ''; S.limit = 120; pushHist(); render(); const m = $('main'); if (m) m.scrollTop = 0; if (!same) restorePlace(); saveUi(); }   // tapping the tab you are on goes to the top; coming back to a tab returns to where you were
-function openRec(t, id, keep) { if (S.sel && keep !== false) S.stack.push(S.sel); if (!S.sel || S.sel.id !== id) { S.rtab = 'overview'; S.f.hist = ''; } S.sel = { t, id }; noteRecent(t, id); pushHist(); render(); const d = $('detail'); if (d) d.scrollTop = 0; }
+function openRec(t, id, keep) { if (S.sel && keep !== false) S.stack.push(S.sel); if (!S.sel || S.sel.id !== id) { S.rtab = RTABS.get(id) || 'overview'; S.f.hist = ''; } S.sel = { t, id }; noteRecent(t, id); pushHist(); render(); const d = $('detail'); if (d) d.scrollTop = 0; }
 function back() { if (CAM) { closeCamera(); return true; } if (SHEET) return closeSheet(); if (S.sel) { S.sel = S.stack.pop() || null; render(); return true; } if (S.q) { S.q = ''; render(); return true; } if (S.tool) { S.tool = ''; render(); return true; } if (S.tab !== 'today') { go('today'); return true; } return false; }
 function saveText(name, text) { if (HOST && HOST.saveFile) { Promise.resolve(HOST.saveFile(name, text)).then((ok) => { if (ok !== undefined) toast(ok ? 'Saved ' + name : 'Not saved'); }); return true; } return false; }
 // Picking files: the phone's picker covers the app, and when the app comes back the screen refreshes.
@@ -112,7 +112,13 @@ const ext = (url, html, cls) => '<a class="' + (cls || 'btn') + '" target="_blan
 
 // ---------- toast with undo ----------
 let _toastT = 0, _undo = null;
-function toast(msg, undo) { if (typeof buzz === 'function') buzz(); let el = $('toast'); if (!el) { el = document.createElement('div'); el.id = 'toast'; el.setAttribute('role', 'status'); document.body.appendChild(el); } undo = undo || autoUndo(); _undo = undo || null; el.innerHTML = '<span>' + esc(msg) + '</span>' + (undo ? '<button data-a="undo">Undo</button>' : ''); el.hidden = false; clearTimeout(_toastT); _toastT = setTimeout(() => { el.hidden = true; }, undo ? 6000 : 3500); }
+const RTABS = new Map();      // the tab last open on each record, so coming back to a customer shows what you left
+let _toastAt = 0, _toastMsg = '';
+function toast(msg, undo) { if (typeof buzz === 'function') buzz(); let el = $('toast'); if (!el) { el = document.createElement('div'); el.id = 'toast'; el.setAttribute('role', 'status'); document.body.appendChild(el); } undo = undo || autoUndo();
+  // a second notice arriving while an Undo is still on offer sits under it instead of replacing it, so the Undo is not lost
+  const keep = !undo && _undo && !el.hidden && Date.now() - _toastAt < 5000 && _toastMsg && _toastMsg !== msg;
+  if (keep) { el.innerHTML = '<span>' + esc(_toastMsg) + '<br><small>' + esc(msg) + '</small></span><button data-a="undo">Undo</button>'; clearTimeout(_toastT); _toastT = setTimeout(() => { el.hidden = true; }, 6000); return; }
+  _undo = undo || null; _toastAt = Date.now(); _toastMsg = msg; el.innerHTML = '<span>' + esc(msg) + '</span>' + (undo ? '<button data-a="undo">Undo</button>' : ''); el.hidden = false; clearTimeout(_toastT); _toastT = setTimeout(() => { el.hidden = true; }, undo ? 6000 : 3500); }
 
 // ---------- sheets (forms) ----------
 let SHEET = null;

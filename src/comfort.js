@@ -3,6 +3,7 @@ let LOOK = { size: 1, hc: false, dense: false, zebra: false }, SEEN_BUILD = '';
 const BUILD_NO = '__BUILD__';
 // what changed lately, newest first: shown once after an update
 const WHATS_NEW = [
+  'Each customer reopens on the tab you left. A won quote with no invoice yet is marked. A second notice no longer hides an Undo. The phone held sideways gives more room to the page.',
   'On the phone: press and hold the app icon for shortcuts to log, scan, today\'s stops and a new quote. Text shared from another app lands in a new note.',
   'Customers can be grouped by town, and the filter forgives punctuation. Tap a chart bar to read its value. On PC the import review can show the PDF beside its lines. The health check lists your devices.',
   'The Add menu puts first what fits the screen you are on. New customer and part forms ask for the essentials first. The scorecard lets you choose its tiles. Stacks of PDFs read faster.',
