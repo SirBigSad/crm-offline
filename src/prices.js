@@ -149,7 +149,7 @@ async function lookupPart(pn, deep, onStep) {
   // up to three shops at a time (never two requests to one shop at once); on a quick check, stop as soon as enough shops state a price
   // no shop is waited on for long: a catalogue that has not answered in 9 seconds, or a page in 25, counts as no answer and the lookup moves on
   const within = (p, ms) => { let t; return Promise.race([p, new Promise((_, no) => { t = setTimeout(() => no(new Error('slow')), ms); })]).finally(() => clearTimeout(t)); };
-  const run = async (jobs, enough, lanes) => { total += jobs.length; const worker = async () => { while (jobs.length) { if (enough && listed() >= enough) { total -= jobs.length; jobs.length = 0; break; } const [name, url, pb] = jobs.shift(); try { const res = url.startsWith('shop:') ? await within(shopSite(name, url.slice(5), pn, alt), 9000) : await within(checkSite(name, url, pn, pb, alt), 25000); shopSeen(name, res.state); if (res.shopify) learnShop(url); sites.push(res); } catch (_) { sites.push({ site: name, state: 'no answer', offers: [] }); } if (onStep) onStep(++done, total, name); } }; await Promise.all(Array.from({ length: lanes || 3 }, worker)); };
+  const run = async (jobs, enough, lanes) => { total += jobs.length; const worker = async () => { while (jobs.length) { if (enough && listed() >= enough) { total -= jobs.length; jobs.length = 0; break; } const [name, url, pb] = jobs.shift(); try { const res = url.startsWith('shop:') ? await within(shopSite(name, url.slice(5), pn, alt), 9000) : await within(checkSite(name, url, pn, pb, alt), pb ? 45000 : 25000); shopSeen(name, res.state); if (res.shopify) learnShop(url); sites.push(res); } catch (_) { sites.push({ site: name, state: 'no answer', offers: [] }); } if (onStep) onStep(++done, total, name); } }; await Promise.all(Array.from({ length: lanes || 3 }, worker)); };
   // 1. parts shops whose own catalogue answers directly: the surest and quickest source, asked first; the ones that have had your numbers before go first
   // every catalogue is a different shop, so they are all asked at once; a shop that never answers rests for a week, on full checks too
   const shops = allShops().filter(([n]) => !shopDead(n)).sort((a, b) => shopRank(b[0]) - shopRank(a[0])).slice(0, deep ? 14 : 8);
@@ -171,7 +171,7 @@ async function lookupPart(pn, deep, onStep) {
     await run(links.map((u) => [siteName(u), u, false]), deep ? 0 : 3, 4);
     // on a full check, or when all of that turned up nothing, also ask the big truck-parts shops directly, in the browser
     const direct = (deep ? PRICE_SITES.filter(([n]) => !shopDead(n)) : found.length < 2 && !listed() ? PRICE_SITES.filter(([n]) => !shopDead(n)).slice(0, 4) : []).filter(([n]) => !shopBanned(n));
-    await run(direct.filter(([n]) => !sites.some((x) => x.site === n)).map(([n, mk]) => [n, mk(alt ? alt.base : pn, alt ? alt.brand : brand), true]), deep ? 0 : 3);
+    await run(direct.filter(([n]) => !sites.some((x) => x.site === n)).map(([n, mk]) => [n, mk(alt ? alt.base : pn, alt ? alt.brand : brand), true]), deep ? 0 : 3, 1);      // these go through the one hidden browser, so they take turns: asked side by side they would only queue and run out of time
   }
   await reading.catch(() => {});
   const sum = priceSummary(sites), old = priceRec(pn), hist = ((old && old.f.hist) || []).slice(-11); if (sum.n && sum.confirmed) hist.push([Date.now(), sum.med, sum.low]);
