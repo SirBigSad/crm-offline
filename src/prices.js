@@ -21,7 +21,6 @@ const PRICE_SITES = [
 // They are asked by plain page request when no catalogue has the number.
 const OEM_SITES = [
   ["Raney's", (pn) => 'https://raneystruckparts.com/search.php?search_query=' + encodeURIComponent(pn)],
-  ['MHC Kenworth', (pn) => 'https://parts.mhc.com/search?q=' + encodeURIComponent(pn)],
   ['Big Rig World', (pn) => 'https://bigrigworld.com/catalogsearch/result/?q=' + encodeURIComponent(pn)],
   ['4 State Trucks', (pn) => 'https://www.4statetrucks.com/search.asp?keyword=' + encodeURIComponent(pn)],
 ];
