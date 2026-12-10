@@ -520,7 +520,7 @@ jobs:
                               int status = 0;
                               String text;
                               try {
-                                  if (url == null || !url.startsWith("https://api.notion.com/")) throw new Exception("That address is not allowed.");
+                                  if (url == null || !(url.startsWith("https://api.notion.com/") || url.matches("(?i)^https://[a-z0-9-]+[.]databridge[.]solutions/api/.*"))) throw new Exception("That address is not allowed.");
                                   HttpURLConnection c = (HttpURLConnection) new URL(url).openConnection();
                                   c.setRequestMethod(method);
                                   c.setConnectTimeout(30000);

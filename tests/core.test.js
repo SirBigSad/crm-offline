@@ -296,3 +296,11 @@ blockD.then(async () => {
   assert.equal(X.searchAll('hub cap', 5).length, 1); d.put('note', null, { text: 'kingpin shim' }); assert.equal(X.searchAll('kingpin shim', 5).length, 1); assert.equal(X.searchAll('seal', 5).length >= 1, true);
   ok('Indexes rebuild only when their own kind of record changes, and are never stale');
 }).catch((e) => { console.error(e); process.exit(1); });
+
+blockD.then(() => {
+  const list = [{ itemid: 'K:K066-4120', 'On Hand': '0', Net: '10.00', Trade: '12.00', Bin: 'A1' }, { itemid: 'P:K066-4120', 'On Hand': '12', 'On Order': '3', Net: '45.67', Trade: '51.00', Bin: 'AA12B', '2nd Bins': 'ZZ9', Description: 'BRACKET' }, { itemid: 'K:K066-41200', 'On Hand': '99' }];
+  const got = X.blazePick(list, 'k066 4120');
+  assert.deepEqual([got.on, got.ord, got.bin, got.net, got.trade, got.more, got.id], [12, 3, 'AA12B, ZZ9', 45.67, 51, 1, 'P:K066-4120']);
+  assert.equal(X.blazePick(list, 'K066-412'), null); assert.equal(X.blazePick(null, 'X'), null);
+  console.log('  ok Blaze: the row for exactly this part number is picked, with stock, bin and prices');
+}).catch((e) => { console.error(e); process.exit(1); });

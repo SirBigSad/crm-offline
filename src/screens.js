@@ -372,7 +372,7 @@ async function boot() {
   try { const t = localStorage.getItem('theme'); if (t) document.documentElement.dataset.theme = t; } catch (_) {}
   try { DISK = await new IdbDisk('crm-offline').open(); } catch (_) { DISK = new MemDisk(); }
   let dev = await DISK.kvGet('device'); if (!dev) { dev = (isWide() ? 'pc' : 'phone') + '-' + uid().slice(0, 6); await DISK.kvSet('device', dev); }
-  const t0 = performance.now(); DB = new Store(dev, DISK); await DB.load(); journal(DB); await loadUi(); await loadClear(); await loadPolish(); await loadDesk(); await loadNotion(); await loadComfort(); await loadEcatHits(); window.__boot = { load: Math.round(performance.now() - t0), recs: DB.recs.size, loose: DISK.loose };
+  const t0 = performance.now(); DB = new Store(dev, DISK); await DB.load(); journal(DB); await loadUi(); await loadClear(); await loadPolish(); await loadDesk(); await loadNotion(); await loadComfort(); await loadBlaze(); await loadEcatHits(); window.__boot = { load: Math.round(performance.now() - t0), recs: DB.recs.size, loose: DISK.loose };
   if (!DB.recs.size && !(await DISK.kvGet('started'))) { loadDemo(); await DISK.kvSet('started', 1); }
   tidyDemo(); datelessLogs();
   DB.onChange = (r, local) => { if (local) syncSoon(); else if (typeof noteFresh === 'function') noteFresh(r); if (r.t === 'activity' || r.t === 'note' || r.t === 'invoice' || r.t === 'company' || r.t === 'truck' || r.t === 'line' || (r.t === 'quote' && local)) autoLinkSoon(); if (r.t === 'part') autoLookupSoon(); };

@@ -14,7 +14,7 @@ app.on('second-instance', () => { if (win) { win.show(); if (win.isMinimized()) 
 // Only these two services are reachable through the PC side; everything else the page does itself.
 const ALLOWED = ['https://api.notion.com/'];
 ipcMain.handle('http', async (e, url, opts) => {
-  if (!ALLOWED.some((a) => String(url).startsWith(a))) return { status: 0, json: null, text: 'That address is not allowed.' };
+  if (!ALLOWED.some((a) => String(url).startsWith(a)) && !/^https:\/\/[a-z0-9-]+\.databridge\.solutions\/api\//i.test(String(url))) return { status: 0, json: null, text: 'That address is not allowed.' };
   try {
     const res = await fetch(url, { method: opts.method || 'GET', headers: opts.headers || {}, body: opts.body || undefined, signal: AbortSignal.timeout(30000) });
     const text = await res.text(); let json = null; try { json = JSON.parse(text); } catch (err) {}
@@ -120,6 +120,9 @@ function blazeOpen() {
     if (Array.isArray(v)) return d > 6 ? '[...]' : { list_of: v.length, first: v.slice(0, 2).map((x) => shape(x, hide, d + 1)) };
     if (typeof v === 'object') { if (d > 6) return '{...}'; const o = {}; Object.keys(v).slice(0, 120).forEach((k) => { o[k.replace(/[0-9]{3,}/g, '999')] = shape(v[k], hide, d + 1); }); return o; }
     if (hide) return typeof v;
+    if (typeof v === 'string' && /^(true|false|null)$/.test(v)) return v;
+    if (typeof v === 'string' && /^\s*[{\[]/.test(v) && d < 6) { try { return { text_holding: shape(JSON.parse(v), hide, d + 1) }; } catch (e) {} }
+    if (typeof v === 'string' && /[\n\u00fd\u00fe\u00fc]/.test(v)) return { lines: v.split('\n').slice(0, 120).map((l, i) => i + ': ' + l.slice(0, 300).replace(/[A-Za-z]/g, 'A').replace(/[0-9]/g, '9')) };
     if (typeof v === 'string') return v.slice(0, 40).replace(/[A-Za-z]/g, 'A').replace(/[0-9]/g, '9') + (v.length > 40 ? '...' : '');
     if (typeof v === 'number') return String(v).replace(/[0-9]/g, '9');
     return v;
@@ -132,8 +135,8 @@ function blazeOpen() {
       try {
         if (method === 'Network.requestWillBeSent') {
           const u = new URL(pr.request.url); if (!BLAZE_HOST.test(u.hostname) || !u.pathname.startsWith('/api/')) return;
-          const hide = /auth|login|password|token/i.test(u.pathname), q = {}; u.searchParams.forEach((v, k) => { q[k] = hide ? 'hidden' : shape(v); });
-          blazeAsk.set(pr.requestId, { call: pr.request.method + ' ' + u.pathname.replace(/[0-9]{3,}/g, '999'), query: q, headers: Object.keys(pr.request.headers || {}).filter((h) => !/^(accept|user-agent|referer|sec-|origin|content-length|accept-)/i.test(h)), sent: pr.request.postData ? tryShape(pr.request.postData, hide) : undefined, hide });
+          const hide = /auth|login|password|token/i.test(u.pathname), q = {}; u.searchParams.forEach((v, k) => { q[k] = hide ? 'hidden' : k !== 'q' && /^([0-9]{1,4}|[a-z]{1,8})$/.test(v) ? v : shape(v); });
+          const az = Object.keys(pr.request.headers || {}).find((h) => /^authorization$/i.test(h)), azv = az ? String(pr.request.headers[az]) : ''; blazeAsk.set(pr.requestId, { sign: az ? (azv.includes(' ') ? 'word "' + azv.split(' ')[0].slice(0, 12) + '" then the token' : 'the token alone') : undefined, call: pr.request.method + ' ' + u.pathname.replace(/[0-9]{3,}/g, '999'), query: q, headers: Object.keys(pr.request.headers || {}).filter((h) => !/^(accept|user-agent|referer|sec-|origin|content-length|accept-)/i.test(h)), sent: pr.request.postData ? tryShape(pr.request.postData, hide) : undefined, hide });
         } else if (method === 'Network.loadingFinished' && blazeAsk.has(pr.requestId)) {
           const a = blazeAsk.get(pr.requestId); blazeAsk.delete(pr.requestId);
           let body = ''; try { const r = await dbg.sendCommand('Network.getResponseBody', { requestId: pr.requestId }); body = r.base64Encoded ? '' : r.body; } catch (err) {}
