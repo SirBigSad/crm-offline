@@ -1,11 +1,11 @@
 // ===== blaze.js — on-hand stock and list prices from the dealer system (Blaze), read with the user's own sign-in =====
 // The app never types into Blaze's sales screen. It asks the same read-only parts list the screen's search box asks.
 // The address and login stay on this device (never synced); only the token from signing in is kept, and only in memory.
-let BLAZE = { url: '', user: '', pass: '' }, BLAZE_SEEN = {}, BLAZE_AUTH = '', _bzToken = '', _bzSaveT = 0;
+let BLAZE = { url: '', user: '', pass: '', ppc: '' }, BLAZE_SEEN = {}, BLAZE_AUTH = '', _bzToken = '', _bzSaveT = 0;
 const _bzBusy = new Set();
 const BZ = { on: false, done: 0, total: 0, err: '', last: 0, stop: false };
 const BLAZE_HOST = /(^|\.)databridge\.solutions$/i;
-async function loadBlaze() { try { BLAZE = Object.assign({ url: '', user: '', pass: '' }, (await DISK.kvGet('blaze')) || {}); BLAZE_SEEN = (await DISK.kvGet('blazeSeen')) || {}; BLAZE_AUTH = (await DISK.kvGet('blazeAuth')) || ''; } catch (_) {} if (typeof setInterval !== 'undefined') { setTimeout(() => blazeRun(false), 25000); setInterval(() => blazeRun(false), 30 * 60000); } }
+async function loadBlaze() { try { BLAZE = Object.assign({ url: '', user: '', pass: '', ppc: '' }, (await DISK.kvGet('blaze')) || {}); BLAZE_SEEN = (await DISK.kvGet('blazeSeen')) || {}; BLAZE_AUTH = (await DISK.kvGet('blazeAuth')) || ''; } catch (_) {} if (typeof setInterval !== 'undefined') { setTimeout(() => blazeRun(false), 25000); setInterval(() => blazeRun(false), 30 * 60000); } }
 function blazeOrigin() { try { const u = new URL(BLAZE.url); return u.protocol === 'https:' && BLAZE_HOST.test(u.hostname) ? u.origin : ''; } catch (_) { return ''; } }
 function blazeReady() { return !!(blazeOrigin() && BLAZE.user && BLAZE.pass && typeof window !== 'undefined' && window.CRMHost && window.CRMHost.http); }
 const bzWait = (ms) => new Promise((r) => setTimeout(r, ms));
@@ -103,8 +103,8 @@ TOOL.blaze = () => {
     '<div class="row-btns"><button class="btn ink" data-a="blaze-run">Refresh now</button><button class="btn" data-a="blaze-test">Test the connection</button><button class="btn" data-a="blaze-setup">Change login</button><button class="btn" data-a="blaze-forget">Forget login</button></div>';
 };
 Object.assign(ACT, {
-  'blaze-setup': () => sheet('Blaze login', field({ k: 'url', label: 'Blaze address', ph: 'Copy it from your browser\'s address bar' }, BLAZE.url) + field({ k: 'user', label: 'Username' }, BLAZE.user) + field({ k: 'pass', label: 'Password', type: 'password' }, BLAZE.pass) + '<div class="muted small">Kept on this device only. It is not synced and not in backups.</div>', { onSave: (v) => {
-    const was = BLAZE; BLAZE = { url: v.url.trim(), user: v.user.trim(), pass: v.pass };
+  'blaze-setup': () => sheet('Blaze login', field({ k: 'url', label: 'Blaze address', ph: 'Copy it from your browser\'s address bar' }, BLAZE.url) + field({ k: 'user', label: 'Username' }, BLAZE.user) + field({ k: 'pass', label: 'Password', type: 'password' }, BLAZE.pass) + field({ k: 'ppc', label: 'PPC (for customer prices)', type: 'password' }, BLAZE.ppc) + '<div class="muted small">Kept on this device only. It is not synced and not in backups.</div>', { onSave: (v) => {
+    const was = BLAZE; BLAZE = { url: v.url.trim(), user: v.user.trim(), pass: v.pass, ppc: (v.ppc || '').trim() };
     if (!blazeOrigin()) { BLAZE = was; return 'That is not a Blaze address. Copy it from the address bar while Blaze is open.'; }
     if (!BLAZE.user || !BLAZE.pass) { BLAZE = was; return 'Username and password are both needed'; }
     _bzToken = ''; DISK.kvSet('blaze', BLAZE); closeSheet(); renderMain(); ACT['blaze-test']();
@@ -116,7 +116,7 @@ Object.assign(ACT, {
   },
   'blaze-run': () => { blazeRun(true); setTimeout(renderMain, 300); },
   'blaze-stop': () => { BZ.stop = true; toast('Stopping after this part'); },
-  'blaze-forget': () => { BLAZE = { url: '', user: '', pass: '' }; _bzToken = ''; DISK.kvSet('blaze', BLAZE); renderMain(); toast('Blaze login forgotten on this device'); },
+  'blaze-forget': () => { BLAZE = { url: '', user: '', pass: '', ppc: '' }; _bzToken = ''; DISK.kvSet('blaze', BLAZE); renderMain(); toast('Blaze login forgotten on this device'); },
   'blaze-one': async (el) => { const p = DB.get(el.dataset.id); if (!p) return; toast('Asking Blaze…'); try { const r = await blazeOne(p); render(); toast(r && r.got ? r.got.on + ' on hand' : 'Blaze does not list this number'); } catch (e) { toast('Blaze: ' + String(e && e.message || e)); } },
 });
 { const g = TOOL_GROUPS[2][1], row = ['blaze', 'Blaze stock and prices', 'On-hand stock, bin and list prices read from Blaze with your login', 'part', 'search']; g.push(row); TOOL_BY_ID.blaze = row; }
