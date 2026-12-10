@@ -77,6 +77,59 @@ function trayOn(text) {
   tray.setToolTip(('CRM Offline. ' + (text || '')).slice(0, 120));
 }
 ipcMain.on('background', (e, on, text) => { running = on; if (tray) { if (on || (win && !win.isVisible())) trayOn(on ? text : 'Lookups finished. Click to open.'); else { tray.destroy(); tray = null; } } });
+// Blaze set-up: a separate, visible window where the user signs in to their dealer system themselves.
+// "Describe this page" copies the page's layout (labels, boxes, tables) with names and numbers blanked, nothing else.
+let blaze = null, blazeCalls = [];
+const BLAZE_HOST = /(^|\.)databridge\.solutions$/i;
+const DESCRIBE = `(() => {
+  const mask = (t) => String(t || '').replace(/\\s+/g, ' ').trim().slice(0, 60).replace(/[A-Za-z]/g, 'A').replace(/[0-9]/g, '9');
+  const keep = (t) => String(t || '').replace(/\\s+/g, ' ').trim().slice(0, 40).replace(/[0-9]{3,}/g, '999');
+  const path = (el) => { const out = []; for (let e = el, i = 0; e && e.nodeType === 1 && i < 4; e = e.parentElement, i++) out.unshift(e.tagName.toLowerCase() + (e.id ? '#' + e.id.replace(/[0-9]{3,}/g, '9') : '') + (typeof e.className === 'string' && e.className.trim() ? '.' + e.className.trim().split(/\\s+/).slice(0, 2).join('.') : '')); return out.join('>'); };
+  const labelFor = (el) => { let t = el.getAttribute('aria-label') || el.getAttribute('placeholder') || el.getAttribute('title') || ''; if (!t && el.id) { const l = document.querySelector('label[for="' + CSS.escape(el.id) + '"]'); if (l) t = l.textContent; } if (!t) { const l = el.closest('label'); if (l) t = l.textContent; } return keep(t); };
+  const u = new URL(location.href), r = { page: u.origin + u.pathname.replace(/[0-9]{3,}/g, '999'), query: [...u.searchParams.keys()], hash: u.hash ? u.hash.replace(/[0-9]{3,}/g, '999').slice(0, 60) : '', title: keep(document.title) };
+  r.made_with = ['Blazor', 'DotNet', 'angular', 'ng', 'React', 'Vue', 'jQuery', 'Ext', 'kendo', 'DevExpress', 'Telerik', 'Terminal'].filter((k) => { try { return k in window; } catch (e) { return false; } });
+  r.scripts = [...document.scripts].map((x) => x.src ? x.src.split('/').pop().split('?')[0].slice(0, 40) : '').filter(Boolean).slice(0, 25);
+  r.frames = [...document.querySelectorAll('iframe,frame')].map((f) => { try { const x = new URL(f.src); return x.origin + x.pathname.replace(/[0-9]{3,}/g, '999'); } catch (e) { return 'no address'; } });
+  r.canvases = [...document.querySelectorAll('canvas')].map((c) => c.width + 'x' + c.height);
+  r.custom_tags = [...new Set([...document.querySelectorAll('*')].map((e) => e.tagName.toLowerCase()).filter((t) => t.includes('-')))].slice(0, 30);
+  r.boxes = [...document.querySelectorAll('input,select,textarea')].filter((e) => e.type !== 'hidden').slice(0, 80).map((e) => ({ kind: e.tagName.toLowerCase() + (e.type ? ':' + e.type : ''), name: keep(e.name), id: keep(e.id), label: labelFor(e), at: path(e), filled: e.type === 'password' ? 'hidden' : mask(e.value), options: e.tagName === 'SELECT' ? e.options.length : undefined }));
+  r.buttons = [...document.querySelectorAll('button,[role=button],input[type=submit],a[href]')].slice(0, 80).map((e) => ({ text: e.closest('td,li,[role=row],[role=option],[role=listitem]') ? mask(e.textContent) : keep(e.textContent || e.value), at: path(e) })).filter((b) => b.text);
+  r.tables = [...document.querySelectorAll('table,[role=grid],[role=table]')].slice(0, 12).map((t) => { const rows = t.querySelectorAll('tr,[role=row]'), first = [...rows].find((x) => x.querySelector('td,[role=gridcell],[role=cell]')); return { at: path(t), rows: rows.length, headings: [...t.querySelectorAll('th,[role=columnheader]')].slice(0, 30).map((h) => keep(h.textContent)), first_row_shapes: first ? [...first.querySelectorAll('td,[role=gridcell],[role=cell]')].slice(0, 30).map((c) => mask(c.textContent)) : [] }; });
+  const LABEL = 'label,th,legend,h1,h2,h3,h4,h5,dt,button,[role=tab],[role=columnheader],[role=menuitem]';
+  const w = document.createTreeWalker(document.body || document.documentElement, NodeFilter.SHOW_TEXT), text = []; let n;
+  while ((n = w.nextNode()) && text.length < 450) { const t = n.nodeValue.replace(/\\s+/g, ' ').trim(), el = n.parentElement; if (!t || !el || /^(script|style|noscript)$/i.test(el.tagName)) continue; const isLabel = (el.closest(LABEL) || /:$/.test(t)) && !el.closest('td,li,[role=row],[role=option],[role=listitem],select'); text.push((isLabel ? 'label ' + JSON.stringify(keep(t)) : 'value ' + JSON.stringify(mask(t))) + '  ' + path(el)); }
+  r.text = text;
+  return r;
+})()`;
+function blazeOpen() {
+  const { clipboard } = require('electron');
+  let url = ''; try { const u = new URL(String(clipboard.readText() || '').trim()); if (u.protocol === 'https:' && BLAZE_HOST.test(u.hostname)) url = u.toString(); } catch (e) {}
+  if (!url && cfg.blazeUrl) url = cfg.blazeUrl;
+  if (!url) { dialog.showMessageBox(win, { type: 'info', message: 'Copy the Blaze address first', detail: 'Open Blaze in your browser, copy the address from the address bar, then choose Help, Blaze set-up again.' }); return; }
+  cfg.blazeUrl = url; writeCfg(cfg);
+  if (blaze && !blaze.isDestroyed()) { blaze.show(); blaze.focus(); return; }
+  blaze = new BrowserWindow({ width: 1280, height: 900, title: 'Blaze set-up', icon: path.join(__dirname, 'icon.png'), webPreferences: { partition: 'persist:blaze', sandbox: true, contextIsolation: true, nodeIntegration: false } });
+  blazeCalls = [];
+  blaze.webContents.session.webRequest.onCompleted((d) => {
+    if (!/^(xhr|fetch|webSocket|other)$/i.test(d.resourceType) && d.resourceType !== 'mainFrame' && d.resourceType !== 'subFrame') return;
+    try { const u = new URL(d.url); blazeCalls.push(d.method + ' ' + d.statusCode + ' ' + d.resourceType + ' ' + u.origin + u.pathname.replace(/[0-9]{3,}/g, '999').replace(/[0-9a-f]{8}-[0-9a-f-]{27}/gi, 'ID') + (u.search ? ' ?' + [...u.searchParams.keys()].join(',') : '')); if (blazeCalls.length > 60) blazeCalls.shift(); } catch (e) {}
+  });
+  blaze.setMenu(Menu.buildFromTemplate([
+    { label: 'Describe this page', click: async () => {
+      const out = { calls: blazeCalls.slice(), frames: [] };
+      for (const f of blaze.webContents.mainFrame.framesInSubtree) { try { out.frames.push(await f.executeJavaScript(DESCRIBE, true)); } catch (e) { out.frames.push({ could_not_read: String(e && e.message || e).slice(0, 80) }); } }
+      const text = 'BLAZE PAGE LAYOUT (names and numbers blanked)\n' + JSON.stringify(out, null, 1);
+      clipboard.writeText(text.slice(0, 120000));
+      dialog.showMessageBox(blaze, { type: 'info', message: 'Copied', detail: 'The layout of this page is on the clipboard: labels, boxes and tables, with names and numbers replaced by A and 9. Paste it into a text editor to look it over, then paste it to Claude.' });
+    } },
+    { label: 'Back', click: () => { if (blaze.webContents.canGoBack()) blaze.webContents.goBack(); } },
+    { label: 'Reload', click: () => blaze.webContents.reload() },
+    { label: 'Sign out and forget', click: async () => { await blaze.webContents.session.clearStorageData(); blaze.close(); } },
+  ]));
+  blaze.webContents.setWindowOpenHandler(({ url: to }) => { try { if (BLAZE_HOST.test(new URL(to).hostname)) return { action: 'allow' }; } catch (e) {} return { action: 'deny' }; });
+  blaze.on('closed', () => { blaze = null; });
+  blaze.loadURL(url).catch(() => {});
+}
 ipcMain.handle('save-file', async (e, name, text) => {
   const ext = (path.extname(name) || '.json').slice(1);
   const r = await dialog.showSaveDialog(win, { title: 'Save', defaultPath: path.join(cfg.saveDir || app.getPath('documents'), name), filters: [{ name: ext.toUpperCase(), extensions: [ext] }] });
@@ -97,7 +150,7 @@ function create() {
     { label: 'Go', submenu: [{ label: 'Jump to\u2026', accelerator: 'CmdOrCtrl+K', click: act('jump') }, { type: 'separator' }].concat(['today', 'stops', 'follow', 'customers', 'parts', 'invoices', 'quotes', 'notes', 'knowledge', 'deals', 'insights', 'cores', 'settings'].map((t) => ({ label: ({ follow: 'Follow-ups', deals: 'Competitor deals' })[t] || t[0].toUpperCase() + t.slice(1), click: act('go', t) }))) },
     { label: 'View', submenu: [{ label: 'Bigger text', accelerator: 'CmdOrCtrl+=', click: act('look-step', '1') }, { label: 'Smaller text', accelerator: 'CmdOrCtrl+-', click: act('look-step', '-1') }, { label: 'Normal text size', accelerator: 'CmdOrCtrl+0', click: act('look-step', '0') }, { type: 'separator' }, { role: 'togglefullscreen', label: 'Full screen' }] },
     { label: 'Sync', submenu: [{ label: 'Sync now', click: act('sync-now') }, { label: 'Sync details', click: act('sync-sheet') }] },
-    { label: 'Help', submenu: [{ label: 'Everything this app can do', click: act('guide') }, { label: 'Keyboard shortcuts', click: act('keys') }, { label: 'What\u2019s new', click: act('whats-new') }, { label: 'Health check', click: act('tool', 'devhealth') }] },
+    { label: 'Help', submenu: [{ label: 'Everything this app can do', click: act('guide') }, { label: 'Keyboard shortcuts', click: act('keys') }, { label: 'What\u2019s new', click: act('whats-new') }, { label: 'Health check', click: act('tool', 'devhealth') }, { type: 'separator' }, { label: 'Blaze set-up\u2026', click: () => blazeOpen() }] },
   ]));
   if (!SMOKE) win.once('ready-to-show', () => { if (cfg.maximized) win.maximize(); win.show(); });
   win.webContents.on('context-menu', (e, p) => {
@@ -122,7 +175,7 @@ function create() {
     else if (k.key === 'F11') { e.preventDefault(); win.setFullScreen(!win.isFullScreen()); }
     else if (c && k.shift && k.key.toLowerCase() === 'i' && !app.isPackaged) wc.toggleDevTools();
   });
-  win.on('closed', () => { if (scout && !scout.isDestroyed()) scout.destroy(); });
+  win.on('closed', () => { if (scout && !scout.isDestroyed()) scout.destroy(); if (blaze && !blaze.isDestroyed()) blaze.destroy(); });
   win.on('close', (e) => { if (SMOKE) return; if (running && !quitting) { e.preventDefault(); trayOn('Looking up parts. Click to open.'); win.hide(); return; } cfg.maximized = win.isMaximized(); if (!win.isMaximized() && !win.isFullScreen()) cfg.bounds = win.getBounds(); writeCfg(cfg); });
   win.loadFile(path.join(__dirname, 'app', 'index.html'));
   if (SMOKE) smoke();
