@@ -46,3 +46,6 @@ X.__eval('(f) => { window.CRMHost = { http: async (url, o) => f(url, o) }; }')(a
   console.log('  ok fresh start keeps what you added to matching parts, removes the rest, and later refreshes never touch your own parts');
 })().catch((e) => { console.error(e); process.exit(1); });
 function ok1() { console.log('  ok the whole Blaze list is downloaded whichever way Blaze pages it'); }
+{ const d3 = new X.Store('lq', new X.MemDisk()); X.setDB(d3); d3.put('part', null, { pn: 'BZ-ONLY-1', src: 'blaze', bzOn: 0 }); d3.put('part', null, { pn: 'BZ-SHELF-2', src: 'blaze', bzOn: 3 });
+  assert.deepEqual(X.lookupQueue('all'), ['BZ-SHELF-2', 'BZ-ONLY-1']); assert.deepEqual(X.lookupQueue('new'), []);
+  console.log('  ok an every-part online check covers parts that came from Blaze, shelf stock first; start-up does not'); }
