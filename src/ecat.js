@@ -134,6 +134,8 @@ Object.assign(ACT, {
 // on the truck: its parts as looked up in ECAT. They stay on the truck; a part joins your parts list only with its own button.
 // A long list opens as its sections (like ECAT's own index): tap one to see its parts. Searching looks through all of them.
 const B_FOLD = { id: '', open: new Set() }, B_PICK = { id: '', pns: [] };
+let B_HITS = {};      // how often each section has been opened on this device: the ones you use most are offered first
+async function loadEcatHits() { try { B_HITS = (await DISK.kvGet('bgroupHits')) || {}; } catch (_) {} }
 function buildRows(t) {
   const build = t.f.build || [], words = (S.f.bq || '').toLowerCase().split(/\s+/).filter(Boolean), ix = partIndex(), flat = (x) => x.replace(/[^a-z0-9]/g, '');
   if (B_FOLD.id !== t.id) { B_FOLD.id = t.id; B_FOLD.open = new Set(); } if (B_PICK.id !== t.id) { B_PICK.id = t.id; B_PICK.pns = []; }
@@ -153,13 +155,15 @@ function buildRows(t) {
       (p ? '' : '<button class="btn sm" data-a="ecat-part" data-id="' + t.id + '" data-pn="' + esc(b.pn) + '" title="Add this one to your parts list">' + ic('plus') + '<span class="wide-only">Add to my parts</span><span class="narrow-only">My parts</span></button>') +
       '<button class="icon-btn" data-a="ecat-drop" data-id="' + t.id + '" data-pn="' + esc(b.pn) + '" aria-label="Take off the list" title="Take off this truck\'s list">' + ic('x') + '</button></div>';
   }
+  const fav = folding ? [...counts.keys()].filter((g) => B_HITS[g] >= 2).sort((x, y) => B_HITS[y] - B_HITS[x]).slice(0, 5) : [];
+  const favBar = fav.length ? '<div class="chips" style="padding:8px 10px"><span class="muted small">You open these most</span>' + fav.map((g) => '<button class="chip' + (B_FOLD.open.has(g) ? ' on' : '') + '" data-a="bgroup" data-g="' + esc(g) + '" data-jump="1">' + esc(g.length > 28 ? g.slice(0, 27) + '\u2026' : g) + '</button>').join('') + '</div>' : '';
   const bar = B_PICK.pns.length ? '<div class="picked-bar bar"><b>' + B_PICK.pns.length + ' picked</b><span class="grow"></span><button class="btn sm" data-a="bpick-clear">Clear</button><button class="btn sm ink" data-a="bquote" data-id="' + t.id + '">' + ic('quote') + 'Start a quote</button></div>' : '';
-  return bar + (rows.length ? out + (left ? '<button class="more-btn" data-a="build-more">Show more (' + left + ' left)</button>' : '') : '<div class="empty">Nothing on this truck matches “' + esc(S.f.bq || '') + '”.</div>') +
+  return bar + favBar + (rows.length ? out + (left ? '<button class="more-btn" data-a="build-more">Show more (' + left + ' left)</button>' : '') : '<div class="empty">Nothing on this truck matches “' + esc(S.f.bq || '') + '”.</div>') +
     '<div class="group"><span>' + (words.length ? rows.length + ' of ' + build.length + ' match' : build.length + ' on this truck' + (folding ? ', in ' + counts.size + ' sections' : '')) + '</span>' + (folding ? '<button class="btn sm quiet" data-a="bgroup-all">' + (B_FOLD.open.size ? 'Close all' : 'Open all') + '</button>' : '') + '</div>';
 }
 const redrawBuild = () => { const t = S.sel && DB.get(S.sel.id), box = $('build-list'); if (t && box) box.innerHTML = buildRows(t); };
 Object.assign(ACT, {
-  bgroup: (el) => { const g = el.dataset.g; if (B_FOLD.open.has(g)) B_FOLD.open.delete(g); else B_FOLD.open.add(g); redrawBuild(); },
+  bgroup: (el) => { const g = el.dataset.g, jump = el.dataset.jump; if (B_FOLD.open.has(g) && !jump) B_FOLD.open.delete(g); else { B_FOLD.open.add(g); if (g) { B_HITS[g] = (B_HITS[g] || 0) + 1; if (DISK) DISK.kvSet('bgroupHits', B_HITS); } } redrawBuild(); if (jump) { const h = [...document.querySelectorAll('#build-list button.group.fold')].find((b) => b.dataset.g === g); if (h) h.scrollIntoView({ block: 'start', behavior: 'smooth' }); } },
   'bgroup-all': () => { const t = S.sel && DB.get(S.sel.id); if (!t) return; if (B_FOLD.open.size) B_FOLD.open.clear(); else for (const b of t.f.build || []) B_FOLD.open.add(b.group || ''); S.limit = Math.max(S.limit, 300); redrawBuild(); },
   bpick: (el) => { const pn = el.dataset.pn; B_PICK.pns = B_PICK.pns.includes(pn) ? B_PICK.pns.filter((x) => x !== pn) : B_PICK.pns.concat([pn]); redrawBuild(); },
   'bpick-clear': () => { B_PICK.pns = []; redrawBuild(); },
