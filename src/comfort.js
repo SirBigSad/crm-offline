@@ -3,6 +3,7 @@ let LOOK = { size: 1, hc: false, dense: false, zebra: false }, SEEN_BUILD = '';
 const BUILD_NO = '__BUILD__';
 // what changed lately, newest first: shown once after an update
 const WHATS_NEW = [
+  'Settings: an optional PIN lock, and a choice to hold background lookups for Wi-Fi and charging. Scanning an unknown VIN offers to add the truck. Faint text is easier to read.',
   'Faster after every save on large data: editing a note or customer, or a price check landing, no longer rebuilds the invoice and parts indexes.',
   'A new customer or contact can be filled in from pasted text. A failed sync retries by itself. Price checks keep the largest clean picture and show which shop they are asking.',
   'PC: a menu bar with every screen and action, and holding Alt shows the shortcut for each thing. Double-click a detail to edit that field.',
@@ -34,7 +35,7 @@ const WHATS_NEW = [
   'Cores show their age in days; quotes can be duplicated; expired deals fade.',
 ];
 function applyLook() { const h = document.documentElement; h.style.zoom = LOOK.size && LOOK.size !== 1 ? String(LOOK.size) : ''; h.classList.toggle('hc', !!LOOK.hc); h.classList.toggle('dense', !!LOOK.dense); h.classList.toggle('zebra', !!LOOK.zebra); }
-async function loadComfort() { try { LOOK = Object.assign(LOOK, (await DISK.kvGet('look')) || {}); SEEN_BUILD = (await DISK.kvGet('seenBuild')) || ''; } catch (_) {} if (typeof document !== 'undefined') applyLook(); }
+async function loadComfort() { try { LOOK = Object.assign(LOOK, (await DISK.kvGet('look')) || {}); LOCK = (await DISK.kvGet('lock')) || null; BGLOOK = Object.assign(BGLOOK, (await DISK.kvGet('bulk')) || {}); SEEN_BUILD = (await DISK.kvGet('seenBuild')) || ''; } catch (_) {} if (typeof document !== 'undefined') applyLook(); }
 function setLook(patch) { Object.assign(LOOK, patch); LOOK.size = Math.max(0.85, Math.min(1.4, Math.round(num(LOOK.size || 1) * 20) / 20)); applyLook(); DISK.kvSet('look', LOOK); }
 const SIZES = [[0.9, 'Small'], [1, 'Normal'], [1.1, 'Large'], [1.25, 'Larger']];
 function lookHtml() { return '<div class="muted small" style="margin-top:4px">Text size</div><div class="seg" style="max-width:420px">' + SIZES.map(([v, l]) => '<button class="' + (Math.abs(LOOK.size - v) < 0.03 ? 'on' : '') + '" data-a="look-size" data-v="' + v + '">' + l + '</button>').join('') + '</div>' +
@@ -63,7 +64,7 @@ function wireComfort() {
   // the PC menu bar and other hosts ask for actions by name
   window.__act = (a, v) => { try { if (a === 'go') return go(v); if (a === 'log') return logSheet({}); if (a === 'quote') return quoteSheet(null, {}); if (a === 'stop') return stopSheet(''); if (a === 'tool') { go('insights'); S.tool = v; return render(); } if (a === 'sync-sheet') return syncSheet(); if (a === 'look-step') { setLook({ size: v === '0' ? 1 : LOOK.size + 0.05 * +v }); return toast('Text size ' + Math.round(LOOK.size * 100) + '%'); } if (ACT[a]) return ACT[a]({ dataset: { v: v || '' } }); } catch (e) { toast('That did not work: ' + (e && e.message || e)); } };
   wireHints();
-  wireTouch(); wireEdge();
+  wireTouch(); wireEdge(); wireLock(); wireRunNotice();
   // PC tables: drag the edge of a heading to resize its column; the width is remembered per screen
   document.addEventListener('mousedown', (e) => { const h = e.target.closest && e.target.closest('i.rz'); if (!h) return; e.preventDefault(); e.stopPropagation(); const th = h.parentElement, [tab, i] = h.dataset.rz.split(':'), x0 = e.clientX, w0 = th.getBoundingClientRect().width; let w = w0;
     const move = (ev) => { w = Math.max(48, Math.round(w0 + ev.clientX - x0)); th.style.width = w + 'px'; }, up = () => { document.removeEventListener('mousemove', move); document.removeEventListener('mouseup', up); if (w !== w0) { S.f['tw_' + tab] = Object.assign({}, S.f['tw_' + tab] || {}, { [i]: w }); saveUi(); } };
@@ -319,3 +320,24 @@ function readCard(text) { const t = String(text || '').replace(/\r/g, ''), lines
   if (plain[0]) out.name = plain[0].replace(/^(name|company)\s*:\s*/i, ''); if (plain[1] && plain[1].length < 40 && !/\d{3}/.test(plain[1])) out.role = plain[1]; out.org = plain.find((l) => /\b(llc|inc|corp|ltd|co|company|trucking|hauling|transport|transportation|logistics|farms?|excavating|aggregates|leasing|lines|express|services?|equipment)\b\.?/i.test(l)) || ''; return out; }
 function cardHelp() { const b = $('sheet-body'); if (!b || $('card-paste')) return; b.insertAdjacentHTML('afterbegin', '<details id="card-paste"><summary class="btn sm quiet" style="display:inline-flex">Paste their details instead of typing</summary><textarea data-i="card" class="inp" style="min-height:90px;margin-top:6px" placeholder="Paste a signature, an email footer or the text of a business card"></textarea></details>'); }
 INPUT.card = (el) => { const c = readCard(el.value); let n = 0; if (_sheetTitle === 'New customer' && c.org) c.name = c.org; for (const k of ['name', 'phone', 'email', 'address', 'city', 'state', 'zip', 'role']) { const f = document.querySelector('#sheet [name="' + k + '"]'); if (f && c[k] && (!f.value || f.dataset.card)) { f.value = c[k]; f.dataset.card = '1'; n++; } } _dirty = true; };
+
+// ---------- background lookups only when it costs nothing: on Wi-Fi and while charging (a choice, off by default) ----------
+let BGLOOK = { careful: false };
+async function okToBulk() { if (!BGLOOK.careful) return true; try { const c = navigator.connection; if (c && c.type && !/wifi|ethernet/.test(c.type)) return false; if (c && c.saveData) return false; if (navigator.getBattery) { const b = await navigator.getBattery(); if (!b.charging && b.level < 0.999) return false; } } catch (_) {} return true; }
+function bulkHtml() { return lookBox('bulk-careful', BGLOOK.careful, 'Only look parts up in the background on Wi-Fi and while charging') + '<div class="muted small">Checking one part yourself, or starting a run yourself, always works. This only holds back the lookups the app starts by itself.</div>'; }
+CHANGE['bulk-careful'] = (el) => { BGLOOK.careful = el.checked; DISK.kvSet('bulk', BGLOOK); if (!el.checked) autoLookupSoon(4000); };
+// a long run finishing while the PC window is in the background says so
+function wireRunNotice() { let was = false, n0 = 0; setInterval(() => { const on = typeof RUN !== 'undefined' && RUN.on; if (on && !was) n0 = RUN.total; if (!on && was && n0 >= 5 && (document.hidden || !document.hasFocus()) && typeof Notification !== 'undefined' && Notification.permission === 'granted') { try { new Notification('CRM Offline', { body: 'The lookup run has finished: ' + RUN.done + ' of ' + n0 + ' parts checked.' }); } catch (_) {} } was = on; }, 2000); }
+ACT['cam-truck'] = (el) => { const vin = el.dataset.vin; if (typeof closeCamera === 'function') closeCamera(); editRec('truck', null, { vin, company: S.sel && S.sel.t === 'company' ? S.sel.id : '' }); };
+
+// ---------- app lock: a PIN before the app shows anything, for a phone that gets handed around. A privacy screen, not encryption. ----------
+let LOCK = null, _hiddenAt = 0;
+const pinHash = (pin, salt) => { let h1 = 0xdeadbeef, h2 = 0x41c6ce57; const s = salt + '|' + pin; for (let r = 0; r < 600; r++) for (let i = 0; i < s.length; i++) { const c = s.charCodeAt(i) + r; h1 = Math.imul(h1 ^ c, 2654435761); h2 = Math.imul(h2 ^ c, 1597334677); h1 = (h1 << 13) | (h1 >>> 19); } return (h2 >>> 0).toString(36) + (h1 >>> 0).toString(36); };
+function lockHtml() { return LOCK ? '<div class="muted small">A PIN is asked for when the app opens, and after it has been in the background for three minutes.</div><div class="row-btns"><button class="btn" data-a="lock-off">Turn the lock off</button></div>' : '<div class="muted small">Ask for a PIN when the app opens. This hides the app from someone holding your phone; it does not encrypt the data. If you forget the PIN, clearing the app\'s storage removes the lock, and sync brings your records back.</div><div class="row-btns"><button class="btn" data-a="lock-set">Set a PIN</button></div>'; }
+function showLock() { if (!LOCK || $('lock')) return; const el = document.createElement('div'); el.id = 'lock'; el.innerHTML = '<form class="box" id="lock-form"><h2>CRM Offline is locked</h2><input class="inp" id="lock-pin" type="password" inputmode="numeric" autocomplete="off" aria-label="PIN" placeholder="PIN"><div class="err" id="lock-err"></div><button class="btn go" type="submit">Unlock</button></form>'; document.body.appendChild(el); const i = $('lock-pin'); if (i) i.focus();
+  $('lock-form').addEventListener('submit', (e) => { e.preventDefault(); if (LOCK && pinHash($('lock-pin').value, LOCK.salt) === LOCK.hash) el.remove(); else { $('lock-err').textContent = 'That is not the PIN'; $('lock-pin').value = ''; buzz(); } }); }
+function wireLock() { showLock(); document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'hidden') _hiddenAt = Date.now(); else if (LOCK && _hiddenAt && Date.now() - _hiddenAt > 180000) showLock(); }); }
+Object.assign(ACT, {
+  'lock-set': () => sheet('Set a PIN', field({ k: 'pin', label: 'PIN, 4 to 8 digits', type: 'password' }, '') + field({ k: 'pin2', label: 'The same PIN again', type: 'password' }, ''), { onSave: (v) => { if (!/^\d{4,8}$/.test(v.pin)) return 'PIN, 4 to 8 digits'; if (v.pin !== v.pin2) return 'The same PIN again: the two do not match'; const salt = uid(); LOCK = { salt, hash: pinHash(v.pin, salt) }; DISK.kvSet('lock', LOCK); closeSheet(); renderMain(); toast('Lock is on. It asks next time the app opens.'); } }),
+  'lock-off': () => { LOCK = null; DISK.kvSet('lock', ''); renderMain(); toast('Lock is off'); },
+});

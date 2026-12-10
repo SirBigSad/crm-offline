@@ -1,7 +1,7 @@
 /* Layout: one working screen. PC = rail | list | record side by side. Phone = one pane at a time, tabs at the thumb.
    Look: parts-counter paperwork. Cool paper, slate ink, highway-sign lettering; red is spent only on the next thing to do. */
 :root {
-  --bg: #ECEFED; --surface: #FFFFFF; --sunk: #E1E5E3; --ink: #182026; --muted: #5A666E; --faint: #8A959B; --line: #D2D8D5;
+  --bg: #ECEFED; --surface: #FFFFFF; --sunk: #E1E5E3; --ink: #182026; --muted: #5A666E; --faint: #626E76; --line: #D2D8D5;
   --red: #C8102E; --on-red: #FFFFFF; --steel: #24566F; --steel-bg: #DDE9EE;
   --ok: #1B7748; --ok-bg: #DCEFE4; --warn: #9A5B00; --warn-bg: #F6E9CF; --bad: #B3261E; --bad-bg: #F7DEDB;
   --shadow: 0 1px 2px rgba(24, 32, 38, .08), 0 8px 24px rgba(24, 32, 38, .10);
@@ -10,12 +10,12 @@
   --r: 6px; --tap: 44px;
 }
 @media (prefers-color-scheme: dark) { :root:not([data-theme="light"]) {
-  --bg: #121618; --surface: #1B2125; --sunk: #0D1012; --ink: #E7ECEA; --muted: #9DA9AF; --faint: #6F7B81; --line: #2C353A;
+  --bg: #121618; --surface: #1B2125; --sunk: #0D1012; --ink: #E7ECEA; --muted: #9DA9AF; --faint: #8E9AA0; --line: #2C353A;
   --red: #EF4459; --on-red: #1A0509; --steel: #8CC0D8; --steel-bg: #1D3440;
   --ok: #62C794; --ok-bg: #17352A; --warn: #E6AA4A; --warn-bg: #3A2C12; --bad: #F2857A; --bad-bg: #40201D;
   --shadow: 0 1px 2px rgba(0, 0, 0, .4), 0 10px 28px rgba(0, 0, 0, .45); color-scheme: dark; } }
 :root[data-theme="dark"] {
-  --bg: #121618; --surface: #1B2125; --sunk: #0D1012; --ink: #E7ECEA; --muted: #9DA9AF; --faint: #6F7B81; --line: #2C353A;
+  --bg: #121618; --surface: #1B2125; --sunk: #0D1012; --ink: #E7ECEA; --muted: #9DA9AF; --faint: #8E9AA0; --line: #2C353A;
   --red: #EF4459; --on-red: #1A0509; --steel: #8CC0D8; --steel-bg: #1D3440;
   --ok: #62C794; --ok-bg: #17352A; --warn: #E6AA4A; --warn-bg: #3A2C12; --bad: #F2857A; --bad-bg: #40201D;
   --shadow: 0 1px 2px rgba(0, 0, 0, .4), 0 10px 28px rgba(0, 0, 0, .45); color-scheme: dark; }
@@ -508,3 +508,7 @@ html.hints [data-hint] { position: relative; } html.hints [data-hint]::before { 
 #syncbar { position: fixed; left: 0; right: 0; top: 0; height: 3px; z-index: 70; background: linear-gradient(90deg, transparent, var(--k-company), transparent); background-size: 40% 100%; background-repeat: no-repeat; animation: syncrun 1.1s linear infinite; pointer-events: none; }
 @keyframes syncrun { from { background-position: -40% 0; } to { background-position: 140% 0; } }
 @media (prefers-reduced-motion: reduce) { #syncbar { animation: none; background: var(--k-company); opacity: .6; } }
+
+#lock { position: fixed; inset: 0; z-index: 200; background: var(--bg); display: grid; place-items: center; padding: 24px; }
+#lock .box { width: min(320px, 100%); display: grid; gap: 12px; text-align: center; } #lock input { text-align: center; font-size: 26px; letter-spacing: .3em; min-height: 56px; }
+#lock .err { color: var(--bad); min-height: 20px; }

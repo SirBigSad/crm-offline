@@ -241,6 +241,8 @@ SCREENS.settings = () => {
     sec('Bottom bar on the phone', tabsSetting()) +
     sec('Look', '<div class="seg" style="max-width:340px">' + [['', 'Match device'], ['light', 'Light'], ['dark', 'Dark']].map(([v, l]) => '<button class="' + (theme === v ? 'on' : '') + '" data-a="theme" data-v="' + v + '">' + l + '</button>').join('') + '</div>' + lookHtml()) +
     sec('Automatic backups', autoBackupHtml()) +
+    sec('Lookups in the background', bulkHtml()) +
+    sec('App lock', lockHtml()) +
     '<div class="row-btns"><button class="btn sm wide-only" data-a="keys">Keyboard shortcuts</button><button class="btn sm" data-a="copy-errors">Copy error log</button></div><div class="muted small">CRM Offline 2.0, build __BUILD__. This device is ' + esc(DB.dev) + '.</div></div>';
 };
 

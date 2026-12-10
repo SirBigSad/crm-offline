@@ -20,9 +20,10 @@ The two lists of 100 (1-100 polish and optimisation, 101-200 workflow and UI/UX)
 - Batch 19 (build 63): 107, 112, 118, 124, 182, 188
 - Batch 20 (build 64): 15, 19, 31, 38, 116
 - Batch 21 (build 65): 4, 7, 9, 88 (indexes rebuild only when their own kind of record changes; measured with tests/bench/big.js)
+- Batch 22 (build 66): 36, 46, 93, 199 (PC), 200 (PIN, not fingerprint)
 
 ## Already in the app before the lists
-1, 11, 12, 14, 16, 29, 32, 55, 103, 39, 40, 49, 51, 52, 95, 115, 125, 127, 134, 135, 61, 68, 92, 67, 96, 101, 110, 120, 123, 152, 159, 160, 162, 53, 71, 81, 82, 85, 119, 121, 122, 126, 139, 132, 76, 141, 144, 145, 146, 153 (partly), 155, 181, 185, 167, 173, 183, 190
+1, 11, 12, 14, 16, 151, 156, 29, 32, 55, 103, 39, 40, 49, 51, 52, 95, 115, 125, 127, 134, 135, 61, 68, 92, 67, 96, 101, 110, 120, 123, 152, 159, 160, 162, 53, 71, 81, 82, 85, 119, 121, 122, 126, 139, 132, 76, 141, 144, 145, 146, 153 (partly), 155, 181, 185, 167, 173, 183, 190
 
 ## Needs something from the user
 - 48: a real ECAT Chassis Print PDF to tune the reader against
