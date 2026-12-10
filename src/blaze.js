@@ -53,6 +53,8 @@ async function blazeOne(part) {
   if (Object.keys(patch).length) DB.put('part', part.id, patch);
   return { got, changed: Object.keys(patch).length > 0 };
 }
+// Gross profit as Blaze figures it from these two prices: what is left of trade after net, as a share of trade.
+function blazeGp(f) { const n = num(f.bzNet), t = num(f.bzTrade); return n > 0 && t > 0 ? (t - n) / t : 0; }
 function blazeAge(pn) { const at = Math.abs(BLAZE_SEEN[normPn(pn)] || 0); return at ? Date.now() - at : Infinity; }
 function blazeQueue(maxAgeMs) { return DB.all('part').filter((p) => p.f.pn && normPn(p.f.pn).length >= 3 && !Store.isSample(p.id) && blazeAge(p.f.pn) > maxAgeMs).sort((a, b) => blazeAge(b.f.pn) - blazeAge(a.f.pn)); }
 // The background refresh: oldest readings first, one part every three seconds, and it gives up after three failures in a row.
@@ -111,7 +113,7 @@ function blazeBlock(p) {
   if (!blazeReady() && f.bzId == null) return '';
   const head = '<section class="col" style="gap:8px"><h2>Blaze</h2>';
   if (!f.bzId) return head + '<div class="muted">' + (at < 0 ? 'Blaze does not list this number. Checked ' + esc(ago(-at)) + '.' : blazeReady() ? 'Not read from Blaze yet.' : '') + '</div>' + (blazeReady() ? '<div class="row-btns"><button class="btn sm" data-a="blaze-one" data-id="' + p.id + '">Read from Blaze</button></div>' : '') + '</section>';
-  return head + '<div class="stats">' + fact(String(num(f.bzOn)), 'on hand') + (num(f.bzOrd) ? fact(String(num(f.bzOrd)), 'on order') : '') + (num(f.bzNet) ? fact(money(f.bzNet), 'net') : '') + (num(f.bzTrade) ? fact(money(f.bzTrade), 'trade') : '') + '</div>' +
+  return head + '<div class="stats">' + fact(String(num(f.bzOn)), 'on hand') + (num(f.bzOrd) ? fact(String(num(f.bzOrd)), 'on order') : '') + (num(f.bzNet) ? fact(money(f.bzNet), 'net') : '') + (num(f.bzTrade) ? fact(money(f.bzTrade), 'trade') : '') + (blazeGp(f) ? fact(Math.round(blazeGp(f) * 1000) / 10 + '%', 'GP, ' + money(num(f.bzTrade) - num(f.bzNet))) : '') + '</div>' +
     '<div class="muted small">' + esc([f.bzBin ? 'Bin ' + f.bzBin : '', at > 0 ? 'read ' + ago(at) : 'read on another device'].filter(Boolean).join('  •  ')) + '</div>' +
     (blazeReady() ? '<div class="row-btns"><button class="btn sm" data-a="blaze-one" data-id="' + p.id + '">Read again</button><button class="btn sm" data-a="blaze-price" data-id="' + p.id + '">Price for a customer</button></div>' : '') +
     ((rows) => rows.length ? listOf(rows, '') : '')(blazePricesOf(f.pn).slice(0, 30).map((r) => '<div class="row"><span class="grow"><div class="t">' + esc(coName(r.f.company)) + '</div><div class="s">Blaze price, read ' + esc(ago(r.f.at)) + '</div></span><span class="r num">' + money(r.f.price) + '</span>' + (blazeReady() ? '<button class="btn sm" data-a="blaze-price" data-id="' + p.id + '" data-co="' + esc(r.f.company) + '">Again</button>' : '') + '</div>')) + '</section>';
@@ -138,7 +140,7 @@ TOOL.blaze = () => {
     '<div class="row-btns"><button class="btn ink" data-a="blaze-run">Refresh now</button><button class="btn" data-a="blaze-test">Test the connection</button><button class="btn" data-a="blaze-setup">Change login</button><button class="btn" data-a="blaze-forget">Forget login</button></div>' + '<h2>Customer prices</h2><div class="muted">' + (BLAZE.ppc ? 'On a part, Price for a customer asks Blaze what that customer pays. ' + DB.all('bzprice').length + ' read so far.' : 'Add your PPC under Change login to read what each customer pays.') + '</div>' + (BLAZE_SLOT != null ? '<div class="row-btns"><button class="btn sm" data-a="blaze-slot-forget">Ask me again which amount is the price</button></div>' : '');
 };
 Object.assign(ACT, {
-  'blaze-setup': () => sheet('Blaze login', field({ k: 'url', label: 'Blaze address', ph: 'Copy it from your browser\'s address bar' }, BLAZE.url) + field({ k: 'user', label: 'Username' }, BLAZE.user) + field({ k: 'pass', label: 'Password', type: 'password' }, BLAZE.pass) + field({ k: 'ppc', label: 'PPC (for customer prices)', type: 'password' }, BLAZE.ppc) + '<div class="muted small">Kept on this device only. It is not synced and not in backups.</div>', { onSave: (v) => {
+  'blaze-setup': () => sheet('Blaze login', field({ k: 'url', label: 'Blaze address', ph: 'Copy it from your browser\'s address bar' }, BLAZE.url) + field({ k: 'user', label: 'Username' }, BLAZE.user) + field({ k: 'pass', label: 'Password', type: 'password' }, BLAZE.pass) + field({ k: 'ppc', label: 'PPC (optional, only for customer prices)', type: 'password' }, BLAZE.ppc) + '<div class="muted small">Kept on this device only. It is not synced and not in backups.</div>', { onSave: (v) => {
     const was = BLAZE; BLAZE = { url: v.url.trim(), user: v.user.trim(), pass: v.pass, ppc: (v.ppc || '').trim() };
     if (!blazeOrigin()) { BLAZE = was; return 'That is not a Blaze address. Copy it from the address bar while Blaze is open.'; }
     if (!BLAZE.user || !BLAZE.pass) { BLAZE = was; return 'Username and password are both needed'; }
