@@ -3,6 +3,8 @@ let LOOK = { size: 1, hc: false, dense: false, zebra: false }, SEEN_BUILD = '';
 const BUILD_NO = '__BUILD__';
 // what changed lately, newest first: shown once after an update
 const WHATS_NEW = [
+  'PC: a menu bar with every screen and action, and holding Alt shows the shortcut for each thing. Double-click a detail to edit that field.',
+  'Forms point at the field that needs fixing. Logging a visit has one-tap outcomes. Press and hold a tab to reopen the last record you had there.',
   'Quotes: save a quote as a template, and add a customer\'s usual parts with one tap each. Cores show the ones that came back and the invoice that returned them.',
   'On the phone, swipe in from the left edge to go back.',
   'A dot marks a tab when sync brings something new for it. Records show when they last changed. Notes can become follow-ups or knowledge pages. The Parts filter understands a truck model.',
@@ -56,6 +58,9 @@ function whatsNew(force) {
 }
 function wireComfort() {
   AFTER_MAIN.push(comfortAfter);
+  // the PC menu bar and other hosts ask for actions by name
+  window.__act = (a, v) => { try { if (a === 'go') return go(v); if (a === 'log') return logSheet({}); if (a === 'quote') return quoteSheet(null, {}); if (a === 'stop') return stopSheet(''); if (a === 'tool') { go('insights'); S.tool = v; return render(); } if (a === 'sync-sheet') return syncSheet(); if (a === 'look-step') { setLook({ size: v === '0' ? 1 : LOOK.size + 0.05 * +v }); return toast('Text size ' + Math.round(LOOK.size * 100) + '%'); } if (ACT[a]) return ACT[a]({ dataset: { v: v || '' } }); } catch (e) { toast('That did not work: ' + (e && e.message || e)); } };
+  wireHints();
   wireTouch(); wireEdge();
   // PC tables: drag the edge of a heading to resize its column; the width is remembered per screen
   document.addEventListener('mousedown', (e) => { const h = e.target.closest && e.target.closest('i.rz'); if (!h) return; e.preventDefault(); e.stopPropagation(); const th = h.parentElement, [tab, i] = h.dataset.rz.split(':'), x0 = e.clientX, w0 = th.getBoundingClientRect().width; let w = w0;
@@ -128,7 +133,7 @@ Object.assign(ACT, {
 // ---------- a form closed by accident: what you typed is kept for ten minutes and offered back when the same form opens again ----------
 let SHEET_SAVING = false, DRAFT = null, _dirty = false, _sheetTitle = '';
 function keepDraft() { if (typeof SHEET === 'undefined' || !SHEET || !SHEET.onSave || SHEET_SAVING || !_dirty || !$('sheet') || $('sheet').hidden) { _dirty = false; return; } const v = vals(); if (Object.values(v).some((x) => typeof x === 'string' && x.trim().length > 2)) DRAFT = { title: _sheetTitle, v, at: Date.now() }; _dirty = false; }
-function sheetOpened(title) { _sheetTitle = title; _dirty = false; if (title === 'New quote' || title === 'Edit quote') setTimeout(quoteHelp, 0); if (SHEET_SAVING) { DRAFT = null; return; } if (!DRAFT || DRAFT.title !== title || Date.now() - DRAFT.at > 600000 || !SHEET || !SHEET.onSave) return; const b = $('sheet-body'); if (b) b.insertAdjacentHTML('afterbegin', '<div class="banner" id="draft-offer">You closed this before saving.<button type="button" class="btn sm" data-a="draft-back">Put back what I typed</button></div>'); }
+function sheetOpened(title) { _sheetTitle = title; _dirty = false; if (title === 'Log it' || title === 'Edit log') setTimeout(logHelp, 0); if (title === 'New quote' || title === 'Edit quote') setTimeout(quoteHelp, 0); if (SHEET_SAVING) { DRAFT = null; return; } if (!DRAFT || DRAFT.title !== title || Date.now() - DRAFT.at > 600000 || !SHEET || !SHEET.onSave) return; const b = $('sheet-body'); if (b) b.insertAdjacentHTML('afterbegin', '<div class="banner" id="draft-offer">You closed this before saving.<button type="button" class="btn sm" data-a="draft-back">Put back what I typed</button></div>'); }
 ACT['draft-back'] = () => { if (!DRAFT) return; for (const e of document.querySelectorAll('#sheet [name]')) { if (!(e.name in DRAFT.v)) continue; if (e.type === 'checkbox') e.checked = !!DRAFT.v[e.name]; else if (e.type !== 'hidden' || !e.value) e.value = DRAFT.v[e.name]; } DRAFT = null; const o = $('draft-offer'); if (o) o.remove(); _dirty = true; };
 if (typeof document !== 'undefined') document.addEventListener('input', (e) => { if (e.target.closest && e.target.closest('#sheet')) _dirty = true; }, true);
 
@@ -273,3 +278,24 @@ if (typeof document !== 'undefined') document.addEventListener('change', (e) => 
 function wireEdge() { let x0 = -1, y0 = 0; document.addEventListener('touchstart', (e) => { x0 = e.touches.length === 1 && e.touches[0].clientX < 22 && !isWide() ? e.touches[0].clientX : -1; y0 = e.touches[0].clientY; }, { passive: true });
   document.addEventListener('touchend', (e) => { if (x0 < 0) return; const t = e.changedTouches[0], dx = t.clientX - x0, dy = Math.abs(t.clientY - y0); x0 = -1; if (dx > 90 && dy < 60) back(); }, { passive: true });
   setTimeout(async () => { try { if (isWide() || (await DISK.kvGet('swipeHint')) || !document.querySelector('#list .row')) return; await DISK.kvSet('swipeHint', 1); toast('Tip: swipe a row sideways, or press and hold it, for quick actions'); } catch (_) {} }, 20000); }
+
+// ---------- forms say what is wrong right where you are looking, not only in a passing notice ----------
+ACT['sheet-save'] = () => { SHEET_SAVING = true; let err; try { err = SHEET.onSave(vals()); } finally { SHEET_SAVING = false; } const sh = $('sheet'); if (!sh || sh.hidden) return; let box = sh.querySelector('.form-err'); if (!err) { if (box) box.remove(); return; }
+  if (!box) { const foot = sh.querySelector('footer') || sh.querySelector('.body'); foot.insertAdjacentHTML('beforebegin', '<div class="form-err" role="alert"></div>'); box = sh.querySelector('.form-err'); } box.textContent = err;
+  // point at the field the message is about, when its label is named in the message
+  let hit = null; for (const lab of sh.querySelectorAll('label.field, .field')) { const name = (lab.querySelector('span') || {}).textContent || ''; const inp = lab.querySelector('input, textarea, select'); if (inp) inp.classList.remove('bad'); if (!hit && name && inp && err.toLowerCase().includes(name.toLowerCase().split(' (')[0])) hit = inp; }
+  if (!hit && /customer/i.test(err)) hit = sh.querySelector('[name=companyName]'); if (hit) { hit.classList.add('bad'); hit.focus(); } buzz(); };
+
+// ---------- logging a visit: the usual outcomes are one tap ----------
+const LOG_SAYS = ['Dropped off parts', 'Took an order', 'Gave a quote', 'Picked up cores', 'Nobody there', 'Left a voicemail', 'Left a message'];
+function logHelp() { const t = document.querySelector('#sheet textarea[name=text]'); if (!t || $('log-says')) return; t.closest('.field, label').insertAdjacentHTML('beforebegin', '<div class="chips" id="log-says" style="flex-wrap:wrap">' + LOG_SAYS.map((x) => '<button type="button" class="chip" data-a="log-say" data-v="' + esc(x) + '">' + esc(x) + '</button>').join('') + '</div>'); }
+ACT['log-say'] = (el) => { const t = document.querySelector('#sheet textarea[name=text]'); if (!t) return; const v = el.dataset.v; t.value = t.value.trim() ? t.value.replace(/\s*$/, '') + (/[.!?]$/.test(t.value.trim()) ? ' ' : '. ') + v + '.' : v + '.'; _dirty = true; if (/nobody|voicemail|message/i.test(v)) { const f = $('f-followUp'); if (f && !f.value) f.value = shiftDate(today(), 1); } t.focus(); };
+
+// ---------- double-click a detail on a record to edit that very field (PC) ----------
+if (typeof document !== 'undefined') document.addEventListener('dblclick', (e) => { const dd = e.target.closest && e.target.closest('#detail .kv dd'); if (!dd || !S.sel || !FORMS[S.sel.t] || e.target.closest('a,button')) return; const label = (dd.previousElementSibling || {}).textContent || '', lo = label.trim().toLowerCase(), f = lo && FORMS[S.sel.t].fields.find((x) => { const l = String(x.label || '').split(' (')[0].toLowerCase(); return l && (l === lo || l.startsWith(lo) || lo.startsWith(l) || x.k === lo); }); if (!f) return; e.preventDefault(); editRec(S.sel.t, S.sel.id); const inp = $('f-' + f.k); if (inp) { inp.focus(); if (inp.select) inp.select(); } });
+
+// ---------- press and hold (or right-click) a screen's tab to reopen the last record you had open there ----------
+if (typeof document !== 'undefined') document.addEventListener('contextmenu', (e) => { const b = e.target.closest && e.target.closest('[data-a="go"][data-tab]'); if (!b) return; const want = { customers: ['company'], parts: ['part'], invoices: ['invoice'], quotes: ['quote'], knowledge: ['misc'], deals: ['misc'] }[b.dataset.tab]; if (!want) return; const hit = (typeof RECENT !== 'undefined' ? RECENT : []).map((x) => DB.get(x.id)).find((r) => r && want.includes(r.t) && (r.t !== 'misc' || (b.dataset.tab === 'knowledge') === /knowledge/i.test(r.f.db || ''))); if (!hit) return; e.preventDefault(); go(b.dataset.tab); openRec(hit.t, hit.id, false); toast('Back to ' + titleOf(hit)); }, true);
+
+// ---------- hold Alt on PC to see the shortcut for each thing ----------
+function wireHints() { const show = (on) => document.documentElement.classList.toggle('hints', on); document.addEventListener('keydown', (e) => { if (e.key === 'Alt' && isWide()) { [...document.querySelectorAll('#rail [data-a="go"][data-tab]')].slice(0, 9).forEach((b, i) => { b.dataset.hint = String(i + 1); }); const add = document.querySelector('[data-a="add"]'); if (add) add.dataset.hint = 'N'; const q = $('q'); if (q && q.parentElement) q.parentElement.dataset.hint = '/'; show(true); } }); document.addEventListener('keyup', (e) => { if (e.key === 'Alt') show(false); }); window.addEventListener('blur', () => show(false)); }

@@ -500,3 +500,7 @@ html.zebra .list > .row:nth-child(even), html.zebra table.desk tbody tr:nth-chil
 
 @media (prefers-reduced-motion: no-preference) { @media (max-width: 899px) { #sheet .sheet { animation: rise .16s ease-out; } } #toast:not([hidden]) { animation: rise .14s ease-out; } }
 @keyframes rise { from { transform: translateY(18px); opacity: .5; } }
+
+.form-err { margin: 0 16px 8px; padding: 8px 12px; border-radius: var(--r); background: var(--bad-bg); color: var(--bad); font-weight: 600; }
+#sheet input.bad, #sheet textarea.bad, #sheet select.bad { border-color: var(--bad); box-shadow: 0 0 0 1px var(--bad) inset; }
+html.hints [data-hint] { position: relative; } html.hints [data-hint]::before { content: attr(data-hint); position: absolute; left: 2px; top: 2px; z-index: 5; min-width: 16px; padding: 0 4px; border-radius: 4px; background: var(--ink); color: var(--surface); font: 600 11px/16px var(--body); text-align: center; }
