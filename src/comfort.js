@@ -3,6 +3,7 @@ let LOOK = { size: 1, hc: false, dense: false, zebra: false }, SEEN_BUILD = '';
 const BUILD_NO = '__BUILD__';
 // what changed lately, newest first: shown once after an update
 const WHATS_NEW = [
+  'A dot marks a tab when sync brings something new for it. Records show when they last changed. Notes can become follow-ups or knowledge pages. The Parts filter understands a truck model.',
   'Stops show a rough driving time. A truck shows who else runs that model, and the ECAT sections you open most. Follow-ups for one customer sit together.',
   'Search finds a phone number typed any way, and invoices by what a line says. Customers show their buying rhythm. Duplicate people can be merged.',
   'Settings has compact rows, shaded rows and automatic weekly backups. Ctrl+P prints whatever is on screen.',
@@ -41,7 +42,7 @@ function comfortAfter() {
     if (inp.value && !has) inp.insertAdjacentHTML('afterend', '<button class="icon-btn clr" data-a="lf-clear" data-k="' + esc(inp.dataset.k) + '" aria-label="Clear the filter" title="Clear the filter (Esc)">' + ic('x') + '</button>');
     const empty = inp.value && $('list') && $('list').querySelector('.empty'); if (empty && !empty.querySelector('[data-a="lf-clear"]')) empty.insertAdjacentHTML('beforeend', '<div style="margin-top:10px"><button class="btn sm" data-a="lf-clear" data-k="' + esc(inp.dataset.k) + '">Clear the filter</button></div>');
   }
-  paintTop(); paintOffline(); paintWake();
+  paintTop(); paintOffline(); paintWake(); paintCrumbs(); paintChanged(); paintFresh();
 }
 const scroller = () => (isWide() ? $('main') : document.scrollingElement || document.documentElement);
 function paintTop() { let b = $('totop'); if (!b) { b = document.createElement('button'); b.id = 'totop'; b.dataset.a = 'to-top'; b.setAttribute('aria-label', 'Back to the top'); b.innerHTML = ic('next'); b.hidden = true; document.body.appendChild(b); } const s = scroller(); b.hidden = !(s && s.scrollTop > 1400); }
@@ -229,3 +230,23 @@ ACT['autobk-restore'] = async (el) => { const text = await DISK.kvGet('autoBk:' 
 // ---------- the same truck model at other customers: who else runs one ----------
 SECTIONS.truck.push((t) => { const key = (x) => [x.f.make, x.f.model].filter(Boolean).join(' ').toLowerCase().replace(/[^a-z0-9]/g, ''), k = key(t); if (k.length < 3) return ''; const byCo = new Map(); for (const o of DB.all('truck')) { if (o.id === t.id || !o.f.company || o.f.company === t.f.company || key(o) !== k || !DB.get(o.f.company)) continue; byCo.set(o.f.company, (byCo.get(o.f.company) || 0) + 1); }
   const rows = [...byCo].sort((a, b) => b[1] - a[1]).slice(0, 8); return rows.length ? '<section class="col" style="gap:8px"><h2>Who else runs a ' + esc([t.f.make, t.f.model].filter(Boolean).join(' ')) + '</h2><div class="list">' + rows.map(([id, n]) => row('company', id, coName(id), n + (n === 1 ? ' truck' : ' trucks') + ' of this model', '', kico('company'))).join('') + '</div><div class="muted small">' + byCo.size + (byCo.size === 1 ? ' other customer' : ' other customers') + '. What sells for this truck may sell to them.</div></section>' : ''; });
+
+// ---------- where you are, on PC: the records you came through, each one a click back ----------
+function paintCrumbs() { const d = $('detail'); if (!d || !isWide() || !S.sel || !S.stack.length || d.querySelector('.crumbs')) return; const path = S.stack.slice(-3).map((x, i, a) => { const r = x.id && DB.get(x.id); return r ? '<button class="btn sm quiet" data-a="crumb" data-n="' + (a.length - i) + '">' + esc(titleOf(r).slice(0, 28)) + '</button><span class="muted">\u203A</span>' : ''; }).join(''); if (path) (d.querySelector('.col') || d).insertAdjacentHTML('afterbegin', '<div class="crumbs bar">' + path + '<span class="muted small">' + esc((TYPE_LABEL[S.sel.t] || '').toLowerCase()) + '</span></div>'); }
+ACT.crumb = (el) => { let n = +el.dataset.n; while (n-- > 0 && S.stack.length) S.sel = S.stack.pop(); pushHist(); render(); };
+
+// ---------- when a record last changed, and on which device ----------
+function paintChanged() { const d = $('detail'); if (!d || !S.sel || d.querySelector('.changed')) return; const r = S.sel.id && DB.get(S.sel.id); if (!r || !r.m) return; let best = ''; for (const k in r.m) if (r.m[k] > best) best = r.m[k]; const m = /^([0-9a-z]{9})\.[0-9a-z]{3}\.(.+)$/.exec(best); if (!m) return; const ms = parseInt(m[1], 36); if (!(ms > 1e12)) return;
+  const dev = m[2], where = dev === 'notion' ? 'from Notion' : /^pc/.test(dev) ? 'on the PC' : /^phone/.test(dev) ? 'on the phone' : ''; (d.querySelector('.col') || d).insertAdjacentHTML('beforeend', '<div class="changed muted small">Last changed ' + esc(ago(ms)) + (where ? ' ' + where : '') + '.</div>'); }
+
+// ---------- a dot on a screen's tab when sync has brought something new for it ----------
+const FRESH = new Set(), TYPE_TAB = { company: 'customers', contact: 'customers', truck: 'customers', part: 'parts', invoice: 'invoices', line: 'invoices', quote: 'quotes', note: 'notes', activity: 'follow', core: 'cores', stop: 'stops' };
+function noteFresh(r) { const tab = r.t === 'misc' ? (/knowledge/i.test(r.f.db || '') ? 'knowledge' : /deal/i.test(r.f.db || '') ? 'deals' : '') : TYPE_TAB[r.t]; if (tab && tab !== S.tab && !FRESH.has(tab)) { FRESH.add(tab); clearTimeout(noteFresh.t); noteFresh.t = setTimeout(paintFresh, 400); } }
+function paintFresh() { FRESH.delete(S.tab); for (const b of document.querySelectorAll('[data-a="go"][data-tab]')) b.classList.toggle('fresh', FRESH.has(b.dataset.tab)); const more = document.querySelector('#tabs [data-tab="more"]'); if (more) more.classList.toggle('fresh', [...FRESH].some((t) => !document.querySelector('#tabs [data-tab="' + t + '"]'))); }
+
+// ---------- a note that turns out to be a task, or something worth keeping ----------
+Object.assign(ACT, {
+  'note-more': (el) => { const n = DB.get(el.dataset.id); if (!n) return; sheet('Make this note into', '<div class="muted">' + esc(String(n.f.text || '').slice(0, 140)) + '</div><div class="tiles"><button class="tile" data-a="note-fu" data-id="' + n.id + '" data-n="1">' + ic('follow') + 'A follow-up tomorrow</button><button class="tile" data-a="note-fu" data-id="' + n.id + '" data-n="7">' + ic('follow') + 'A follow-up in a week</button><button class="tile" data-a="note-know" data-id="' + n.id + '">' + ic('book') + 'A knowledge page</button></div><div class="muted small">The note itself stays; it is marked done when it becomes a follow-up.</div>'); },
+  'note-fu': (el) => { const n = DB.get(el.dataset.id); if (!n) return; const to = shiftDate(today(), +el.dataset.n), a = DB.put('activity', null, { type: 'Task', text: n.f.text || '', company: n.f.company || '', date: today(), followUp: to }); DB.put('note', n.id, { done: true }); closeSheet(); render(); toast('Follow-up set for ' + relDay(to), () => { DB.del(a.id); DB.put('note', n.id, { done: false }); render(); }); },
+  'note-know': (el) => { const n = DB.get(el.dataset.id); if (!n) return; const lines = String(n.f.text || '').split('\n'), name = (lines[0] || 'Note').slice(0, 80), r = DB.put('misc', null, { db: dbNameFor(/knowledge/i, 'Industry Knowledge'), name, notes: lines.length > 1 ? lines.slice(1).join('\n').trim() : String(n.f.text || '') }); closeSheet(); S.tab = 'knowledge'; openRec('misc', r.id); toast('Knowledge page made from the note', () => { DB.del(r.id); render(); }); },
+});
