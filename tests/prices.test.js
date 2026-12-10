@@ -70,7 +70,7 @@ const firstBlock = (async () => {
   });
   let sum = await X.lookupPart('ZX-4410', false);
   assert.equal(sum.n, 2); assert.equal(sum.confirmed, true); assert.equal(sum.med, 92); assert.ok(asked.includes('browse guarded.example'));
-  const after = db.get(part.id).f; assert.deepEqual([after.desc, after.brand, after.category], ['Haldex ZX-4410 Slack Adjuster 5.5in', 'Haldex', 'Slack Adjusters']); assert.deepEqual(after.webFilled.sort(), ['brand', 'category', 'desc']);
+  const after = db.get(part.id).f; assert.deepEqual([after.desc, after.brand, after.category], ['Slack Adjuster 5.5in', 'Haldex', 'Slack Adjusters']); assert.deepEqual(after.webFilled.sort(), ['brand', 'category', 'desc']);
   assert.equal(X.priceRec('ZX-4410').f.web.image, 'https://img.example/zx4410.jpg'); assert.match(X.priceVerdict('ZX-4410').word, /above online/); assert.deepEqual(X.lookupQueue('new'), []);
   asked.length = 0; await X.lookupPart('ZX-4410', false); assert.ok(!asked.includes('web guarded.example'));       // it remembers that shop needs the browser
   db.put('part', part.id, { desc: 'My own words' }); await X.lookupPart('ZX-4410', false); assert.equal(db.get(part.id).f.desc, 'My own words');
@@ -206,5 +206,8 @@ const secondBlock = (async () => {
     r = await X.shopSite('Thin2', 'thin2.example', 'LF14000NN'); assert.equal(r.offers[0].unit, 44.1);                                                                              // the other product file, prices in dollars
     r = await X.shopSite('Thin', 'thin.example', 'LF9999'); assert.equal(r.state, 'not listed'); }
   assert.equal(X.vinOk('1M8GDM9AXKP042788'), true); assert.equal(X.vinOk('1M8GDM9A1KP042788'), false); assert.equal(X.vinOk('SHORT'), null); assert.equal(X.vinOk('1M8GDM9AXKP04278O'), false);
+  assert.equal(X.tidyName('Fleetguard LF14000NN Nanonet Oil Filter', 'LF14000NN', 'Fleetguard'), 'Nanonet Oil Filter'); assert.equal(X.tidyName('Genuine Cummins 5679573 - Crankcase Breather Element', '5679573', 'Cummins'), 'Crankcase Breather Element'); assert.equal(X.tidyName('Slack adjuster, automatic 5.5in (R955320)', 'R955320', ''), 'Slack adjuster, automatic 5.5in'); assert.equal(X.tidyName('LF14000NN', 'LF14000NN', 'Fleetguard'), ''); assert.equal(X.tidyName('K129-387-08 45 degree elbow', 'K12938708', ''), '45 degree elbow');
+  { X.setHost({ web: async (u) => /recallsByVehicle/.test(u) ? { status: 200, text: JSON.stringify({ Count: 2, results: [{ NHTSACampaignNumber: '22V123000', Component: 'STEERING:GEAR BOX', Summary: 'The steering gear may leak.', Remedy: 'Dealers will replace the gear.', ReportReceivedDate: '02/03/2022' }, { NHTSACampaignNumber: '23V456000', Component: 'SERVICE BRAKES, AIR', Summary: 'A valve may stick.', Remedy: 'Dealers will replace the valve.' }] }) } : { status: 404, text: '' }, sleep: async () => {} });
+    const rc = await X.recallsFor('Kenworth', 'T680 Next Gen', '2022'); assert.equal(rc.n, 2); assert.equal(rc.list[0].id, '23V456000'); assert.equal(rc.for, '2022 Kenworth T680'); assert.match(rc.list[1].fix, /replace the gear/); assert.equal(await X.recallsFor('', 'T680', 2022), null); }
   ok('ECAT: a printed or pasted parts list is read, kept once on the truck, and found by searching the truck model');
 })().catch((e) => { console.error(e); process.exit(1); });

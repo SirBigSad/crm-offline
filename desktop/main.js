@@ -157,6 +157,7 @@ function smoke() {
       // whether live shops answer. A build machine is turned away more often than a home or shop connection.
       try {
         const page = await js('window.CRMHost.browse("https://example.com/").then(function (r) { return r.status + " " + /Example Domain/.test(r.text); })'); console.log('PROBE hidden browser on example.com: ' + page);
+        console.log('PROBE recalls: ' + await js('window.__recallCheck("KENWORTH", "T680", 2022).catch(function (e) { return "error: " + (e && e.message || e); })'));
         console.log('PROBE VIN: ' + await js('window.__vinCheck("1XKYD49X5NJ481207").catch(function (e) { return "error: " + (e && e.message || e); })'));
         for (const [pn, deep] of [['LF14000NN', false], ['5679573CUM', false], ['PF7930', true]]) console.log('PROBE ' + pn + ': ' + await js('window.__lookupCheck("' + pn + '", ' + deep + ').catch(function (e) { return "error: " + (e && e.message || e); })'));
         for (const [m, t] of [['Kenworth T680', 'cabin air filter'], ['Freightliner Cascadia', 'brake chamber'], ['Peterbilt 579', 'headlight assembly'], ['Volvo VNL', 'oil filter']]) console.log('PROBE ' + m + ' ' + t + ': ' + await js('window.__discoverCheck("' + m + '", "' + t + '").catch(function (e) { return "error: " + (e && e.message || e); })'));

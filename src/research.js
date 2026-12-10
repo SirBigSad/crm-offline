@@ -186,8 +186,23 @@ async function decodeVin(vin) {
 async function fillTruck(id) {
   const t = DB.get(id); if (!t || !t.f.vin) return null; const d = await decodeVin(t.f.vin); if (!d) return null;
   const patch = { vinInfo: d, vinAt: Date.now() }; for (const k of ['year', 'make', 'model', 'engine']) if (!t.f[k] && d[k]) patch[k] = d[k];
-  DB.put('truck', id, patch); return d;
+  DB.put('truck', id, patch);
+  try { const now = DB.get(id).f, rc = await recallsFor(now.make || d.make, d.model || now.model, now.year || d.year); if (rc) DB.put('truck', id, { recalls: rc }); } catch (_) {}
+  return d;
 }
+// Safety recalls on record with NHTSA for a year, make and model. This is every recall for that model year, not a check of one VIN: whether a given truck had the work done is something only the dealer system knows.
+async function recallsFor(make, model, year) {
+  make = String(make || '').trim(); model = String(model || '').trim().split(/\s+/)[0]; year = parseInt(year, 10); if (!make || !model || !(year > 1980)) return null;
+  const r = await politeGet('https://api.nhtsa.gov/recalls/recallsByVehicle?make=' + encodeURIComponent(make) + '&model=' + encodeURIComponent(model) + '&modelYear=' + year, false, true); let o; try { o = JSON.parse(r.text); } catch (_) { return null; } const rs = o && (o.results || o.Results); if (!Array.isArray(rs)) return null;
+  const list = rs.map((x) => ({ id: String(x.NHTSACampaignNumber || ''), part: String(x.Component || '').replace(/\s+/g, ' ').trim().slice(0, 90), text: String(x.Summary || '').replace(/\s+/g, ' ').trim().slice(0, 320), fix: String(x.Remedy || '').replace(/\s+/g, ' ').trim().slice(0, 240), date: String(x.ReportReceivedDate || '').slice(0, 10) })).filter((x) => x.id).sort((a, b) => b.id.localeCompare(a.id));
+  return { at: Date.now(), n: list.length, for: year + ' ' + make + ' ' + model, list: list.slice(0, 15) };
+}
+// a shop's listing title as a description: the maker and the number are already their own fields, so they are taken off the front
+function tidyName(name, pn, brand) { let s = String(name || '').replace(/\s+/g, ' ').trim(); if (!s) return ''; const esc2 = (x) => String(x).replace(/[.*+?^${}()|[\]\\]/g, '\\$&'), num2 = normPn(pn).split('').map(esc2).join('[-\\s./]?');
+  if (!num2) return s;
+  for (let i = 0; i < 3; i++) { const b = String(brand || '').trim(); if (b) s = s.replace(new RegExp('^(genuine\\s+|oem\\s+|new\\s+)?' + esc2(b) + '(?![A-Za-z0-9])[\\s,:|-]*', 'i'), ''); s = s.replace(new RegExp('^(?:part\\s*(?:no\\.?|number|#)\\s*)?' + num2 + '(?![A-Za-z0-9])[\\s,:|-]*', 'i'), ''); }
+  s = s.replace(new RegExp('[\\s,:|(-]+' + num2 + '\\)?\\s*$', 'i'), '').replace(/^[\s,:|-]+|[\s,:|-]+$/g, '').trim();
+  return s.length >= 4 ? s.charAt(0).toUpperCase() + s.slice(1) : ''; }
 // trucks with a VIN that has never been read, a few at a time
 async function fillTrucks(max) { let n = 0; for (const t of DB.all('truck')) { if (n >= (max || 15)) break; if (!t.f.vin || t.f.vinAt || String(t.f.vin).replace(/[^A-Za-z0-9]/g, '').length !== 17 || Store.isSample(t.id)) continue; try { if (!(await fillTruck(t.id))) DB.put('truck', t.id, { vinAt: Date.now() }); } catch (_) {} n++; } return n; }
 async function shopSearch(host, q, limit) { const r = await politeGet('https://' + host + '/search/suggest.json?q=' + encodeURIComponent(q) + '&resources[type]=product&resources[limit]=' + (limit || 6), false, true); try { const ps = JSON.parse(r.text).resources.results.products; return Array.isArray(ps) ? ps : null; } catch (_) { return null; } }
