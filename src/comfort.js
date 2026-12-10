@@ -3,6 +3,7 @@ let LOOK = { size: 1, hc: false, dense: false, zebra: false }, SEEN_BUILD = '';
 const BUILD_NO = '__BUILD__';
 // what changed lately, newest first: shown once after an update
 const WHATS_NEW = [
+  'Research goes deeper: a looked-up part now gets its specifications, cross-references and what it fits from the shop\'s own page, and a cleaner description. A truck shows the recalls on record for its model year.',
   'A page listing everything the app can do: Insights, Everything this app can do. Also under Settings and the PC Help menu.',
   'On a wide PC window, Keep beside holds one record open at the side while you look at another. Photos taken on mobile data upload smaller.',
   'Each customer reopens on the tab you left. A won quote with no invoice yet is marked. A second notice no longer hides an Undo. The phone held sideways gives more room to the page.',

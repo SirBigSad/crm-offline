@@ -171,6 +171,8 @@ async function lookupPart(pn, deep, onStep) {
   const sum = priceSummary(sites), old = priceRec(pn), hist = ((old && old.f.hist) || []).slice(-11); if (sum.n && sum.confirmed) hist.push([Date.now(), sum.med, sum.low]);
   const infos = sites.map((s) => s.info).filter(Boolean).sort((a, b) => (b.sure ? 1 : 0) - (a.sure ? 1 : 0) || b.desc.length - a.desc.length), info = infos[0] || null;
   const R = mergeResearch(infos.map((i) => i.more));
+  // a cross-reference is another maker's number: not this part's own number under another spelling, and not the same number twice with and without a dealer ending
+  { const own = new Set([normPn(pn), alt ? normPn(alt.base) : ''].filter(Boolean)), keys = new Set(R.xrefs.map(normPn)); R.xrefs = R.xrefs.filter((x) => { const k = normPn(x); if (own.has(k)) return false; const d = dealerBase(x); return !(d && (keys.has(normPn(d.base)) || own.has(normPn(d.base)))); }); }
   // a part nobody lists is not asked about every week: after two empty checks it waits a month (a refused search is not an empty check)
   const miss = sum.n ? 0 : num(old && old.f.miss) + (refused ? 0 : 1);
   DB.put('price', 'price-' + normPn(pn), { pn: part ? part.f.pn : pn, at: Date.now(), n: sum.n, low: sum.low || '', med: sum.med || '', high: sum.high || '', solid: !!sum.solid, confirmed: !!sum.confirmed, per: sum.per, sites: sites.map((s) => ({ site: s.site, state: s.state, offers: s.offers.slice(0, 2) })), hist, web: info ? Object.assign({ name: info.name, brand: info.brand, desc: info.desc, category: info.category, image: info.image }, R) : (old && old.f.web) || '', searched, miss, via: alt && (sum.per || []).some((x) => x.alt) ? alt.brand + ' ' + alt.base : '' });
