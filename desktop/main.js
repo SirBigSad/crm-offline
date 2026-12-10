@@ -167,9 +167,9 @@ function blazeOpen() {
 // text now on screen to the app, which files it on the part.
 let paccar = null;
 const PACCAR_HOST = /(^|\.)paccar\.(net|com)$/i;
-function paccarOpen() {
-  if (paccar && !paccar.isDestroyed()) { paccar.show(); paccar.focus(); return; }
-  paccar = new BrowserWindow({ width: 1280, height: 900, title: 'PACCAR Parts', icon: path.join(__dirname, 'icon.png'), webPreferences: { partition: 'persist:paccar', sandbox: true, contextIsolation: true, nodeIntegration: false } });
+function paccarOpen(hidden) {
+  if (paccar && !paccar.isDestroyed()) { if (!hidden) { paccar.show(); paccar.focus(); } return; }
+  paccar = new BrowserWindow({ width: 1280, height: 900, show: !hidden, title: 'PACCAR Parts', icon: path.join(__dirname, 'icon.png'), webPreferences: { partition: 'persist:paccar', sandbox: true, contextIsolation: true, nodeIntegration: false } });
   paccar.setMenu(Menu.buildFromTemplate([
     { label: 'Read this page into CRM', click: async () => {
       let text = ''; for (const f of paccar.webContents.mainFrame.framesInSubtree) { try { text += '\n' + await f.executeJavaScript('document.body ? document.body.innerText : ""', true); } catch (e) {} }
@@ -177,17 +177,55 @@ function paccarOpen() {
       if (win && !win.isDestroyed()) { win.webContents.executeJavaScript('window.__textIn && window.__textIn(' + JSON.stringify(text.slice(0, 200000)) + ')').catch(() => {}); win.show(); win.focus(); }
     } },
     { label: 'Paste part number', click: () => paccar.webContents.paste() },
+    { label: 'Describe this page (copy for Claude)', click: async () => { const { clipboard } = require('electron'), out = { frames: [] }; for (const f of paccar.webContents.mainFrame.framesInSubtree) { try { out.frames.push(await f.executeJavaScript(DESCRIBE, true)); } catch (e) { out.frames.push({ could_not_read: String(e && e.message || e).slice(0, 80) }); } } clipboard.writeText(('PACCAR PAGE LAYOUT (names and numbers blanked)\n' + JSON.stringify(out, null, 1)).slice(0, 400000)); dialog.showMessageBox(paccar, { type: 'info', message: 'Copied', detail: 'The layout of this page is on the clipboard, with names and numbers replaced by A and 9. Look it over, then paste it to Claude.' }); } },
     { label: 'Back', click: () => { if (paccar.webContents.canGoBack()) paccar.webContents.goBack(); } },
     { label: 'Reload', click: () => paccar.webContents.reload() },
-    { label: 'Sign out and forget', click: async () => { await paccar.webContents.session.clearStorageData(); paccar.close(); } },
+    { label: 'Sign out and forget', click: async () => { await paccar.webContents.session.clearStorageData(); paccar.destroy(); } },
   ]));
   const inside = (to) => { try { const u = new URL(to); return u.protocol === 'https:' && PACCAR_HOST.test(u.hostname); } catch (e) { return false; } };
   paccar.webContents.setWindowOpenHandler(({ url: to }) => inside(to) ? { action: 'allow' } : { action: 'deny' });
   paccar.webContents.on('will-navigate', (e, to) => { if (!inside(to)) e.preventDefault(); });
+  paccar.on('close', (e) => { if (!quitting && win && !win.isDestroyed()) { e.preventDefault(); paccar.hide(); } });   // closing only hides it, so the sign-in and the page stay ready for the next lookup
   paccar.on('closed', () => { paccar = null; });
   paccar.loadURL('https://pol.lob.paccar.net/presto/presto').catch(() => {});
 }
 ipcMain.on('paccar-open', () => paccarOpen());
+// One part looked up from start to finish in that window: sign in if the page asks (with the login the user saved in the app),
+// type the number, read the answer, open Exception for the "use instead" note, and come back. One part per request, on demand.
+const PC_STATE = function () { const vis = (e) => !!(e && e.offsetParent !== null && !e.disabled), t = document.body ? document.body.innerText : ''; return { login: [...document.querySelectorAll('input[type=password]')].some(vis), inquiry: /PRICE AND AVAILABILITY INQUIRY/i.test(t), note: /ADDITIONAL DESCRIPTION/i.test(t) && !/PDC\s+AVAILABILITY/i.test(t), text: t.slice(0, 150000) }; };
+const PC_SET = 'const setv = (el, v) => { const d = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value"); d.set.call(el, v); el.dispatchEvent(new Event("input", { bubbles: true })); el.dispatchEvent(new Event("change", { bubbles: true })); }; const vis = (e) => !!(e && e.offsetParent !== null && !e.disabled);';
+const PC_LOGIN = function (user, pass) { const pw = [...document.querySelectorAll('input[type=password]')].find(vis); if (!pw) return false; const form = pw.form || document; const un = form.querySelector('#userNameInput, input[type=email], input[name*=user i], input[name*=login i], input[type=text]'); if (un && vis(un)) setv(un, user); setv(pw, pass); const go = form.querySelector('#submitButton, button[type=submit], input[type=submit]') || [...form.querySelectorAll('button, input[type=button], span[role=button], a')].find((b) => /^(sign in|log ?in|submit|next)$/i.test((b.innerText || b.value || '').trim())); if (go) go.click(); else if (pw.form) pw.form.submit(); return true; };
+const PC_ASK = function (pn) { const inputs = [...document.querySelectorAll('input[type=text], input:not([type])')].filter(vis); if (!inputs.length || !/PRICE AND AVAILABILITY INQUIRY/i.test(document.body.innerText)) return ''; const near = (el) => { let n = el; for (let i = 0; i < 4 && n; i++) { n = n.parentElement; if (n && /Part Number/i.test(n.innerText || '') && (n.innerText || '').length < 400) return true; } return false; }; const box = inputs.find(near) || inputs[0]; box.focus(); setv(box, pn); const form = box.form || document; const isGo = (b) => /^submit$/i.test((b.innerText || b.value || '').trim()); const btns = [...form.querySelectorAll('button, input[type=submit], input[type=button], a')].filter(vis); const go = btns.find(isGo) || [...document.querySelectorAll('button, input[type=submit], input[type=button], a')].filter(vis).find(isGo); if (go) { go.click(); return 'clicked'; } box.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', keyCode: 13, bubbles: true })); if (box.form) { box.form.submit(); return 'submitted'; } return 'typed'; };
+const PC_CLICK = function (label) { const want = String(label).toLowerCase(); const b = [...document.querySelectorAll('button, input[type=button], input[type=submit], a, [role=button]')].filter(vis).find((x) => (x.innerText || x.value || '').replace(/\s+/g, ' ').trim().toLowerCase() === want); if (!b) return false; b.click(); return true; };
+let pcBusy = Promise.resolve();
+async function paccarLookup(pn, creds) {
+  paccarOpen(true); const wc = paccar.webContents, nap = (ms) => new Promise((r) => setTimeout(r, ms));
+  const inFrames = async (fn, args) => { const out = []; for (const f of wc.mainFrame.framesInSubtree) { try { out.push(await f.executeJavaScript('(() => { ' + PC_SET + ' return (' + fn.toString() + ')(' + (args || []).map((a) => JSON.stringify(a)).join(',') + '); })()', true)); } catch (e) {} } return out; };
+  const state = async () => { const all = await inFrames(PC_STATE); return { login: all.some((x) => x && x.login), inquiry: all.some((x) => x && x.inquiry), note: all.some((x) => x && x.note), text: all.map((x) => (x && x.text) || '').join('\n') }; };
+  const show = (step, text) => { paccar.show(); paccar.focus(); return { ok: false, step, text: text || '' }; };
+  const flat = (x) => String(x || '').replace(/[^a-z0-9]/gi, '').toUpperCase();
+  let s, loginAt = 0, reloaded = false; const t0 = Date.now();
+  for (;;) {
+    s = await state();
+    if (s.inquiry && !s.login) break;
+    if (s.login) { if (!creds || !creds.user || !creds.pass) return show('Sign in to PACCAR in the window that opened, then press Look up in PACCAR again. Saving a PACCAR login in the app lets it sign in by itself.'); if (!loginAt) { await inFrames(PC_LOGIN, [creds.user, creds.pass]); loginAt = Date.now(); } else if (Date.now() - loginAt > 15000) return show('PACCAR did not take the saved sign-in, or it is asking for something more. Finish signing in in the window, then try again.'); }
+    else if (s.note) { await inFrames(PC_CLICK, ['PREVIOUS']); await nap(1200); }
+    else if (!reloaded && !wc.isLoading() && Date.now() - t0 > 12000) { reloaded = true; wc.loadURL('https://pol.lob.paccar.net/presto/presto').catch(() => {}); }
+    if (Date.now() - t0 > 60000) return show('The price and availability page did not come up. Open it in the window, then press Look up in PACCAR again.');
+    await nap(700);
+  }
+  const asked = (await inFrames(PC_ASK, [pn])).find(Boolean); if (!asked) return show('The part number box was not found on the page. Use Describe this page in the window\'s menu and send it to Claude.');
+  await nap(1200); let text = ''; const t1 = Date.now();
+  for (;;) { s = await state(); if (!wc.isLoading() && s.inquiry && flat(s.text).includes(flat(pn)) && /VMRS|PDC\s+AVAILABILITY/i.test(s.text)) { text = s.text; break; } if (Date.now() - t1 > 25000) return { ok: false, step: 'PACCAR did not show ' + pn + '. It may not know that number.', text: s.text }; await nap(500); }
+  // the Exception page holds the "use instead" note; not every part has one
+  let note = '';
+  if ((await inFrames(PC_CLICK, ['Exception'])).some(Boolean)) {
+    const t2 = Date.now(); for (;;) { await nap(500); s = await state(); if (s.note) { note = s.text; break; } if (Date.now() - t2 > 10000) break; }
+    if (note) { if (!(await inFrames(PC_CLICK, ['PREVIOUS'])).some(Boolean) && wc.canGoBack()) wc.goBack(); const t3 = Date.now(); for (;;) { await nap(500); s = await state(); if (s.inquiry || Date.now() - t3 > 10000) break; } }
+  }
+  return { ok: true, text, note };
+}
+ipcMain.handle('paccar-lookup', (e, pn, creds) => { const run = pcBusy.then(() => paccarLookup(String(pn || '').trim(), creds || null)).catch((err) => ({ ok: false, step: String(err && err.message || err) })); pcBusy = run.then(() => {}, () => {}); return run; });
 ipcMain.handle('save-file', async (e, name, text) => {
   const ext = (path.extname(name) || '.json').slice(1);
   const r = await dialog.showSaveDialog(win, { title: 'Save', defaultPath: path.join(cfg.saveDir || app.getPath('documents'), name), filters: [{ name: ext.toUpperCase(), extensions: [ext] }] });

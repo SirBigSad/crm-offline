@@ -76,15 +76,33 @@ if (typeof DETAIL !== 'undefined') {
   const prev = DETAIL.part;
   DETAIL.part = (p) => { const html = prev(p), block = paccarBlock(p) || '<section class="col" style="gap:8px"><h2>PACCAR</h2><div class="muted">Nothing read from PACCAR for this part yet.</div><div class="row-btns"><button class="btn sm" data-a="paccar-open" data-pn="' + esc(p.f.pn || '') + '">Look up in PACCAR</button><button class="btn sm" data-a="paccar-paste">Paste a PACCAR page</button></div></section>', mark = '<section class="col" style="gap:8px"><h2>Who buys it</h2>', i = html.indexOf(mark); return i < 0 ? html + block : html.slice(0, i) + block + html.slice(i); };
 }
+// On the PC the whole lookup runs by itself in the PACCAR window: sign in if asked, type the number, read the answer and the
+// Exception note. When PACCAR names a part to use instead, that part is looked up too, so the answer says where the replacement is.
+let _pcLogin = null, _pcRunning = false;
+async function paccarLogin() { if (!_pcLogin) { try { _pcLogin = (await DISK.kvGet('paccar')) || {}; } catch (_) { _pcLogin = {}; } } return _pcLogin; }
+function paccarCanAuto() { return !!(HOST && HOST.paccarLookup); }
+async function paccarOne(pn) { const r = await HOST.paccarLookup(pn, await paccarLogin()); if (!r || !r.ok) return { err: (r && r.step) || 'PACCAR did not answer.' }; const got = paccarTake(r.text); if (!got) return { err: 'PACCAR answered, but not with a page the app can read. Use Describe this page in the PACCAR window and send it to Claude.' }; if (r.note) paccarTake(r.note); return { part: DB.get(got.part.id) }; }
+async function paccarAuto(pn) {
+  if (_pcRunning) return toast('A PACCAR lookup is already running'); _pcRunning = true; toast('Asking PACCAR for ' + pn + '\u2026');
+  try {
+    const a = await paccarOne(pn); if (a.err) return toast('PACCAR: ' + a.err);
+    const use = a.part.f.pc && a.part.f.pc.use; let b = null; if (use) { toast(pn + ' says use ' + use + '. Asking PACCAR for that\u2026'); b = await paccarOne(use); }
+    const where = (p) => { const has = ((p.f.pc || {}).pdc || []).filter((e) => e.q > 0); return has.length ? has.map((e) => e.q + ' at ' + e.c).join(', ') : 'no warehouse shows stock'; };
+    openRec('part', a.part.id); toast(use ? pn + ': use ' + use + (b && b.part ? ' (' + where(b.part) + ')' : '') : pn + ': ' + where(a.part));
+  } catch (e) { toast('PACCAR: ' + String(e && e.message || e)); } finally { _pcRunning = false; }
+}
 function paccarDone(got) { if (!got) return toast('That does not look like a PACCAR price and availability page'); const pc = got.part.f.pc || {}, has = (pc.pdc || []).filter((e) => e.q > 0); openRec('part', got.part.id); toast(got.part.f.pn + (pc.use ? ': use ' + pc.use : has.length ? ': ' + has.map((e) => e.q + ' at ' + e.c).join(', ') : got.r.kind === 'note' ? ': note saved' : ': no warehouse shows stock')); }
 Object.assign(ACT, {
-  'paccar-open': (el) => { const pn = el.dataset.pn || ''; if (pn) copyText(pn, pn + ' copied. Paste it into PACCAR.'); if (HOST && HOST.paccar) HOST.paccar(); else window.open(PACCAR_URL, '_blank', 'noopener'); },
+  'paccar-open': (el) => { const pn = el.dataset.pn || ''; if (pn && paccarCanAuto()) return paccarAuto(pn); if (pn) copyText(pn, pn + ' copied. Paste it into PACCAR.'); if (HOST && HOST.paccar) HOST.paccar(); else window.open(PACCAR_URL, '_blank', 'noopener'); },
+  'paccar-window': () => { if (HOST && HOST.paccar) HOST.paccar(); else window.open(PACCAR_URL, '_blank', 'noopener'); },
+  'paccar-login': async () => { const cur = await paccarLogin(); sheet('PACCAR login', '<div class="muted">With a login saved, Look up in PACCAR signs in by itself when PACCAR asks. Leave both empty to sign in yourself in the PACCAR window. Kept on this device only: not synced, not in backups.</div>' + field({ k: 'user', label: 'PACCAR username' }, cur.user || '') + field({ k: 'pass', label: 'Password', type: 'password' }, cur.pass || ''), { onSave: (v) => { _pcLogin = { user: (v.user || '').trim(), pass: v.pass || '' }; DISK.kvSet('paccar', _pcLogin); closeSheet(); renderMain(); toast(_pcLogin.user ? 'PACCAR login saved on this device' : 'PACCAR login cleared'); } }); },
+  'paccar-ask': () => sheet('Look up in PACCAR', field({ k: 'pn', label: 'Part number' }, ''), { saveLabel: 'Look up', onSave: (v) => { const pn = (v.pn || '').trim(); if (!pn) return 'Type a part number'; closeSheet(); if (paccarCanAuto()) paccarAuto(pn); else { copyText(pn, pn + ' copied. Paste it into PACCAR.'); ACT['paccar-window'](); } } }),
   'paccar-paste': () => sheet('Paste a PACCAR page', '<div class="muted">On the PACCAR price and availability page (or its Exception page), select everything, copy it, and paste it here. On the phone you can also select the page text and share it to this app.</div>' + field({ k: 'text', label: 'Copied page', type: 'textarea' }, ''), { saveLabel: 'Read it', onSave: (v) => { const got = paccarTake(v.text); if (!got) return 'That does not look like a PACCAR price and availability page'; closeSheet(); paccarDone(got); } }),
 });
-TOOL.paccar = () => '<div class="muted">Look a part up in PACCAR Parts yourself, then hand the page to the app. It keeps what PACCAR says on the part: its status, the part to use instead, which warehouses have it and the prices shown.</div>' +
-  '<ol class="muted"><li>Tap Look up in PACCAR on a part. The number is copied and PACCAR opens; sign in as usual and paste the number.</li><li>For a part marked NSP or NSS, also open Exception to see what to use instead.</li><li>Bring the page back: select all and copy, then Paste a PACCAR page. On the phone, select the text and share it to this app. On the PC, the PACCAR window has Read this page.</li></ol>' +
-  '<div class="row-btns"><button class="btn ink" data-a="paccar-open">Open PACCAR</button><button class="btn" data-a="paccar-paste">Paste a PACCAR page</button></div>' +
-  '<div class="muted small">' + DB.all('part').filter((p) => p.f.pcAt).length + ' parts have a PACCAR reading. The app does not sign in to PACCAR or look anything up there by itself.</div>';
+TOOL.paccar = () => (paccarCanAuto()
+  ? '<div class="muted">On this PC, Look up in PACCAR does the whole thing: it signs in if PACCAR asks, types the number, reads the answer and the Exception note, and when PACCAR says to use another part it looks that one up too. One part at a time, when you ask.</div><div class="row-btns"><button class="btn ink" data-a="paccar-ask">Look up a part number</button><button class="btn" data-a="paccar-login">PACCAR login</button><button class="btn" data-a="paccar-window">Show the PACCAR window</button><button class="btn" data-a="paccar-paste">Paste a PACCAR page</button></div>'
+  : '<div class="muted">Look a part up in PACCAR Parts yourself, then hand the page to the app: select the page text and share it to this app, or copy it and use Paste a PACCAR page. The lookup that runs by itself is on the PC app; what it reads syncs to the phone.</div><div class="row-btns"><button class="btn ink" data-a="paccar-window">Open PACCAR</button><button class="btn" data-a="paccar-paste">Paste a PACCAR page</button></div>') +
+  '<div class="muted small">' + DB.all('part').filter((p) => p.f.pcAt).length + ' parts have a PACCAR reading. The app never sweeps PACCAR in the background.</div>';
 { const g = TOOL_GROUPS[2][1], row = ['paccar', 'PACCAR lookup', 'Supersessions and which warehouses have a part, read from a PACCAR page you open', 'part', 'search']; g.push(row); TOOL_BY_ID.paccar = row; }
 // text shared to the app, or read from the PC's PACCAR window: a PACCAR page is filed on its part; anything else stays a note as before
 // (whoever sets the handler, before or after this runs, ends up behind the PACCAR check)

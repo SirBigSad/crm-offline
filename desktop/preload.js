@@ -15,4 +15,6 @@ window.CRMHost = {
   copy: (text) => { clipboard.writeText(String(text)); return true; },
   // open PACCAR Parts in its own window, where the user signs in themselves and hands a page back with Read this page
   paccar: () => { ipcRenderer.send('paccar-open'); },
+  // look one part up in that window from start to finish and hand back the text of the answer
+  paccarLookup: (pn, creds) => ipcRenderer.invoke('paccar-lookup', pn, creds || null),
 };
