@@ -288,9 +288,9 @@ function modelInQuery(q) {
 }
 let _mpRev = -1, _mp = null;
 function soldByModel() {           // truck model (lower case) -> part key -> times invoiced for a truck of that model
-  if (_mpRev === DB.rev && _mp) return _mp; _mp = new Map(); const byInv = DB.by('line', 'invoice');
+  const mpKey = DB.revOf('invoice', 'line', 'truck', 'part'); if (_mpRev === mpKey && _mp) return _mp; _mp = new Map(); const byInv = DB.by('line', 'invoice');
   for (const i of DB.all('invoice')) { const t = i.f.truck && DB.get(i.f.truck); if (!t || !t.f.model) continue; const key = [t.f.make, t.f.model].filter(Boolean).join(' ').toLowerCase().replace(/\s+/g, ' '); let m = _mp.get(key); if (!m) _mp.set(key, m = new Map()); for (const l of byInv.get(i.id) || []) { if (!l.f.pn || l.f.core) continue; const k = normPn(l.f.pn); if (k.length >= 3) m.set(k, (m.get(k) || 0) + 1); } }
-  _mpRev = DB.rev; return _mp;
+  _mpRev = mpKey; return _mp;
 }
 function modelSearch(q) {
   const m = modelInQuery(q); if (!m) return null; const ml = m.model.toLowerCase(), ix = partIndex(), sold = soldByModel().get(ml) || new Map(), out = new Map();

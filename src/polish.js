@@ -47,7 +47,7 @@ function near(a, b) {           // true when two words differ by one letter, one
 let _fzRev = -1, _fz = null;
 function fuzzySearch(q, limit) {
   const words = String(q || '').toLowerCase().split(/\s+/).filter((w) => w.length >= 4); if (!words.length) return [];
-  if (_fzRev !== DB.rev) { _fz = []; for (const t of ['company', 'part', 'contact']) for (const r of DB.all(t)) { const text = (t === 'part' ? (r.f.desc || '') + ' ' + (r.f.brand || '') : (r.f.name || '') + ' ' + (r.f.city || '')).toLowerCase(), ws = text.match(/[a-z0-9]{4,}/g); if (ws) _fz.push({ r, ws: [...new Set(ws)] }); } _fzRev = DB.rev; }
+  const fzKey = DB.revOf('company', 'part', 'contact'); if (_fzRev !== fzKey) { _fz = []; for (const t of ['company', 'part', 'contact']) for (const r of DB.all(t)) { const text = (t === 'part' ? (r.f.desc || '') + ' ' + (r.f.brand || '') : (r.f.name || '') + ' ' + (r.f.city || '')).toLowerCase(), ws = text.match(/[a-z0-9]{4,}/g); if (ws) _fz.push({ r, ws: [...new Set(ws)] }); } _fzRev = fzKey; }
   const out = []; for (const e of _fz) { if (words.every((w) => e.ws.some((x) => near(w, x.length > w.length + 1 ? x.slice(0, w.length) : x)))) { out.push(e.r); if (out.length >= (limit || 20)) break; } }
   return out;
 }

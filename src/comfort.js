@@ -3,6 +3,7 @@ let LOOK = { size: 1, hc: false, dense: false, zebra: false }, SEEN_BUILD = '';
 const BUILD_NO = '__BUILD__';
 // what changed lately, newest first: shown once after an update
 const WHATS_NEW = [
+  'Faster after every save on large data: editing a note or customer, or a price check landing, no longer rebuilds the invoice and parts indexes.',
   'A new customer or contact can be filled in from pasted text. A failed sync retries by itself. Price checks keep the largest clean picture and show which shop they are asking.',
   'PC: a menu bar with every screen and action, and holding Alt shows the shortcut for each thing. Double-click a detail to edit that field.',
   'Forms point at the field that needs fixing. Logging a visit has one-tap outcomes. Press and hold a tab to reopen the last record you had there.',

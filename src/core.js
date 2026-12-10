@@ -72,7 +72,7 @@ class Store {
     this.clock = new Clock(dev);
     this.recs = new Map(); this.lists = new Map(); this.idx = new Map();
     this.outbox = new Map();          // id -> Set(fields) changed here, not yet uploaded
-    this.toDisk = new Set(); this.timer = null; this.rev = 0;
+    this.toDisk = new Set(); this.timer = null; this.rev = 0; this.tr = {}; this.gen = 0;
     this.onChange = null;
   }
   async load() {
@@ -99,7 +99,7 @@ class Store {
   }
   touch(r, local, fields) {
     this.lists.delete(r.t); for (const k of this.idx.keys()) if (k.startsWith(r.t + '|')) this.idx.delete(k);
-    this.rev++; this.toDisk.add(r.id);
+    this.rev++; this.tr[r.t] = (this.tr[r.t] || 0) + 1; this.toDisk.add(r.id);
     if (local && !Store.isSample(r.id)) { let s = this.outbox.get(r.id); if (!s) this.outbox.set(r.id, s = new Set()); for (const k of fields) s.add(k); }
     if (!this.timer && this.disk) this.timer = setTimeout(() => { this.timer = null; this.flush(); }, 250);
     if (this.onChange) this.onChange(r, local);
@@ -173,11 +173,13 @@ class Store {
   purge(test) {
     const ids = []; for (const r of this.recs.values()) if (test(r)) ids.push(r.id);
     for (const id of ids) { this.recs.delete(id); this.outbox.delete(id); this.toDisk.delete(id); }
-    this.lists.clear(); this.idx.clear(); this.rev++;
+    this.lists.clear(); this.idx.clear(); this.rev++; this.gen++;
     if (this.disk) { this.disk.delRecs(ids); this.saveOutbox(); }
     return ids.length;
   }
-  wipe() { this.recs.clear(); this.lists.clear(); this.idx.clear(); this.outbox.clear(); this.rev++; }
+  wipe() { this.recs.clear(); this.lists.clear(); this.idx.clear(); this.outbox.clear(); this.rev++; this.gen++; }
+  // A stamp that changes only when one of these kinds of record changes. Indexes built from invoices need not be rebuilt because a note was edited or a price check landed.
+  revOf(...types) { let s = this.gen + ':'; for (const t of types) s += (this.tr[t] || 0) + '.'; return s; }
 }
 
 // ---------- Disk: IndexedDB, with an in-memory stand-in ----------

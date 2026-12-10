@@ -102,7 +102,7 @@ SCREENS.customers = () => {
 };
 let _upRev = -1, _up = null;
 function usualParts(coId) {
-  if (_upRev !== DB.rev) { _up = new Map(); for (const [k, a] of partIndex().sold) for (const s of a) { if (!s.company) continue; let m = _up.get(s.company); if (!m) _up.set(s.company, m = new Map()); let e = m.get(k); if (!e) m.set(k, e = { k, n: 0, qty: 0, last: '', price: 0, desc: s.desc }); e.n++; e.qty += s.qty; if (s.date > e.last) { e.last = s.date; e.price = s.price; } } _upRev = DB.rev; }
+  const upKey = DB.revOf('part', 'line', 'invoice'); if (_upRev !== upKey) { _up = new Map(); for (const [k, a] of partIndex().sold) for (const s of a) { if (!s.company) continue; let m = _up.get(s.company); if (!m) _up.set(s.company, m = new Map()); let e = m.get(k); if (!e) m.set(k, e = { k, n: 0, qty: 0, last: '', price: 0, desc: s.desc }); e.n++; e.qty += s.qty; if (s.date > e.last) { e.last = s.date; e.price = s.price; } } _upRev = upKey; }
   return [...(_up.get(coId) || new Map()).values()].sort((a, b) => b.n - a.n);
 }
 const recHead = (kind, label, title, pills, btns) => '<div class="' + KIND[kind][0] + '" style="display:grid;gap:10px"><div class="rec-band"></div><div class="rec-head"><div class="grow"><div class="kind">' + ic(KIND[kind][1]) + label.toUpperCase() + '</div><h1>' + esc(title) + '</h1>' + (pills ? '<div class="bar" style="margin-top:6px">' + pills + '</div>' : '') + '</div>' + (btns || '') + '</div></div>';

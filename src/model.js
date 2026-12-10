@@ -13,7 +13,7 @@ function mapsUrl(dest) { return 'https://www.google.com/maps/dir/?api=1&destinat
 // ---------- invoices per company ----------
 let _aggRev = -1, _agg = null;
 function agg() {
-  if (_aggRev === DB.rev && _agg) return _agg;
+  const aggKey = DB.revOf('invoice', 'activity') + today(); if (_aggRev === aggKey && _agg) return _agg;
   const t0 = today(), cutoff = shiftDate(t0, -365), ym = ymOf(t0);
   const co = new Map(); let maxSpend = 1;
   const get = (id) => { let e = co.get(id); if (!e) co.set(id, e = { n: 0, total: 0, spend12: 0, count12: 0, month: 0, last: '', dates: new Set(), lastAmt: 0, lastTouch: '' }); return e; };
@@ -35,7 +35,7 @@ function agg() {
     const ds = [...e.dates].sort();
     if (ds.length >= 3) { const gaps = []; for (let i = 1; i < ds.length; i++) gaps.push(daysBetween(ds[i - 1], ds[i])); gaps.sort((a, b) => a - b); const mid = gaps.length >> 1; e.cycle = Math.max(1, gaps.length % 2 ? gaps[mid] : (gaps[mid - 1] + gaps[mid]) / 2); e.ratio = days / e.cycle; }
   }
-  _aggRev = DB.rev; _agg = { co, monthTotal, monthCount, todayTotal };
+  _aggRev = aggKey; _agg = { co, monthTotal, monthCount, todayTotal };
   return _agg;
 }
 function healthWord(h) { return h == null ? '' : h >= 70 ? 'strong' : h >= 45 ? 'steady' : h >= 25 ? 'slipping' : 'at risk'; }
@@ -84,7 +84,7 @@ function coresOwed(companyId) {
 // ---------- parts ----------
 let _pnRev = -1, _pn = null;
 function partIndex() {
-  if (_pnRev === DB.rev && _pn) return _pn;
+  const pnKey = DB.revOf('part', 'line', 'invoice'); if (_pnRev === pnKey && _pn) return _pn;
   const byPn = new Map(), sold = new Map();
   for (const p of DB.all('part')) { const k = normPn(p.f.pn); if (k) byPn.set(k, p); }
   const invs = DB.recs;
@@ -99,7 +99,7 @@ function partIndex() {
     a.push({ date, company, qty, price, invoice: l.f.invoice || '', desc: l.f.desc || '' });
   }
   for (const a of sold.values()) a.sort((x, y) => x.date < y.date ? 1 : -1);
-  _pnRev = DB.rev; _pn = { byPn, sold };
+  _pnRev = pnKey; _pn = { byPn, sold };
   return _pn;
 }
 function lastPrice(pn, companyId) {
@@ -175,13 +175,17 @@ const SEARCH = [['company', (f) => [f.name, f.city, f.phone, f.account, f.addres
 // a few words around the place a search matched, for results whose title does not show why they are there
 function snip(text, q, n) { const t = String(text || '').replace(/\s+/g, ' '), lo = t.toLowerCase(); let at = -1; for (const w of String(q || '').toLowerCase().split(/\s+/).filter(Boolean)) { at = lo.indexOf(w); if (at >= 0) break; } if (at < 0) return ''; n = n || 90; const a = Math.max(0, at - Math.round(n / 3)); return (a ? '\u2026' : '') + t.slice(a, a + n).trim() + (a + n < t.length ? '\u2026' : ''); }
 function whyMatch(r, q) { if (r.t === 'invoice' && SEARCH_VIA.has(r.id)) return 'line: ' + SEARCH_VIA.get(r.id).slice(0, 70); const shown = (titleOf(r) + ' ' + subOf(r)).toLowerCase(), words = String(q || '').toLowerCase().split(/\s+/).filter(Boolean); if (!words.length || words.every((w) => shown.includes(w))) return ''; const fn = (SEARCH.find((x) => x[0] === r.t) || [])[1]; if (!fn) return ''; for (const part of fn(r.f).filter(Boolean)) { const s = snip(part, words.filter((w) => !shown.includes(w)).join(' '), 80); if (s) return s; } return ''; }
-let _sRev = -1, _sIdx = null;
+let _sRev = -1, _sIdx = null, _sMain = [], _sLines = [], _lRev = -1;
 const SEARCH_VIA = new Map();      // invoice id -> the line that matched, for showing why it is in the results
 function searchAll(q, limit) {
   q = q.trim().toLowerCase(); if (!q) return [];
-  if (_sRev !== DB.rev) { _sIdx = []; for (const [t, fn] of SEARCH) for (const r of DB.all(t)) { const parts = fn(r.f).filter(Boolean); const text = parts.join(' \u0001 ').toLowerCase(); _sIdx.push({ r, t, text, pn: t === 'part' ? normPn(r.f.pn).toLowerCase() : '', dig: t === 'company' || t === 'contact' ? text.replace(/\D/g, '') : '' }); }
+  const sKey = DB.revOf(...SEARCH.map((x) => x[0])), lKey = DB.revOf('line');
+  if (_sRev !== sKey) { _sMain = []; for (const [t, fn] of SEARCH) for (const r of DB.all(t)) { const parts = fn(r.f).filter(Boolean); const text = parts.join(' \u0001 ').toLowerCase(); _sMain.push({ r, t, text, pn: t === 'part' ? normPn(r.f.pn).toLowerCase() : '', dig: t === 'company' || t === 'contact' ? text.replace(/\D/g, '') : '' }); }
     // invoice lines are found by what they say; the result is the invoice they are on
-    for (const l of DB.all('line')) { const d = String(l.f.desc || '').toLowerCase(); if (d && l.f.invoice) _sIdx.push({ r: l, t: 'line', text: d, pn: '', dig: '' }); } _sRev = DB.rev; }
+    _sRev = sKey; _sIdx = null; }
+  // invoice lines are found by what they say; the result is the invoice they are on
+  if (_lRev !== lKey) { _sLines = []; for (const l of DB.all('line')) { const d = String(l.f.desc || '').toLowerCase(); if (d && l.f.invoice) _sLines.push({ r: l, t: 'line', text: d, pn: '', dig: '' }); } _lRev = lKey; _sIdx = null; }
+  if (!_sIdx) _sIdx = _sMain.concat(_sLines);
   const words = q.split(/\s+/), qpn = q.replace(/[^a-z0-9]/g, ''), out = [], qd = /^[\d\s().+-]{7,}$/.test(q) ? q.replace(/\D/g, '').replace(/^1(?=\d{10}$)/, '') : '', often = typeof RECENT !== 'undefined' ? new Set(RECENT.map((x) => x.id)) : new Set(); SEARCH_VIA.clear();
   for (const e of _sIdx) {
     let ok = true; for (const w of words) if (!e.text.includes(w)) { ok = false; break; }
@@ -232,11 +236,11 @@ function csvOf(t) {
 // the same job billed twice, not a replacement cycle.
 let _thRev = -1, _th = null;
 function truckHistory() {
-  if (_thRev === DB.rev && _th) return _th;
+  const thKey = DB.revOf('invoice', 'line', 'truck'); if (_thRev === thKey && _th) return _th;
   const byInv = DB.by('line', 'invoice'), H = new Map();
   for (const i of DB.all('invoice')) { if (!i.f.truck || !i.f.date) continue; let m = H.get(i.f.truck); if (!m) H.set(i.f.truck, m = new Map()); for (const l of byInv.get(i.id) || []) { const k = normPn(l.f.pn); if (!k || k === 'CORE' || l.f.core || /[#*]$/.test(String(l.f.pn).trim())) continue; let e = m.get(k); if (!e) m.set(k, e = { pn: l.f.pn, desc: l.f.desc || '', dates: [] }); const d = i.f.date.slice(0, 10); if (!e.dates.includes(d)) e.dates.push(d); } }
   for (const m of H.values()) for (const e of m.values()) e.dates.sort();
-  _thRev = DB.rev; _th = H; return H;
+  _thRev = thKey; _th = H; return H;
 }
 const gapsOf = (dates) => { const g = []; for (let i = 1; i < dates.length; i++) { const n = daysBetween(dates[i - 1], dates[i]); if (n >= 14) g.push(n); } return g; };
 const medianNum = (a) => { if (!a.length) return 0; const s = a.slice().sort((x, y) => x - y), m = s.length >> 1; return s.length % 2 ? s[m] : (s[m - 1] + s[m]) / 2; };

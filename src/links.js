@@ -10,7 +10,7 @@ const LX_STOP = new Set(['the', 'and', 'for', 'parts', 'part', 'truck', 'trucks'
 const LX_WORD = /[A-Za-z0-9]+(?:['&][A-Za-z0-9]+)*/g;
 let _lxRev = -1, _lx = null;
 function linkIndex() {
-  if (_lxRev === DB.rev && _lx) return _lx;
+  const lxKey = DB.revOf('company', 'invoice', 'quote', 'truck', 'contact'); if (_lxRev === lxKey && _lx) return _lx;
   const co = new Map(), inv = new Map(), vin = new Map(), quote = new Map();
   const addName = (name, id) => { const w = String(name || '').toLowerCase().match(LX_WORD); if (!w || w.join('').length < 3) return; if (w.length === 1 && (LX_STOP.has(w[0]) || w[0].length < 3 || /^\d+$/.test(w[0]))) return; let a = co.get(w[0]); if (!a) co.set(w[0], a = []); a.push({ w, id }); };
   for (const c of DB.all('company')) { addName(c.f.name, c.id); for (const n of c.f.pdfNames || []) addName(n, c.id); }
@@ -18,7 +18,7 @@ function linkIndex() {
   for (const i of DB.all('invoice')) { const k = String(i.f.number || '').toUpperCase().trim(); if (k.length >= 5 && /\d/.test(k)) inv.set(k, i.id); }
   for (const t of DB.all('truck')) { const k = normPn(t.f.vin); if (k.length === 17) vin.set(k, t.id); }
   for (const q of DB.all('quote')) { const m = /^(Q-\d{6})\b/.exec(q.f.title || ''); if (m && !quote.has(m[1])) quote.set(m[1], q.id); }
-  _lxRev = DB.rev; _lx = { co, inv, vin, quote };
+  _lxRev = lxKey; _lx = { co, inv, vin, quote };
   return _lx;
 }
 // every mention in a text, as { start, end, t, id }, left to right, never overlapping

@@ -285,3 +285,14 @@ blockD.then(async () => {
   const res = X.searchAll('mud flap bracket', 10); assert.equal(res.length, 1); assert.equal(res[0].id, inv.id); assert.match(X.whyMatch(res[0], 'mud flap bracket'), /line: Mud flap bracket/);
   ok('Search finds a phone number typed any way, and an invoice by what one of its lines says');
 }).catch((e) => { console.error(e); process.exit(1); });
+
+blockD.then(async () => {
+  const d = new X.Store('rv', new X.MemDisk()); X.setDB(d);
+  const co = d.put('company', null, { name: 'Acme Hauling' }), inv = d.put('invoice', null, { number: 'P1', company: co.id, date: X.today(), total: 100 }); d.put('part', null, { pn: 'AB-100', desc: 'Seal' }); d.put('line', null, { invoice: inv.id, pn: 'AB-100', desc: 'Seal', qty: 1, price: 100 });
+  const a1 = X.agg(), p1 = X.partIndex(); d.put('note', null, { text: 'unrelated' }); d.put('price', 'price-AB100', { pn: 'AB-100', n: 1 });
+  assert.equal(X.agg(), a1, 'a note or a price check does not rebuild the invoice totals'); assert.equal(X.partIndex(), p1, 'nor the parts index');
+  d.put('invoice', null, { number: 'P2', company: co.id, date: X.today(), total: 50 }); assert.notEqual(X.agg(), a1); assert.equal(X.agg().monthTotal, 150);
+  d.put('part', null, { pn: 'AB-200', desc: 'Hub cap' }); assert.notEqual(X.partIndex(), p1); assert.ok(X.partIndex().byPn.get('AB200'));
+  assert.equal(X.searchAll('hub cap', 5).length, 1); d.put('note', null, { text: 'kingpin shim' }); assert.equal(X.searchAll('kingpin shim', 5).length, 1); assert.equal(X.searchAll('seal', 5).length >= 1, true);
+  ok('Indexes rebuild only when their own kind of record changes, and are never stale');
+}).catch((e) => { console.error(e); process.exit(1); });
