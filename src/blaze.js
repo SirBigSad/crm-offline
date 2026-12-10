@@ -100,9 +100,12 @@ async function blazePriceFor(co, part) {
 let _bzPick = null;
 // Match one of your customers to its Blaze account: search Blaze's customer list by name and pick.
 async function blazeMatch(co) {
+  // the account number on the customer is the Blaze account: confirm Blaze has it and use it, with nothing to pick
+  const acct = String(co.f.account || '').trim(), same = (x) => String(x || '').replace(/[^a-z0-9]/gi, '').toLowerCase();
+  if (acct) { const a = await blazeGet('/api/list/PCU2?limit=100&q=' + encodeURIComponent(acct) + '&skipAttachments=true&skipNotes=true&skipPageMeta=true&cs=1'), hit = (a.list || []).find((x) => same(x.itemid) === same(acct)); if (hit) { DB.put('company', co.id, { bzCust: hit.itemid }); return hit.itemid; } }
   const j = await blazeGet('/api/list/PCU2?limit=100&q=' + encodeURIComponent(co.f.name || '') + '&skipAttachments=true&skipNotes=true&skipPageMeta=true&cs=1'), list = (j.list || []).slice(0, 30);
   if (!list.length) throw new Error('Blaze found no customer called ' + (co.f.name || '') + '.');
-  return new Promise((res) => { sheet('Which Blaze account?', '<div class="muted">Pick the Blaze account for ' + esc(co.f.name || '') + '.</div><div class="list">' + list.map((x) => '<button class="row" data-a="blaze-cust" data-id="' + esc(x.itemid) + '"><span class="grow"><div class="t">' + esc(x.Name || '') + '</div><div class="s">' + esc([x.itemid, x.City, x.State].filter(Boolean).join('  •  ')) + '</div></span></button>').join('') + '</div>'); _bzCust = (id) => { DB.put('company', co.id, { bzCust: id }); closeSheet(); res(id); }; });
+  return new Promise((res) => { sheet('Which Blaze account?', '<div class="muted">' + (acct ? 'Blaze has no account ' + esc(acct) + '. ' : esc(co.f.name || '') + ' has no account number yet. ') + 'Pick the Blaze account and it is kept on the customer.</div><div class="list">' + list.map((x) => '<button class="row" data-a="blaze-cust" data-id="' + esc(x.itemid) + '"><span class="grow"><div class="t">' + esc(x.Name || '') + '</div><div class="s">' + esc([x.itemid, x.City, x.State].filter(Boolean).join('  •  ')) + '</div></span></button>').join('') + '</div>'); _bzCust = (id) => { DB.put('company', co.id, Object.assign({ bzCust: id }, acct ? {} : { account: id })); closeSheet(); res(id); }; });
 }
 let _bzCust = null;
 function blazePricesOf(pn) { const k = normPn(pn); return DB.all('bzprice').filter((r) => normPn(r.f.pn) === k && DB.get(r.f.company)).sort((a, b) => num(b.f.at) - num(a.f.at)); }
@@ -159,7 +162,7 @@ Object.assign(ACT, {
   'blaze-slot-forget': () => { BLAZE_SLOT = null; DISK.kvSet('blazeSlot', null); renderMain(); toast('You will be asked again on the next customer price'); },
   'blaze-price': (el) => {
     const p = DB.get(el.dataset.id); if (!p) return;
-    const go = async (coId) => { const co = DB.get(coId); if (!co) return; toast('Asking Blaze\u2026'); try { if (!co.f.bzCust) await blazeMatch(co); const v = await blazePriceFor(DB.get(coId), DB.get(p.id)); render(); toast(coName(coId) + ' pays ' + money(v) + ' in Blaze'); } catch (e) { toast('Blaze: ' + String(e && e.message || e)); } };
+    const go = async (coId) => { const co = DB.get(coId); if (!co) return; toast('Asking Blaze\u2026'); try { const flat = (x) => String(x || '').replace(/[^a-z0-9]/gi, '').toLowerCase(); if (!co.f.bzCust || (co.f.account && flat(co.f.account) !== flat(co.f.bzCust))) await blazeMatch(co); const v = await blazePriceFor(DB.get(coId), DB.get(p.id)); render(); toast(coName(coId) + ' pays ' + money(v) + ' in Blaze'); } catch (e) { toast('Blaze: ' + String(e && e.message || e)); } };
     if (el.dataset.co) return go(el.dataset.co);
     sheet('Blaze price for a customer', coField('', 'Customer'), { onSave: (v) => { const name = (v.companyName || '').trim().toLowerCase(), hit = (v.company && DB.get(v.company)) || DB.all('company').find((c) => (c.f.name || '').toLowerCase() === name); if (!hit) return 'Pick one of your customers'; closeSheet(); go(hit.id); } });
   },
