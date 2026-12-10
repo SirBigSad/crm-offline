@@ -3,6 +3,8 @@ let LOOK = { size: 1, hc: false, dense: false, zebra: false }, SEEN_BUILD = '';
 const BUILD_NO = '__BUILD__';
 // what changed lately, newest first: shown once after an update
 const WHATS_NEW = [
+  'Search answers plain questions: who buys brake drums, how many 3030Q in stock, who has not ordered in 60 days, top customers last month, sales this week, or a customer\'s name and a period.',
+  'Quotes use Blaze: each line shows stock and bin, fills in that customer\'s Blaze price (or trade), shows GP on net, and the quote shows its overall GP. Trade can be set to what one Blaze account pays.',
   'Blaze: Insights, Blaze stock and prices. Give it your Blaze address and login once on each device and parts show on-hand stock, bin, net and trade from Blaze, refreshed by themselves. The login stays on the device. With your PPC added, Price for a customer on a part asks Blaze what that customer pays.',
   'The ECAT Chassis Print reader was tuned on a real print: every part line is read, wrapped descriptions are joined, and the truck\'s list is grouped by system (air brake piping, front axle and so on) with ECAT\'s sections inside each.',
   'Lookups are quicker: every parts catalogue is asked at once, requests that were bound to fail are skipped, and no shop is waited on for long.',

@@ -200,21 +200,25 @@ function logSheet(preset) {
 function linesHtml() {
   const L = SHEET.lines;
   return L.map((l, i) => '<div class="qline"><input data-i="ql" data-ix="' + i + '" data-k="pn" value="' + esc(l.pn) + '" placeholder="Part number" aria-label="Part number" autocapitalize="characters"><input class="d" data-i="ql" data-ix="' + i + '" data-k="desc" value="' + esc(l.desc) + '" placeholder="Description" aria-label="Description"><input data-i="ql" data-ix="' + i + '" data-k="qty" value="' + esc(l.qty) + '" inputmode="decimal" aria-label="Quantity" placeholder="Qty"><input data-i="ql" data-ix="' + i + '" data-k="price" value="' + esc(l.price) + '" inputmode="decimal" aria-label="Unit price" placeholder="Each"><button type="button" class="icon-btn" style="width:36px" data-a="ql-del" data-ix="' + i + '" aria-label="Remove line">' + ic('x') + '</button>' + (l.hint ? '<div class="hint">' + esc(l.hint) + '</div>' : '') + (l.also && l.also.length ? '<div class="hint also"><span>Usually bought with</span>' + l.also.map((b) => '<button type="button" class="chip" data-a="ql-also" data-pn="' + esc(b.pn) + '" title="' + esc(b.desc) + '">' + ic('plus') + esc(b.pn) + '</button>').join('') + '</div>' : '') + '</div>').join('') +
-    '<div class="bar"><button type="button" class="btn sm" data-a="ql-add">' + ic('plus') + 'Add a line</button><span class="grow"></span><b class="num" style="font-size:22px" id="ql-total">' + money(linesTotal()) + '</b></div>';
+    '<div class="bar"><button type="button" class="btn sm" data-a="ql-add">' + ic('plus') + 'Add a line</button><span class="grow"></span><span class="muted small" id="ql-gp">' + esc(quoteGpText()) + '</span><b class="num" style="font-size:22px" id="ql-total">' + money(linesTotal()) + '</b></div>';
 }
 const linesTotal = () => SHEET.lines.reduce((s, l) => s + (num(l.qty) || (l.pn || l.desc ? 1 : 0)) * num(l.price), 0);
 function fillLine(i) {
   const l = SHEET.lines[i], co = resolveQuiet(); if (!l.pn.trim()) return;
+  const wasAuto = l._auto != null && String(l._auto) === String(l.price), blank = wasAuto || l.price === '' || l.price == null; if (wasAuto) l.price = '';   // a price the app filled in may be replaced by a better one; a typed price never is
   const p = partIndex().byPn.get(normPn(l.pn)), sup = followSuper(l.pn), lp = lastPrice(l.pn, co), hints = [];
   if (p) l.pn = p.f.pn;
   if (p && !l.desc) l.desc = p.f.desc || '';
   if (sup) hints.push(l.pn.trim() + ' was replaced by ' + sup.f.pn);
+  if (p) blazeLineHints(l, p, co, hints);
   if (lp.mine) { if (l.price === '' || l.price == null) l.price = lp.mine.price; hints.push('They paid ' + money(lp.mine.price) + ' on ' + niceDate(lp.mine.date)); }
   else if (lp.any) { if (l.price === '' || l.price == null) l.price = lp.any.price; hints.push('Last sold at ' + money(lp.any.price) + ' to ' + (coName(lp.any.company) || 'another customer')); }
   else if (p && p.f.price && (l.price === '' || l.price == null)) { l.price = p.f.price; hints.push('List price'); }
   if (p && p.f.price && num(l.price) && Math.abs(num(p.f.price) - num(l.price)) > 0.005) hints.push('Your list price ' + money(p.f.price));
   const online = priceRec(l.pn); if (online && online.f.n && online.f.confirmed) hints.push('Online middle price ' + money(online.f.med));
   if (p && num(p.f.cost) > 0 && num(l.price) > 0) hints.push('Margin ' + Math.round((1 - num(p.f.cost) / num(l.price)) * 100) + '% on your cost of ' + money(p.f.cost));
+  if (p) blazeLineGp(l, p, hints);
+  if (blank && l.price !== '' && l.price != null) l._auto = l.price;
   l.hint = hints.join('. ');
   const have = new Set(SHEET.lines.map((x) => normPn(x.pn))); l.also = boughtWith(l.pn).filter((b) => !have.has(b.k)).slice(0, 3).map((b) => { const bp = partIndex().byPn.get(b.k); return { pn: bp ? bp.f.pn : b.k, desc: (bp && bp.f.desc) || '' }; });
 }

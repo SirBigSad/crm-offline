@@ -98,23 +98,61 @@ function blazeAskSlot(fields, pn, who) {
   const am = blazeAmounts(fields); if (!am.length) return Promise.reject(new Error('Blaze gave no amounts for ' + pn + '.'));
   return new Promise((res) => { sheet('Which is the price?', '<div class="muted">Blaze sent these amounts for ' + esc(pn) + ' and ' + esc(who) + '. Look the same part and account up in Blaze, then tap the amount Blaze shows as the price. You are asked once.</div><div class="list">' + am.map((x) => '<button class="row" data-a="blaze-slot" data-i="' + x.i + '"><span class="grow"><div class="t num">' + esc(money(x.v)) + '</div><div class="s">amount ' + (am.indexOf(x) + 1) + ' of ' + am.length + '</div></span></button>').join('') + '</div>'); _bzPick = (i) => { BLAZE_SLOT = i; DISK.kvSet('blazeSlot', i); closeSheet(); res(i); }; });
 }
-async function blazePriceFor(co, part) {
+async function blazePriceFor(co, part, quiet) {
   const r = await blazeInquiry(co, part);
+  if ((BLAZE_SLOT == null || !bzIsAmount(r.fields[BLAZE_SLOT])) && quiet) throw new Error('No price on that line.');
   if (BLAZE_SLOT == null || !bzIsAmount(r.fields[BLAZE_SLOT])) await blazeAskSlot(r.fields, r.part.f.pn, co.f.name || 'this customer');
   return blazeFilePrice(co, r.part, r.fields);
 }
 let _bzPick = null;
 // Match one of your customers to its Blaze account: search Blaze's customer list by name and pick.
-async function blazeMatch(co) {
+async function blazeMatch(co, quiet) {
   // the account number on the customer is the Blaze account: confirm Blaze has it and use it, with nothing to pick
   const acct = String(co.f.account || '').trim(), same = (x) => String(x || '').replace(/[^a-z0-9]/gi, '').toLowerCase();
   if (acct) { const a = await blazeGet('/api/list/PCU2?limit=100&q=' + encodeURIComponent(acct) + '&skipAttachments=true&skipNotes=true&skipPageMeta=true&cs=1'), hit = (a.list || []).find((x) => same(x.itemid) === same(acct)); if (hit) { DB.put('company', co.id, { bzCust: hit.itemid }); return hit.itemid; } }
+  if (quiet) throw new Error('No Blaze account for this customer yet.');
   const j = await blazeGet('/api/list/PCU2?limit=100&q=' + encodeURIComponent(co.f.name || '') + '&skipAttachments=true&skipNotes=true&skipPageMeta=true&cs=1'), list = (j.list || []).slice(0, 30);
   if (!list.length) throw new Error('Blaze found no customer called ' + (co.f.name || '') + '.');
   return new Promise((res) => { sheet('Which Blaze account?', '<div class="muted">' + (acct ? 'Blaze has no account ' + esc(acct) + '. ' : esc(co.f.name || '') + ' has no account number yet. ') + 'Pick the Blaze account and it is kept on the customer.</div><div class="list">' + list.map((x) => '<button class="row" data-a="blaze-cust" data-id="' + esc(x.itemid) + '"><span class="grow"><div class="t">' + esc(x.Name || '') + '</div><div class="s">' + esc([x.itemid, x.City, x.State].filter(Boolean).join('  •  ')) + '</div></span></button>').join('') + '</div>'); _bzCust = (id) => { DB.put('company', co.id, Object.assign({ bzCust: id }, acct ? {} : { account: id })); closeSheet(); res(id); }; });
 }
 let _bzCust = null;
 function blazePricesOf(pn) { const k = normPn(pn); return DB.all('bzprice').filter((r) => normPn(r.f.pn) === k && DB.get(r.f.company)).sort((a, b) => num(b.f.at) - num(a.f.at)); }
+
+// ---------- on a quote line: stock, this customer's Blaze price, trade when nothing else is known, and GP ----------
+function blazeLineHints(l, p, coId, hints) {
+  const f = p.f;
+  if (f.bzId) hints.push(num(f.bzOn) > 0 ? num(f.bzOn) + ' on hand' + (f.bzBin ? ' in ' + String(f.bzBin).split(',')[0] : '') : 'None on hand in Blaze' + (num(f.bzOrd) ? ', ' + num(f.bzOrd) + ' on order' : ''));
+  const bp = coId ? DB.get(blazePriceId(coId, f.pn)) : null;
+  if (bp && num(bp.f.price) > 0) { if (l.price === '' || l.price == null || (l._auto != null && String(l._auto) === String(l.price))) { l.price = bp.f.price; l._auto = l.price; } hints.push('Blaze price for them ' + money(bp.f.price) + ', read ' + ago(bp.f.at)); }
+  blazeLineLive(l, p, coId);
+}
+function blazeLineGp(l, p, hints) {
+  const f = p.f; if ((l.price === '' || l.price == null) && num(f.bzTrade) > 0) { l.price = f.bzTrade; l._auto = l.price; hints.push('Blaze trade price'); }
+  if (num(f.bzNet) > 0 && num(l.price) > 0) hints.push('GP ' + Math.round((1 - num(f.bzNet) / num(l.price)) * 1000) / 10 + '% on net ' + money(f.bzNet));
+}
+function quoteGpText() {
+  if (typeof SHEET === 'undefined' || !SHEET || !SHEET.lines) return ''; const ix = partIndex().byPn; let rev = 0, gp = 0, n = 0, all = 0;
+  for (const l of SHEET.lines) { if (!String(l.pn || '').trim()) continue; all++; const p = ix.get(normPn(l.pn)), q = num(l.qty) || 1, pr = num(l.price); if (!p || !(num(p.f.bzNet) > 0) || !(pr > 0)) continue; n++; rev += pr * q; gp += (pr - num(p.f.bzNet)) * q; }
+  return n && rev > 0 ? 'GP ' + Math.round(gp / rev * 1000) / 10 + '%, ' + money(gp) + (n < all ? ' on ' + n + ' of ' + all + ' lines' : '') : '';
+}
+// While a quote is open, the line's stock and this customer's price are read again from Blaze if what is held is old. Nothing is asked of the user here.
+const _bzLive = new Set();
+function blazeLineLive(l, p, coId) {
+  if (!blazeReady() || BZ.on) return; const id = (coId || '') + '|' + normPn(p.f.pn); if (_bzLive.has(id)) return;
+  const co = coId ? DB.get(coId) : null, held = coId ? DB.get(blazePriceId(coId, p.f.pn)) : null;
+  const wantPrice = !!(co && BLAZE.ppc && BLAZE_SLOT != null && (co.f.account || co.f.bzCust) && !(held && Date.now() - num(held.f.at) < 4 * 3600000)), wantStock = blazeAge(p.f.pn) > 10 * 60000;
+  if (!wantPrice && !wantStock) return; _bzLive.add(id);
+  (async () => {
+    try {
+      if (wantStock) await blazeOne(p);
+      if (wantPrice) { const flat = (x) => String(x || '').replace(/[^a-z0-9]/gi, '').toLowerCase(); if (!co.f.bzCust || (co.f.account && flat(co.f.account) !== flat(co.f.bzCust))) await blazeMatch(co, true); await blazePriceFor(DB.get(coId), DB.get(p.id), true); }
+      const i = typeof SHEET !== 'undefined' && SHEET && SHEET.lines ? SHEET.lines.indexOf(l) : -1, box = $('ql'), rowEl = i >= 0 && box ? box.querySelectorAll('.qline')[i] : null; if (!rowEl) return;
+      fillLine(i); const pe = rowEl.querySelector('[data-k=price]'); if (pe && document.activeElement !== pe) pe.value = l.price;
+      let h = rowEl.querySelector('.hint:not(.also)'); if (l.hint) { if (!h) { h = document.createElement('div'); h.className = 'hint'; rowEl.appendChild(h); } h.textContent = l.hint; }
+      if ($('ql-total')) $('ql-total').textContent = money(linesTotal()); if ($('ql-gp')) $('ql-gp').textContent = quoteGpText();
+    } catch (_) {} finally { setTimeout(() => _bzLive.delete(id), 120000); }
+  })();
+}
 
 // ---------- on a part's page ----------
 function blazeBlock(p) {
