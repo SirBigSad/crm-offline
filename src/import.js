@@ -72,7 +72,7 @@ const N_MAP = {
   quote: { status: ['Status'], date: ['Date Quoted', 'Date'], expires: ['Expiry Date', 'Expires', 'Valid Until'], total: ['Total', 'Amount'], lostReason: ['Lost Reason'], notes: ['Notes'], company: ['@Customer', '@Company'], _pn: ['Part Number'], _desc: ['Part Description', 'Description'], _qty: ['Quantity', 'Qty'], _price: ['Unit Price'] },
   activity: { type: ['Type'], date: ['Date'], followUp: ['Follow-up Date', 'Follow up Date', 'Follow-up'], done: ['Done', 'Completed'], _out: ['Outcome', 'Notes', 'Summary'], company: ['@Company', '@Customer'] },
   core: { direction: ['Direction'], status: ['Status'], amount: ['Amount', 'Core Value', 'Value'], opened: ['Date Opened', 'Issued', 'Date'], due: ['Due Date'], pn: ['Part Number'], notes: ['Notes'], company: ['@Company', '@Customer'] },
-  truck: { vin: ['VIN'], unit: ['Unit #', 'Unit', 'Unit Number'], make: ['Make'], model: ['Model'], year: ['Year'], engine: ['Engine'], notes: ['Notes'], company: ['@Company', '@Customer', '@Owner'] },
+  truck: { vin: ['VIN'], unit: ['Unit #', 'Unit', 'Unit Number'], make: ['Make'], model: ['Model'], year: ['Year'], engine: ['Engine'], esn: ['ESN', 'Engine Serial', 'Engine Serial Number', 'Engine S/N'], notes: ['Notes'], company: ['@Company', '@Customer', '@Owner'] },
 };
 
 function mapPage(kind, dbTitle, pg) {
