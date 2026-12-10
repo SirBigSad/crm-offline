@@ -216,7 +216,7 @@ TOOL.blaze = () => {
     '<div class="muted">Signed in as ' + esc(BLAZE.user) + ' at ' + esc(blazeOrigin().replace('https://', '')) + '. Stock is refreshed about twice a day while the app is open, and when you open a part.</div>' +
     (BZ.on ? '<div class="banner">Reading Blaze: ' + BZ.done + ' of ' + BZ.total + (BZ.done > 20 ? ', about ' + Math.max(1, Math.round((BZ.total - BZ.done) * ((Date.now() - BZ.t0) / BZ.done) / 60000)) + ' min left' : '') + '.<button class="btn sm" data-a="blaze-stop">Stop</button></div>' : '') +
     (BZ.err ? '<div class="banner warn">' + esc(BZ.err) + '</div>' : '') +
-    (BZL.on ? '<div class="banner">' + esc(BZL.step || 'Reading Blaze') + ': ' + BZL.got + (BZL.total ? ' of about ' + BZL.total : '') + ' parts, ' + BZL.asks + ' requests.<button class="btn sm" data-a="blaze-list-stop">Stop</button></div>' : '') + (BZL.err ? '<div class="banner warn">' + esc(BZL.err) + '</div>' : '') +
+    (BZL.on ? '<div class="banner">' + esc(BZL.step || 'Reading Blaze') + ': ' + BZL.got + (BZL.total ? ' of about ' + BZL.total : '') + ' parts, ' + BZL.asks + ' requests.<button class="btn sm" data-a="blaze-list-stop">Stop and use what has arrived</button></div>' : '') + (BZL.err ? '<div class="banner warn">' + esc(BZL.err) + '</div>' : '') +
     '<div class="muted">' + (BLAZE_SCOPE ? 'Your parts list follows Blaze. A refresh downloads Blaze\'s list again.' : 'Fresh start replaces your parts list with Blaze\'s. It shows the numbers and asks before anything changes.') + '</div><div class="row-btns"><button class="btn" data-a="blaze-fresh">Fresh start from Blaze</button></div>' +
     '<div class="row-btns"><button class="btn ink" data-a="blaze-run">Refresh now</button><button class="btn" data-a="blaze-test">Test the connection</button><button class="btn" data-a="blaze-setup">Change login</button><button class="btn" data-a="blaze-forget">Forget login</button></div>' + '<h2>Trade price</h2><div class="muted">' + (blazeTradeOn() ? 'Trade is what account ' + esc(BLAZE.tradeAcct) + ' pays in Blaze' + (BLAZE_SLOT == null ? '. Press Read again on any part once to show the app which amount is the price.' : '. Each part takes two requests, so a full refresh takes twice as long.') : 'Trade is Blaze\'s own trade figure. To use what one account pays instead, add your PPC and that account number under Change login.') + '</div>' + '<h2>Customer prices</h2><div class="muted">' + (BLAZE.ppc ? 'On a part, Price for a customer asks Blaze what that customer pays. ' + DB.all('bzprice').length + ' read so far.' : 'Add your PPC under Change login to read what each customer pays.') + '</div>' + (BLAZE_SLOT != null ? '<div class="row-btns"><button class="btn sm" data-a="blaze-slot-forget">Ask me again which amount is the price</button></div>' : '');
 };
@@ -256,9 +256,10 @@ let BLAZE_SCOPE = '';
 const bzListUrl = (q, limit, extra) => '/api/list/PIV1?limit=' + limit + '&q=' + encodeURIComponent(q) + '&skipAttachments=true&skipNotes=true&skipOnHandBoost=false&skipPageMeta=true&cs=1' + (extra || '');
 const bzN = (v) => { const x = Number(String(v == null ? '' : v).replace(/[$,]/g, '')); return Number.isFinite(x) ? x : 0; };
 function bzSlim(x) { return { id: String(x.itemid || ''), pn: String(x.itemid || '').replace(/^[^:]*:/, ''), desc: String(x.Description || ''), on: bzN(x['On Hand']), ord: bzN(x['On Order']), bin: [x.Bin, x['2nd Bins']].filter(Boolean).join(', '), net: bzN(x.Net), trade: bzN(x.Trade), sold12: bzN(x['Twelve Month Sales']), inv: bzN(x['Invoice Count']), quiet: x['Months No Sale'] == null || x['Months No Sale'] === '' ? null : bzN(x['Months No Sale']) }; }
-async function blazeListAll() {
-  const rows = new Map(), add = (list) => { let fresh = 0; for (const x of list || []) { const id = String((x && x.itemid) || ''); if (!id) continue; if (!rows.has(id)) fresh++; rows.set(id, bzSlim(x)); } BZL.got = rows.size; return fresh; };
-  const ask = async (q, limit, extra) => { if (BZL.stop) throw new Error('Stopped.'); BZL.asks++; const j = await blazeGet(bzListUrl(q, limit, extra)); await bzWait(700); if (S.tool === 'blaze' && BZL.asks % 3 === 0) renderMain(); return j; };
+async function blazeListAll() { const rows = new Map(); try { return await blazeListInto(rows); } catch (e) { if (BZL.stop && rows.size) return { rows: [...rows.values()], how: 'stopped early', complete: false, total: BZL.total }; throw e; } }   // Stop keeps what has arrived, and nothing is removed from a part list
+async function blazeListInto(rows) {
+  const add = (list) => { let fresh = 0; for (const x of list || []) { const id = String((x && x.itemid) || ''); if (!id) continue; if (!rows.has(id)) fresh++; rows.set(id, bzSlim(x)); } BZL.got = rows.size; return fresh; };
+  const ask = async (q, limit, extra) => { if (BZL.stop) throw new Error('Stopped.'); BZL.asks++; const j = await blazeGet(bzListUrl(q, limit, extra)); await bzWait(250); if (S.tool === 'blaze' && BZL.asks % 3 === 0) renderMain(); return j; };
   const done = (how, complete) => { DISK.kvSet('blazeListHow', how); return { rows: [...rows.values()], how, complete: complete !== false, total: BZL.total }; };
   const known = (await DISK.kvGet('blazeListHow')) || '';
   BZL.step = 'Asking Blaze for its parts list';
@@ -276,24 +277,33 @@ async function blazeListAll() {
     if (!way && total && total <= 150000) { BZL.step = 'Asking for the whole list at once'; const j = await ask('', total + 100); if ((j.list || []).length > page * 1.5) { add(j.list); if (whole()) return done('one large request'); } }
   }
   // Every page of one search. A search system often refuses to go past a fixed depth (10,000 is common), so a search that ends
-  // on a full page, or short of what it said it matched, is reported as cut short.
-  const size = Math.max(100, page || 100);
+  // on a full page, or short of what it said it matched, is reported as cut short. A search whose matches are all in hand
+  // already is dropped after its first page.
+  const size = Math.max(100, page || 100); let stale = 0;
+  const have = (pre) => { let n = 0; const P = pre.toUpperCase(); for (const r of rows.values()) if (r.pn.toUpperCase().startsWith(P)) n++; return n; };
   const sweep = async (q, from) => {
-    let n = from || 0, got = 0, said = 0, lastFull = false;
+    let n = from || 0, said = 0, lastFull = false, fresh = 0;
     for (let guard = 0; guard < 400; guard++) {
-      let j; try { j = await ask(q, size, way && n ? '&' + way.name + '=' + (way.byPage ? Math.floor(n / size) + 1 : n) : ''); } catch (e) { if (/Stopped|username|sign-in|not set up|reached/i.test(String(e && e.message))) throw e; return { cut: true }; }   // refusing to go deeper counts as cut short
-      const l = j.list || []; said = Math.max(said, bzN(j.resultCount)); add(l); got += l.length; n += l.length; lastFull = l.length >= size;
+      let j; try { j = await ask(q, size, way && n ? '&' + way.name + '=' + (way.byPage ? Math.floor(n / size) + 1 : n) : ''); } catch (e) { if (/Stopped|username|sign-in|not set up|reached/i.test(String(e && e.message))) throw e; return { cut: true, fresh }; }   // refusing to go deeper counts as cut short
+      const l = j.list || [], got = add(l); said = Math.max(said, bzN(j.resultCount)); fresh += got; n += l.length; lastFull = l.length >= size; stale = got ? 0 : stale + 1;
       if (!l.length || !lastFull || !way) break;
+      if (q && said > 0 && have(q) >= said) return { cut: false, fresh };   // everything this search matches is already here
+      if (whole()) return { cut: false, fresh };
     }
-    return { cut: lastFull || (said > 0 && n < said) };
+    return { cut: lastFull || (said > 0 && n < said), fresh };
   };
   BZL.step = 'Downloading the list';
-  if (way) { const all = await sweep('', rows.size); if (!all.cut && whole()) return done('pages by ' + way.name); if (whole()) return done('pages by ' + way.name); }
-  // by the start of the number: 0 to 9 and A to Z, and any start whose search is cut short is split one character further
-  BZL.step = 'Downloading the list by the start of the number'; const chars = '0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZ'.split(''), queue = chars.slice(); let complete = true;
-  while (queue.length && BZL.asks < 6000 && !whole()) { const pre = queue.shift(), r = await sweep(pre, 0); if (r.cut) { if (pre.replace(/-/g, '').length < 6) { for (const c of chars) queue.push(pre + c); if (!pre.endsWith('-')) queue.push(pre + '-'); } else complete = false; } }
-  if (queue.length && !whole()) complete = false;
-  return done((way ? 'pages by ' + way.name + ', ' : '') + 'by the start of the number', total ? whole() : complete);
+  if (way) { await sweep('', rows.size); if (whole()) return done('pages by ' + way.name); }
+  // by the start of the number: 0 to 9 and A to Z, and any start whose search is cut short is split one character further.
+  // It stops when every part is in hand, when nothing is left to split, or when a long run of requests has brought nothing new.
+  // Splitting a cut-short start: the next characters seen among the parts already in hand are tried first; the ones never seen are
+  // left for last, and that tail is dropped once a run of them has brought nothing.
+  BZL.step = 'Getting the parts past where Blaze\'s list stops'; const chars = '0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZ-'.split(''), queue = chars.slice(0, 36), later = []; let deepCut = false;
+  const split = (pre) => { const seen = new Set(), P = pre.toUpperCase(); let held = 0; for (const r of rows.values()) { const u = r.pn.toUpperCase(); if (u.startsWith(P) && u.length > P.length) { seen.add(u[P.length]); held++; } } for (const c of chars) { if (c === '-' && pre.endsWith('-')) continue; (seen.has(c) || held < 1000 ? queue : later).push(pre + c); } };   // a small sample says little about which next characters exist, so then all are tried
+  const run = async (list, dry) => { stale = 0; while (list.length && BZL.asks < 4000 && !whole() && stale < dry) { const pre = list.shift(), r = await sweep(pre, 0); if (r.cut) { if (pre.replace(/-/g, '').length < 9) split(pre); else deepCut = true; } } };
+  await run(queue, 1e9); if (!whole()) { BZL.step = 'Checking for stragglers'; await run(later, 40); if (queue.length) await run(queue, 1e9); }
+  const swept = !queue.length && !deepCut;
+  return done((way ? 'pages by ' + way.name + ', ' : '') + 'by the start of the number', whole() || (swept && (!total || rows.size >= total * 0.995)));
 }
 // One row per part number (a number held under two divisions keeps the one with stock), and which rows a scope takes.
 function blazeByPn(rows) { const by = new Map(); for (const r of rows) { const k = normPn(r.pn); if (k.length < 2) continue; const cur = by.get(k); if (!cur || r.on > cur.on) by.set(k, r); } return by; }
