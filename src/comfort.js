@@ -1,8 +1,10 @@
 // ===== comfort.js — reading comfort (text size, contrast), small conveniences that work on every screen, what's new, and a health check =====
-let LOOK = { size: 1, hc: false }, SEEN_BUILD = '';
+let LOOK = { size: 1, hc: false, dense: false, zebra: false }, SEEN_BUILD = '';
 const BUILD_NO = '__BUILD__';
 // what changed lately, newest first: shown once after an update
 const WHATS_NEW = [
+  'Search finds a phone number typed any way, and invoices by what a line says. Customers show their buying rhythm. Duplicate people can be merged.',
+  'Settings has compact rows, shaded rows and automatic weekly backups. Ctrl+P prints whatever is on screen.',
   'Insights: this year against last year, who moved most, and any report can be pinned to Today.',
   'Knowledge pages can be pinned to the top and show the pages that go with them. Today\'s stops list the cores to bring back.',
   'On the phone: pull down at the top of a screen to sync, drag a form down by its title to close it, and feel a small tick when something is saved.',
@@ -23,12 +25,13 @@ const WHATS_NEW = [
   'A truck\'s VIN is read by itself when you save it, and a mistyped VIN is flagged.',
   'Cores show their age in days; quotes can be duplicated; expired deals fade.',
 ];
-function applyLook() { const h = document.documentElement; h.style.zoom = LOOK.size && LOOK.size !== 1 ? String(LOOK.size) : ''; h.classList.toggle('hc', !!LOOK.hc); }
+function applyLook() { const h = document.documentElement; h.style.zoom = LOOK.size && LOOK.size !== 1 ? String(LOOK.size) : ''; h.classList.toggle('hc', !!LOOK.hc); h.classList.toggle('dense', !!LOOK.dense); h.classList.toggle('zebra', !!LOOK.zebra); }
 async function loadComfort() { try { LOOK = Object.assign(LOOK, (await DISK.kvGet('look')) || {}); SEEN_BUILD = (await DISK.kvGet('seenBuild')) || ''; } catch (_) {} if (typeof document !== 'undefined') applyLook(); }
 function setLook(patch) { Object.assign(LOOK, patch); LOOK.size = Math.max(0.85, Math.min(1.4, Math.round(num(LOOK.size || 1) * 20) / 20)); applyLook(); DISK.kvSet('look', LOOK); }
 const SIZES = [[0.9, 'Small'], [1, 'Normal'], [1.1, 'Large'], [1.25, 'Larger']];
-const lookHtml = () => '<div class="muted small" style="margin-top:4px">Text size</div><div class="seg" style="max-width:420px">' + SIZES.map(([v, l]) => '<button class="' + (Math.abs(LOOK.size - v) < 0.03 ? 'on' : '') + '" data-a="look-size" data-v="' + v + '">' + l + '</button>').join('') + '</div>' +
-  '<label class="bar" style="margin-top:4px;flex-wrap:nowrap;align-items:flex-start"><input type="checkbox" style="flex:none;margin-top:3px" data-c="look-hc"' + (LOOK.hc ? ' checked' : '') + '><span>Stronger contrast, for sunlight and bright cabs</span></label>';
+function lookHtml() { return '<div class="muted small" style="margin-top:4px">Text size</div><div class="seg" style="max-width:420px">' + SIZES.map(([v, l]) => '<button class="' + (Math.abs(LOOK.size - v) < 0.03 ? 'on' : '') + '" data-a="look-size" data-v="' + v + '">' + l + '</button>').join('') + '</div>' +
+  '<label class="bar" style="margin-top:4px;flex-wrap:nowrap;align-items:flex-start"><input type="checkbox" style="flex:none;margin-top:3px" data-c="look-hc"' + (LOOK.hc ? ' checked' : '') + '><span>Stronger contrast, for sunlight and bright cabs</span></label>' + lookBox('look-dense', LOOK.dense, 'Compact rows: more on each screen') + lookBox('look-zebra', LOOK.zebra, 'Shade every other row in lists and tables') + lookBox('look-buzz', LOOK.buzz !== false, 'A small tick on the phone when something is saved'); }
+const lookBox = (c, on, label) => '<label class="bar" style="flex-wrap:nowrap;align-items:flex-start"><input type="checkbox" style="flex:none;margin-top:3px" data-c="' + c + '"' + (on ? ' checked' : '') + '><span>' + label + '</span></label>';
 
 // after every draw: clear buttons on filter boxes, a way out of an empty filter, the top button
 function comfortAfter() {
@@ -68,6 +71,8 @@ function wireComfort() {
   window.addEventListener('scroll', onScroll, { passive: true, capture: true });
   window.addEventListener('online', paintOffline); window.addEventListener('offline', paintOffline);
   setTimeout(() => { if (!$('sheet-wrap') || $('sheet-wrap').hidden !== false) whatsNew(false); }, 1500);
+  setTimeout(autoBackup, 30000);
+  document.addEventListener('keydown', (e) => { if ((e.ctrlKey || e.metaKey) && !e.altKey && e.key.toLowerCase() === 'p') { e.preventDefault(); e.stopPropagation(); ACT['print-view'](); } }, true);
 }
 Object.assign(ACT, {
   'look-size': (el) => { setLook({ size: num(el.dataset.v) }); renderMain(); },
@@ -76,6 +81,7 @@ Object.assign(ACT, {
   'whats-new': () => whatsNew(true),
 });
 CHANGE['look-hc'] = (el) => setLook({ hc: el.checked });
+CHANGE['look-dense'] = (el) => setLook({ dense: el.checked }); CHANGE['look-zebra'] = (el) => setLook({ zebra: el.checked }); CHANGE['look-buzz'] = (el) => setLook({ buzz: el.checked });
 
 // ---------- health check: is this device's copy in good shape ----------
 let _health = null;
@@ -149,7 +155,7 @@ function jumpItems(q) {
   const lo = q.trim().toLowerCase(), hit = (s) => !lo || s.toLowerCase().includes(lo), out = [];
   for (const [id, name] of TABS) if (hit(name)) out.push({ a: 'jump-go', v: 'tab:' + id, t: name, s: 'Screen', k: '' });
   for (const [, list] of TOOL_GROUPS) for (const [id, name, sub] of list) if (hit(name + ' ' + sub)) out.push({ a: 'jump-go', v: 'tool:' + id, t: name, s: 'Insights', k: '' });
-  for (const [v, name] of [['log', 'Log a visit or call'], ['quote', 'New quote'], ['stop', 'Add a stop'], ['add', 'Add something']]) if (hit(name)) out.push({ a: 'jump-go', v: 'do:' + v, t: name, s: 'Action', k: '' });
+  for (const [v, name] of [['log', 'Log a visit or call'], ['quote', 'New quote'], ['stop', 'Add a stop'], ['add', 'Add something'], ['print', 'Print this screen']]) if (hit(name)) out.push({ a: 'jump-go', v: 'do:' + v, t: name, s: 'Action', k: '' });
   if (lo.length >= 2) for (const r of searchAll(q, 8)) out.push({ a: 'jump-go', v: 'rec:' + r.t + ':' + (r.t === 'contact' ? r.f.company : r.id), t: titleOf(r), s: [TYPE_LABEL[r.t] || r.t, subOf(r)].filter(Boolean).join('  \u2022  '), k: r.t });
   return out.slice(0, lo ? 14 : 12);
 }
@@ -157,7 +163,7 @@ const jumpHtml = (q) => { const it = jumpItems(q); return it.length ? it.map((x,
 function jumpSheet() { sheet('Jump to', '<input class="inp" id="jump-q" data-i="jump" placeholder="A screen, a tool, a customer, a part number" autocomplete="off" autofocus><div class="list" id="jump-list">' + jumpHtml('') + '</div><div class="muted small">Enter opens the first one.</div>'); const i = $('jump-q'); if (i) { i.focus(); i.addEventListener('keydown', (e) => { if (e.key === 'Enter') { e.preventDefault(); const b = document.querySelector('#jump-list .row'); if (b) b.click(); } }); } }
 INPUT.jump = (el) => { const l = $('jump-list'); if (l) l.innerHTML = jumpHtml(el.value); };
 ACT.jump = () => jumpSheet();
-ACT['jump-go'] = (el) => { const [kind, a, b] = el.dataset.v.split(':'); closeSheet(); if (kind === 'tab') go(a); else if (kind === 'tool') { go('insights'); S.tool = a; render(); } else if (kind === 'rec') openRec(a, b); else if (a === 'log') logSheet({}); else if (a === 'quote') quoteSheet(null, {}); else if (a === 'stop') stopSheet(''); else ACT.add(); };
+ACT['jump-go'] = (el) => { const [kind, a, b] = el.dataset.v.split(':'); closeSheet(); if (kind === 'tab') go(a); else if (kind === 'tool') { go('insights'); S.tool = a; render(); } else if (kind === 'rec') openRec(a, b); else if (a === 'log') logSheet({}); else if (a === 'quote') quoteSheet(null, {}); else if (a === 'stop') stopSheet(''); else if (a === 'print') ACT['print-view'](); else ACT.add(); };
 
 // ---------- the phone: a small tick when something is saved or done, pull down to sync, drag a form down to close it ----------
 function buzz() { try { if (!isWide() && navigator.vibrate && LOOK.buzz !== false) navigator.vibrate(8); } catch (_) {} }
@@ -194,3 +200,27 @@ TOOL.movers = () => {
   return '<h2>Buying more</h2>' + list(up, 'ok', 'is buying more than before') + '<h2>Buying less</h2>' + list(down, 'bad', 'has dropped off') + '<div class="muted small">The last 90 days against the 90 days before. Tap a customer to open them.</div>';
 };
 { const g = TOOL_GROUPS[0][1]; for (const row of [['yoy', 'This year against last year', 'Each month beside the same month a year before', 'ins', 'chart'], ['movers', 'Who moved most', 'Customers buying more, and less, than three months ago', 'company', 'chart']]) { g.push(row); TOOL_BY_ID[row[0]] = row; } }
+
+// ---------- sync that has gone quiet ----------
+function staleSync() { if (typeof SY === 'undefined' || !SY || !SY.lastOk || Date.now() - SY.lastOk < 26 * 3600e3) return ''; return '<div class="banner">This device last synced ' + ago(SY.lastOk) + '. Anything added on the other device since then is not here yet.<button class="btn sm" data-a="sync-now">Sync now</button></div>'; }
+ACT['sync-now'] = () => syncNow(true);
+
+// ---------- a customer's buying rhythm: twelve months at a glance ----------
+SECTIONS.company.push((c) => { if (S.rtab && S.rtab !== 'overview') return ''; const by = new Map(); for (const i of DB.by('invoice', 'company').get(c.id) || []) { const ym = ymOf(i.f.date); if (ym) by.set(ym, (by.get(ym) || 0) + num(i.f.total)); }
+  const now = ymOf(today()), m = []; for (let n = 11; n >= 0; n--) { const ym = shiftMonth(now, -n); m.push([ym, by.get(ym) || 0]); } const max = Math.max(...m.map((x) => x[1])); if (!max) return '';
+  const quiet = m.filter((x) => !x[1]).length, w = 100 / 12;
+  return '<section class="col" style="gap:8px"><h2>Buying rhythm</h2><div class="rhythm" role="img" aria-label="Invoiced each month for the last twelve months">' + m.map(([ym, v]) => '<div title="' + new Date(ym + '-15T12:00:00').toLocaleDateString('en-US', { month: 'long', year: 'numeric' }) + ': ' + money(v) + '"><i style="height:' + Math.max(v ? 6 : 2, Math.round(v / max * 100)) + '%"' + (v ? '' : ' class="none"') + '></i><span>' + new Date(ym + '-15T12:00:00').toLocaleDateString('en-US', { month: 'narrow' }) + '</span></div>').join('') + '</div><div class="muted small">Best month ' + money(max) + '. ' + (quiet ? quiet + (quiet === 1 ? ' month' : ' months') + ' with no invoice in the last twelve.' : 'Bought every month in the last twelve.') + '</div></section>'; });
+
+// ---------- the same person entered twice on one customer ----------
+function dupContacts(coId) { const ps = DB.by('contact', 'company').get(coId) || [], groups = new Map(); for (const p of ps) { const tel = String(p.f.phone || '').replace(/\D/g, '').slice(-10), key = (String(p.f.name || '').trim().toLowerCase().replace(/\s+/g, ' ')) || (tel.length === 10 ? 'tel:' + tel : ''); if (!key) continue; (groups.get(key) || groups.set(key, []).get(key)).push(p); } return [...groups.values()].filter((g) => g.length > 1); }
+SECTIONS.company.push((c) => { if (S.rtab !== 'people') return ''; const g = dupContacts(c.id); return g.length ? '<div class="banner">' + g.map((x) => esc(x[0].f.name || x[0].f.phone)).join(', ') + (g.length === 1 ? ' is' : ' are') + ' listed more than once.<button class="btn sm" data-a="contacts-merge" data-id="' + c.id + '">Merge</button></div>' : ''; });
+ACT['contacts-merge'] = (el) => { let n = 0; for (const g of dupContacts(el.dataset.id)) { const filled = (p) => Object.values(p.f).filter((v) => v !== '' && v != null).length, [keep, ...rest] = g.slice().sort((a, b) => filled(b) - filled(a)), patch = {}; for (const o of rest) { for (const k in o.f) if (k[0] !== '_' && (keep.f[k] === '' || keep.f[k] == null) && patch[k] == null && o.f[k] !== '' && o.f[k] != null) patch[k] = o.f[k]; } if (Object.keys(patch).length) DB.put('contact', keep.id, patch); for (const o of rest) { DB.del(o.id); n++; } } render(); toast(n + (n === 1 ? ' duplicate merged' : ' duplicates merged')); };
+
+// ---------- print whatever is on screen: a customer page, the day's stops, a report ----------
+ACT['print-view'] = () => { const src = S.sel && $('detail') && $('detail').innerText.trim() ? $('detail') : $('main'); if (!src) return; const c = src.cloneNode(true); c.querySelectorAll('.actions, .row-btns, .icon-btn, .more-btn, button.more, input, select, .chips, .seg, .banner, .btn, .quick, [data-a="fold"] svg').forEach((n) => n.remove()); const title = (src.querySelector('h1, h2') || {}).textContent || 'CRM Offline'; printDoc(title, '<div class="pv"><div class="pv-top">' + esc(settings().shop || 'CRM Offline') + ' \u2022 ' + esc(niceDate(today())) + '</div>' + c.innerHTML + '</div>'); };
+
+// ---------- automatic backups: a copy kept on this device each week, the last four, in case an import or a mistake goes wrong ----------
+let AUTO_BK = [];
+async function autoBackup() { try { AUTO_BK = (await DISK.kvGet('autoBk')) || []; const last = AUTO_BK.length ? AUTO_BK[AUTO_BK.length - 1].at : 0; if (Date.now() - last < 7 * 864e5 || DB.recs.size < 20 || hasDemo()) return; const text = backupJson(); if (text.length > 60e6) return; AUTO_BK = AUTO_BK.concat([{ at: Date.now(), n: DB.recs.size }]).slice(-4); await DISK.kvSet('autoBk:' + AUTO_BK[AUTO_BK.length - 1].at, text); await DISK.kvSet('autoBk', AUTO_BK); const keep = new Set(AUTO_BK.map((b) => b.at)); for (const old of ((await DISK.kvGet('autoBkAll')) || [])) if (!keep.has(old)) await DISK.kvSet('autoBk:' + old, ''); await DISK.kvSet('autoBkAll', [...keep]); } catch (_) {} }
+function autoBackupHtml() { return '<div class="muted small">Once a week a copy of your records is kept on this device, and the last four are held. Photos are not included; sync keeps those.</div>' + (AUTO_BK.length ? '<div class="list">' + AUTO_BK.slice().reverse().map((b) => '<div class="row"><span class="grow"><div class="t">' + esc(niceDate(new Date(b.at).toISOString().slice(0, 10))) + '</div><div class="s">' + num(b.n).toLocaleString() + ' records</div></span><button class="btn sm" data-a="autobk-restore" data-at="' + b.at + '">Bring back</button></div>').join('') + '</div>' : '<div class="muted small">None yet. The first is made once you have your own records here.</div>'); }
+ACT['autobk-restore'] = async (el) => { const text = await DISK.kvGet('autoBk:' + el.dataset.at); if (!text) return toast('That copy is no longer on this device'); sheet('Bring back this copy?', '<div class="muted">Records from ' + esc(niceDate(new Date(+el.dataset.at).toISOString().slice(0, 10))) + ' are merged in. Anything you changed after that day keeps its newer version, and nothing you have now is deleted.</div>', { saveLabel: 'Bring back', onSave: () => { closeSheet(); importDone(importFiles([{ name: 'automatic-backup.json', text }])); } }); };

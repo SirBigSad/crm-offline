@@ -1,5 +1,5 @@
 // ===== pc.js — the PC: keyboard shortcuts, forms that dock at the side so the list stays in view, and a clear drop target =====
-const KEYS = [['/', 'Search'], ['N', 'Add something'], ['L', 'Log a visit or call'], ['Q', 'New quote'], ['S', 'Add a stop'], ['E', 'Edit what is open'], ['1 to 9', 'Jump to a screen, in the order of the side bar'], ['Up, Down', 'Move through the list'], ['Ctrl+K', 'Jump to any screen, tool or record'], ['Ctrl+Enter', 'Save the open form'], ['Esc', 'Close the form or clear the search'], ['?', 'Show this list']];
+const KEYS = [['/', 'Search'], ['N', 'Add something'], ['L', 'Log a visit or call'], ['Q', 'New quote'], ['S', 'Add a stop'], ['E', 'Edit what is open'], ['1 to 9', 'Jump to a screen, in the order of the side bar'], ['Up, Down', 'Move through the list'], ['Ctrl+K', 'Jump to any screen, tool or record'], ['Ctrl+P', 'Print what is on screen'], ['Ctrl+Enter', 'Save the open form'], ['Esc', 'Close the form or clear the search'], ['?', 'Show this list']];
 function keysSheet() { sheet('Keyboard shortcuts', '<dl class="kv keys">' + KEYS.map(([k, what]) => '<dt><kbd>' + esc(k) + '</kbd></dt><dd>' + esc(what) + '</dd>').join('') + '</dl><div class="muted small">Right-click any row for its quick menu. Drop invoice PDFs anywhere on the window to import them.</div>'); }
 ACT.keys = () => keysSheet();
 function wirePc() {

@@ -268,11 +268,20 @@ const blockC = blockB.then(async () => {
   ok('A stamp across an invoice is dropped from descriptions; a Notion export fills in knowledge without touching your words; unchanged Notion pages are not read twice');
 }).catch((e) => { console.error(e); process.exit(1); });
 
-blockC.then(async () => {
+const blockD = blockC.then(async () => {
   const d = new X.Store('sr', new X.MemDisk()); X.setDB(d);
   d.put('misc', null, { db: 'Industry Knowledge', name: 'Watson & Chalin lift axles', notes: 'Their tech line answers fast. Ask for the SL-1190 drawing when ordering bushings.', x: { Topic: 'suppliers' } });
   d.put('misc', null, { db: 'Logins', name: 'Supplier portal', notes: 'hunter2 bushings' });
   const res = X.searchAll('bushings', 20); assert.equal(res.length, 1); assert.equal(X.titleOf(res[0]), 'Watson & Chalin lift axles');
   assert.match(X.whyMatch(res[0], 'bushings'), /when ordering bushings/); assert.equal(X.whyMatch(res[0], 'watson'), ''); assert.equal(X.snip('abc', 'zzz'), '');
   ok('Search reaches knowledge pages and shows the words that matched; the logins list is never searched');
+}).catch((e) => { console.error(e); process.exit(1); });
+
+blockD.then(async () => {
+  const d = new X.Store('s2', new X.MemDisk()); X.setDB(d);
+  const co = d.put('company', null, { name: 'Sturgis Tank Lines', phone: '(260) 555-0147' }), other = d.put('company', null, { name: 'Angola Aggregates', phone: '260-555-9999' });
+  const inv = d.put('invoice', null, { number: 'P700100', company: co.id, date: '2026-11-02', total: 88 }); d.put('line', null, { invoice: inv.id, pn: 'K301-1234', desc: 'Mud flap bracket, stainless', qty: 2, price: 44 });
+  assert.deepEqual(X.searchAll('2605550147', 10).map((r) => r.id), [co.id]); assert.deepEqual(X.searchAll('260.555.0147', 10).map((r) => r.id), [co.id]); assert.deepEqual(X.searchAll('1 (260) 555-0147', 10).map((r) => r.id), [co.id]);
+  const res = X.searchAll('mud flap bracket', 10); assert.equal(res.length, 1); assert.equal(res[0].id, inv.id); assert.match(X.whyMatch(res[0], 'mud flap bracket'), /line: Mud flap bracket/);
+  ok('Search finds a phone number typed any way, and an invoice by what one of its lines says');
 }).catch((e) => { console.error(e); process.exit(1); });
