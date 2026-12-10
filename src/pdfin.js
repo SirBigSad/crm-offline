@@ -113,7 +113,10 @@ function layoutText(items, tol, wide) {
   return rows.map((r) => { let s = ''; let pv = null; for (const it of r) { const col = Math.round(it.x / cw), far = wide && pv && pv.w > 0 && it.x - (pv.x + pv.w) > cw * 1.5; pv = it; s += s ? ' '.repeat(Math.max(far ? 2 : 1, col - s.length)) : ' '.repeat(Math.max(0, col)); s += it.s.replace(/\s+$/, ''); } return s.replace(/\s+$/, ''); }).join('\n');
 }
 const PDFLIB = '__PDFLIB__';
-let _pdfLib = null;
+let _pdfLib = null, PDF_FILES = [];
+// the PDF itself, drawn beside the lines read from it, so a doubtful number can be checked without opening another program (PC)
+async function pdfShow(name) { const f = PDF_FILES.find((x) => x.name === name); if (!f) return toast('That PDF is no longer in memory'); let v = $('pdfview'); if (!v) { v = document.createElement('div'); v.id = 'pdfview'; document.body.appendChild(v); } v.hidden = false; v.innerHTML = '<div class="bar"><b class="grow">' + esc(name) + '</b><button class="btn sm" data-a="pdf-hide">Close</button></div><div class="pages"><div class="muted">Drawing the page</div></div>';
+  try { const lib = await pdfLib(), doc = await lib.getDocument({ data: new Uint8Array(f.buf.slice(0)) }).promise, box = v.querySelector('.pages'); box.innerHTML = ''; for (let p = 1; p <= Math.min(doc.numPages, 4); p++) { const page = await doc.getPage(p), w = Math.max(480, box.clientWidth - 8), vp0 = page.getViewport({ scale: 1 }), vp = page.getViewport({ scale: w / vp0.width * (window.devicePixelRatio > 1 ? 1.5 : 1.25) }), c = document.createElement('canvas'); c.width = vp.width; c.height = vp.height; c.style.width = '100%'; box.appendChild(c); await page.render({ canvasContext: c.getContext('2d'), viewport: vp }).promise; } } catch (e) { v.querySelector('.pages').innerHTML = '<div class="muted">This PDF could not be drawn here.</div>'; } }
 function pdfLib() {
   if (_pdfLib) return _pdfLib;
   const add = (src) => new Promise((res, rej) => { const s = document.createElement('script'); s.src = src; s.onload = res; s.onerror = () => rej(new Error('The PDF reader could not be loaded' + (PDFLIB.startsWith('http') ? '. It needs a connection the first time.' : '.'))); document.head.appendChild(s); });
@@ -207,7 +210,7 @@ let PDF_PLANS = [], PDF_STOPS = '';
 const PDF_KIND = { INVOICE: ['Invoice', 'k-invoice'], CREDIT: ['Credit memo', 'k-core'], QUOTE: ['Quote', 'k-quote'] };
 // One way in for every source: the file picker, PDFs dropped on the window, and PDFs shared from another app.
 async function importPdfs(files) {
-  if (!files.length) return; closeSheet(); PDF_PLANS = []; PDF_STOPS = '';
+  if (!files.length) return; closeSheet(); PDF_PLANS = []; PDF_STOPS = ''; PDF_FILES = files;
   const limit = (p, ms) => Promise.race([p, new Promise((_, rej) => setTimeout(() => rej(new Error('Reading this PDF took too long and was stopped.')), ms))]);
   // the next file starts being read while the current one is worked out, so a stack of PDFs goes through faster
   const jobs = [], start = (i) => { const p = limit(pdfToText(files[i].buf), 45000); p.catch(() => {}); return p; };

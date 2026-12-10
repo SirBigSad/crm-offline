@@ -514,3 +514,5 @@ html.hints [data-hint] { position: relative; } html.hints [data-hint]::before { 
 #lock .err { color: var(--bad); min-height: 20px; }
 
 .fact.choosing { outline: 2px dashed var(--line); outline-offset: -4px; } .fact.faded { opacity: .4; }
+
+#pdfview { position: fixed; left: 0; top: 0; bottom: 0; right: min(520px, 100%); z-index: 45; background: var(--sunk); padding: 12px; display: grid; grid-template-rows: auto 1fr; gap: 10px; border-right: 1px solid var(--line); } #pdfview .pages { overflow: auto; display: grid; gap: 10px; align-content: start; } #pdfview canvas { background: #fff; box-shadow: var(--shadow); }
