@@ -279,9 +279,9 @@ class Sync {
   }
   async init() {
     const s = (await this.kv.kvGet('sync')) || {};
-    this.seen = new Set(s.seen || []); this.seq = s.seq || 0; this.lastOk = s.lastOk || 0; this.seeded = !!s.seeded; this.blobOut = s.blobOut || [];
+    this.seen = new Set(s.seen || []); this.seq = s.seq || 0; this.lastOk = s.lastOk || 0; this.seeded = !!s.seeded; this.blobOut = s.blobOut || []; this.fullN = s.fullN || 0;
   }
-  save() { return this.kv.kvSet('sync', { seen: [...this.seen], seq: this.seq, lastOk: this.lastOk, seeded: this.seeded, blobOut: this.blobOut }); }
+  save() { return this.kv.kvSet('sync', { seen: [...this.seen], seq: this.seq, lastOk: this.lastOk, seeded: this.seeded, blobOut: this.blobOut, fullN: this.fullN || 0 }); }
   run(onProgress) {
     if (!this.busy) this.busy = this._run(onProgress || (() => {})).finally(() => { this.busy = null; });
     return this.busy;
@@ -324,9 +324,10 @@ class Sync {
       // full-size photos: one file each, uploaded once
       while (this.blobOut.length) { const id = this.blobOut[0], data = await this.kv.blobGet(id); prog('Uploading photos, ' + this.blobOut.length + ' to go'); if (data) await this.t.put('photos/' + id + '.json', { data }); this.blobOut.shift(); await this.save(); }
       // 3. tidy: fold many small files into one full copy
-      if (own.length + chunks.length > SYNC_COMPACT_AT) {
-        prog('Tidying up');
-        for (const chunk of syncChunks(this.store.realSnapshot())) await this.t.put(mine + String(++this.seq).padStart(6, '0') + '.json', { v: 1, dev: this.store.dev, full: true, recs: chunk });
+      // counted from the size of the last full copy: a big set of records takes many files by itself, and that alone must not set this off every time
+      if (own.length + chunks.length > (this.fullN || 0) + SYNC_COMPACT_AT) {
+        const full = syncChunks(this.store.realSnapshot()); this.fullN = full.length;
+        for (const chunk of full) await this.t.put(mine + String(++this.seq).padStart(6, '0') + '.json', { v: 1, dev: this.store.dev, full: true, recs: chunk });
         for (const f of own) await this.t.del(f);
       }
       await this.store.flush();

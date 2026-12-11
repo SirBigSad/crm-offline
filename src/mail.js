@@ -78,7 +78,7 @@ async function mailOpen() {
 }
 // Looks for new matching attachments and lists them as waiting. Nothing is downloaded or filed here.
 async function mailCheck(quiet, back) {   // back: go over this many days again whatever was looked at before (a look you ask for does; the half-hourly one only takes what is new)
-  if (!mailReady()) { if (!quiet) toast('Email is not set up yet'); return 0; } if (_mailBusy) return 0; _mailBusy = true; if (typeof job === 'function') job('mail', 'Checking email');
+  if (!mailReady()) { if (!quiet) toast('Email is not set up yet'); return 0; } if (_mailBusy) return 0; _mailBusy = true; if (!quiet && typeof job === 'function') job('mail', 'Checking email');
   let g = null;
   try {
     g = await mailOpen();

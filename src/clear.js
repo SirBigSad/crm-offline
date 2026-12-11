@@ -41,7 +41,9 @@ ACT.fold = (el) => { const sec = el.closest('section.fold'); if (!sec) return; c
 // ---------- one place for progress on long jobs ----------
 const JOBS = new Map();
 function job(id, text, stop) { if (text) JOBS.set(id, { text, stop: stop || '' }); else JOBS.delete(id); paintJobs(); }
-function jobsHtml() { const all = [...JOBS.values()]; if (!all.length) return ''; const j = all.find((x) => x.stop) || all[all.length - 1], more = all.length - 1;   // one thin line: the job you can stop, and how many others are running
+// Work that goes on by itself in the background (syncing, a long run of lookups) does not take the strip: the sync dot and the lookups page show those. The strip is for something you just asked for and are waiting on.
+const JOB_QUIET = new Set(['sync', 'lookup']);
+function jobsHtml() { const all = [...JOBS.entries()].filter(([id]) => !JOB_QUIET.has(id)).map(([, v]) => v); if (!all.length) return ''; const j = all.find((x) => x.stop) || all[all.length - 1], more = all.length - 1;   // one thin line: the job you can stop, and how many others are running
   return '<div class="job"><span class="spin" aria-hidden="true"></span><span class="grow">' + esc(j.text) + (more ? '<span class="muted"> and ' + more + ' more</span>' : '') + '</span>' + (j.stop ? '<button class="btn sm" data-a="' + j.stop + '">Stop</button>' : '') + '</div>'; }
 function paintJobs() { const el = $('jobs'); if (el) { const h = jobsHtml(); if (el.innerHTML !== h) el.innerHTML = h; el.hidden = !h; } }
 

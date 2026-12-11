@@ -3,6 +3,7 @@ let LOOK = { size: 1, hc: false, dense: false, zebra: false }, SEEN_BUILD = '';
 const BUILD_NO = '__BUILD__';
 // what changed lately, newest first: shown once after an update
 const WHATS_NEW = [
+  'Quieter. The strip at the top no longer shows for syncing or a long run of lookups (the lookups page still shows progress and Stop). Sync no longer rewrites everything again and again.',
   'An invoice that was made from a quote is no longer filed as a quote. A file named for a KP number is always that invoice.',
   'Email: Check email now goes back over the last two weeks every time and brings in any invoice the app does not hold, even one you looked at before and did not file. A document only leaves the list once it is filed or you say Not these. When nothing is found, it tells you what it looked at.',
   'Small signals. The phone now feels different for a tap, for something done and for something wrong, and there are optional soft sounds under Settings, Look. Today says what came in since you last opened the app and gives one thing worth knowing from your own records each day. After an update you see just the newest note, like this one.',
