@@ -75,7 +75,7 @@ function render() {
   const c = counts(), [sc, st] = syncChip(), solo = !TAB_TYPE[S.tab] || !!S.q || deskFull();
   const main = $('main'), keep = main && main.dataset.key === S.tab + '|' + S.q ? main.scrollTop : 0;
   const act = document.activeElement, refocus = act && act.id === 'q';
-  const navBtn = ([id, label, icon]) => '<button class="nav ' + ((KIND[TAB_KIND[id]] || [''])[0]) + (S.tab === id && !S.q ? ' on' : '') + '" data-a="go" data-tab="' + id + '">' + ic(icon) + '<span>' + label + '</span>' + (c[id] ? '<span class="count">' + c[id] + '</span>' : '') + '</button>';
+  const navBtn = ([id, label, icon]) => '<button class="nav ' + ((KIND[TAB_KIND[id]] || [''])[0]) + (S.tab === id && !S.q ? ' on' : '') + '" data-a="go" data-tab="' + id + '">' + (S.tab === id && !S.q && typeof icOn === 'function' ? icOn(icon) : ic(icon)) + '<span>' + label + '</span>' + (c[id] ? '<span class="count">' + c[id] + '</span>' : '') + '</button>';
   const s = settings();
   $('app').innerHTML =
     '<nav id="rail"><div class="brand"><div>CRM Offline<small>' + esc(s.shop) + '</small></div></div>' + TABS.slice(0, -1).map(navBtn).join('') + '<div class="rail-gap"></div>' + navBtn(TABS[TABS.length - 1]) + '</nav>' +
@@ -88,7 +88,7 @@ function render() {
       '<span class="grow wide-only"></span><button class="btn go wide-only" data-a="add">' + ic('plus') + 'Add</button>' +
       '<button class="sync ' + sc + '" data-a="sync" title="Sync status">' + esc(st) + '</button></header><div id="jobs"' + (JOBS.size ? '' : ' hidden') + '>' + jobsHtml() + '</div>' +
     '<div id="work" class="' + (solo && !S.sel ? 'solo' : '') + (S.sel ? ' has-detail' : '') + (typeof deskKeep === 'function' && deskKeep() ? ' keep' : '') + '"><main id="main" data-key="' + esc(S.tab + '|' + S.q) + '"></main>' + (solo && !S.sel ? '' : (S.sel && deskOk() ? '<div id="split" title="Drag to resize. Double-click to reset."></div>' : '') + '<aside id="detail"></aside>') + '</div>' +
-    dockHtml() + '<nav id="tabs">' + PHONE_TABS.map((id) => { if (id === 'ADD') return '<button class="tab add" data-a="add" aria-label="Add"><span>' + ic('plus') + '</span></button>'; const t = id === 'more' ? ['more', 'More', 'more'] : TABS.find((x) => x[0] === id); const on = id === 'more' ? !PHONE_TABS.includes(S.tab) : S.tab === id; return '<button class="tab' + (on ? ' on' : '') + '" data-a="go" data-tab="' + id + '">' + ic(t[2]) + t[1] + (c[id] ? '<span class="count">' + c[id] + '</span>' : '') + '</button>'; }).join('') + '</nav>';
+    dockHtml() + '<nav id="tabs">' + PHONE_TABS.map((id) => { if (id === 'ADD') return '<button class="tab add" data-a="add" aria-label="Add"><span>' + ic('plus') + '</span></button>'; const t = id === 'more' ? ['more', 'More', 'more'] : TABS.find((x) => x[0] === id); const on = id === 'more' ? !PHONE_TABS.includes(S.tab) : S.tab === id; return '<button class="tab' + (on ? ' on' : '') + '" data-a="go" data-tab="' + id + '">' + (on && typeof icOn === 'function' ? icOn(t[2]) : ic(t[2])) + t[1] + (c[id] ? '<span class="count">' + c[id] + '</span>' : '') + '</button>'; }).join('') + '</nav>';
   renderMain(); renderDetail(); deskAfter(); comfortAfter();
   if (keep) $('main').scrollTop = keep;
   if (refocus) { const q = $('q'); if (q) { q.focus(); q.setSelectionRange(q.value.length, q.value.length); } }

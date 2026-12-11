@@ -3,6 +3,7 @@ let LOOK = { size: 1, hc: false, dense: false, zebra: false }, SEEN_BUILD = '';
 const BUILD_NO = '__BUILD__';
 // what changed lately, newest first: shown once after an update
 const WHATS_NEW = [
+  'The app moves now. Screens slide in from the side of the tab you tapped, totals count up, a form slides back down and its button turns to a tick when it saves, and a filed or deleted row slides away. The tab you are on has a filled icon. Empty screens have a small drawing. Touch is fainter where you tap a lot and firmer on the bottom bar. Movement can be switched off under Settings, Look.',
   'Quieter. The strip at the top no longer shows for syncing or a long run of lookups (the lookups page still shows progress and Stop). Sync no longer rewrites everything again and again.',
   'An invoice that was made from a quote is no longer filed as a quote. A file named for a KP number is always that invoice.',
   'Email: Check email now goes back over the last two weeks every time and brings in any invoice the app does not hold, even one you looked at before and did not file. A document only leaves the list once it is filed or you say Not these. When nothing is found, it tells you what it looked at.',
@@ -61,12 +62,12 @@ const WHATS_NEW = [
   'A truck\'s VIN is read by itself when you save it, and a mistyped VIN is flagged.',
   'Cores show their age in days; quotes can be duplicated; expired deals fade.',
 ];
-function applyLook() { const h = document.documentElement; h.style.zoom = LOOK.size && LOOK.size !== 1 ? String(LOOK.size) : ''; h.classList.toggle('hc', !!LOOK.hc); h.classList.toggle('dense', !!LOOK.dense); h.classList.toggle('zebra', !!LOOK.zebra); }
+function applyLook() { const h = document.documentElement; h.style.zoom = LOOK.size && LOOK.size !== 1 ? String(LOOK.size) : ''; h.classList.toggle('hc', !!LOOK.hc); h.classList.toggle('dense', !!LOOK.dense); h.classList.toggle('zebra', !!LOOK.zebra); h.classList.toggle('still', LOOK.motion === false); }
 async function loadComfort() { try { LOOK = Object.assign(LOOK, (await DISK.kvGet('look')) || {}); LOCK = (await DISK.kvGet('lock')) || null; BGLOOK = Object.assign(BGLOOK, (await DISK.kvGet('bulk')) || {}); SEEN_BUILD = (await DISK.kvGet('seenBuild')) || ''; } catch (_) {} if (typeof document !== 'undefined') applyLook(); }
 function setLook(patch) { Object.assign(LOOK, patch); LOOK.size = Math.max(0.85, Math.min(1.4, Math.round(num(LOOK.size || 1) * 20) / 20)); applyLook(); DISK.kvSet('look', LOOK); }
 const SIZES = [[0.9, 'Small'], [1, 'Normal'], [1.1, 'Large'], [1.25, 'Larger']];
 function lookHtml() { return '<div class="muted small" style="margin-top:4px">Text size</div><div class="seg" style="max-width:420px">' + SIZES.map(([v, l]) => '<button class="' + (Math.abs(LOOK.size - v) < 0.03 ? 'on' : '') + '" data-a="look-size" data-v="' + v + '">' + l + '</button>').join('') + '</div>' +
-  '<label class="bar" style="margin-top:4px;flex-wrap:nowrap;align-items:flex-start"><input type="checkbox" style="flex:none;margin-top:3px" data-c="look-hc"' + (LOOK.hc ? ' checked' : '') + '><span>Stronger contrast, for sunlight and bright cabs</span></label>' + lookBox('look-dense', LOOK.dense, 'Compact rows: more on each screen') + lookBox('look-zebra', LOOK.zebra, 'Shade every other row in lists and tables') + lookBox('look-buzz', LOOK.buzz !== false, 'Feel it on the phone: a tick for a tap, a double tap for done, a longer one when something is wrong') + lookBox('look-sound', !!LOOK.sound, 'Soft sounds for done and for something wrong'); }
+  '<label class="bar" style="margin-top:4px;flex-wrap:nowrap;align-items:flex-start"><input type="checkbox" style="flex:none;margin-top:3px" data-c="look-hc"' + (LOOK.hc ? ' checked' : '') + '><span>Stronger contrast, for sunlight and bright cabs</span></label>' + lookBox('look-dense', LOOK.dense, 'Compact rows: more on each screen') + lookBox('look-zebra', LOOK.zebra, 'Shade every other row in lists and tables') + lookBox('look-motion', LOOK.motion !== false, 'Movement: screens slide in, totals count up, a filed row slides away') + lookBox('look-buzz', LOOK.buzz !== false, 'Feel it on the phone: faint where you tap a lot, firmer on the bottom bar, a double tap for done, a longer one when something is wrong') + lookBox('look-sound', !!LOOK.sound, 'Soft sounds for done and for something wrong'); }
 const lookBox = (c, on, label) => '<label class="bar" style="flex-wrap:nowrap;align-items:flex-start"><input type="checkbox" style="flex:none;margin-top:3px" data-c="' + c + '"' + (on ? ' checked' : '') + '><span>' + label + '</span></label>';
 
 // after every draw: clear buttons on filter boxes, a way out of an empty filter, the top button
@@ -127,7 +128,7 @@ Object.assign(ACT, {
   'whats-new': () => whatsNew(true),
 });
 CHANGE['look-hc'] = (el) => setLook({ hc: el.checked });
-CHANGE['look-dense'] = (el) => setLook({ dense: el.checked }); CHANGE['look-zebra'] = (el) => setLook({ zebra: el.checked }); CHANGE['look-buzz'] = (el) => setLook({ buzz: el.checked }); CHANGE['look-sound'] = (el) => { setLook({ sound: el.checked }); if (el.checked) chime('ok'); };
+CHANGE['look-dense'] = (el) => setLook({ dense: el.checked }); CHANGE['look-zebra'] = (el) => setLook({ zebra: el.checked }); CHANGE['look-motion'] = (el) => setLook({ motion: el.checked }); CHANGE['look-buzz'] = (el) => setLook({ buzz: el.checked }); CHANGE['look-sound'] = (el) => { setLook({ sound: el.checked }); if (el.checked) chime('ok'); };
 
 // ---------- health check: is this device's copy in good shape ----------
 let _health = null;
@@ -222,7 +223,7 @@ function wireTouch() {
     const s = document.scrollingElement || document.documentElement; if (s.scrollTop <= 0 && !(t.closest && t.closest('input,textarea,select,.grip,.tbl-wrap,.chips'))) { mode = 'pull'; y0 = e.touches[0].clientY; } }, { passive: true });
   document.addEventListener('touchmove', (e) => { if (!mode) return; dy = e.touches[0].clientY - y0;
     if (mode === 'sheet') { const box = document.querySelector('#sheet .sheet'); if (box && dy > 0) box.style.transform = 'translateY(' + dy + 'px)'; }
-    else if (mode === 'pull') { if (dy < 0) { mode = ''; if (tip) tip.hidden = true; return; } const el = pullTip(); el.hidden = dy < 24; el.textContent = dy > 90 ? 'Let go to sync' : 'Pull down to sync'; el.style.opacity = String(Math.min(1, dy / 90)); } }, { passive: true });
+    else if (mode === 'pull') { if (dy < 0) { mode = ''; if (tip) tip.hidden = true; return; } const el = pullTip(); el.hidden = dy < 24; const say = dy > 90 ? 'Let go to sync' : 'Pull down to sync'; if (say !== el.textContent && dy > 90 && typeof feel === 'function') feel('firm'); el.textContent = say; el.style.opacity = String(Math.min(1, dy / 90)); } }, { passive: true });
   const end = () => { const m = mode, d = dy; mode = ''; dy = 0; if (tip) tip.hidden = true;
     if (m === 'sheet') { const box = document.querySelector('#sheet .sheet'); if (d > 110) closeSheet(); else if (box) box.style.transform = ''; }
     else if (m === 'pull' && d > 90) { const bz = S.sel && S.sel.t === 'part' && typeof blazeReady === 'function' && blazeReady(); if (bz) ACT['blaze-one']({ dataset: { id: S.sel.id } }); if (typeof SY !== 'undefined' && SY) { syncNow(true); } else if (bz) { /* Blaze was the point */ } else { render(); toast('Sync is not set up on this device yet'); } } };

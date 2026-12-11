@@ -1,10 +1,10 @@
-// Opens the real page in a browser at PC and phone size and uses it.
+// Opens the real page in a browser at PC and phone size and uses it. Movement is off here (it would make counts and totals a moving target); tests/motion.test.js checks it.
 const { chromium } = require('playwright'); const path = require('path'), assert = require('assert');
 const url = 'file://' + path.join(__dirname, '../dist/index.html'), shots = process.env.SHOTS || '';
 (async () => {
   const b = await chromium.launch({ args: ['--use-fake-device-for-media-stream', '--use-fake-ui-for-media-stream'] }); const errs = [];
   for (const [name, vp] of [['pc', { width: 1360, height: 860 }], ['phone', { width: 400, height: 820 }]]) {
-    const ctx = await b.newContext({ viewport: vp, deviceScaleFactor: 1, permissions: ['camera'] }); const p = await ctx.newPage(); { const click = p.click.bind(p); p.click = async (sel, o) => { if (typeof sel === 'string' && /^#detail /.test(sel) && !/more-acts/.test(sel)) { const el = await p.$(sel); if (el && !(await el.isVisible()) && await p.isVisible('#detail [data-a=more-acts][aria-expanded=false]')) await click('#detail [data-a=more-acts]'); } return click(sel, o); }; }
+    const ctx = await b.newContext({ viewport: vp, deviceScaleFactor: 1, permissions: ['camera'], reducedMotion: 'reduce' }); const p = await ctx.newPage(); { const click = p.click.bind(p); p.click = async (sel, o) => { if (typeof sel === 'string' && /^#detail /.test(sel) && !/more-acts/.test(sel)) { const el = await p.$(sel); if (el && !(await el.isVisible()) && await p.isVisible('#detail [data-a=more-acts][aria-expanded=false]')) await click('#detail [data-a=more-acts]'); } return click(sel, o); }; }
     p.on('pageerror', (e) => errs.push(name + ': ' + e.message)); p.on('console', (m) => { if (m.type() === 'error' && !/fonts|ERR_|Failed to load/.test(m.text())) errs.push(name + ' console: ' + m.text()); });
     if (process.env.PDF_STUB) { const items = require(process.env.PDF_STUB); await p.route('**/pdf.worker.min.js', (r) => r.fulfill({ contentType: 'text/javascript', body: '' }));
       await p.route('**/pdf.min.js', (r) => r.fulfill({ contentType: 'text/javascript', body: 'window.pdfjsLib={GlobalWorkerOptions:{},getDocument:function(o){var it=' + JSON.stringify(items) + '[o.data.length];return{promise:Promise.resolve({numPages:1,getPage:function(){return Promise.resolve({getTextContent:function(){return Promise.resolve({items:it})}})}})}}};' })); }

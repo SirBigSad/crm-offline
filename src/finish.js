@@ -148,7 +148,7 @@ async function loadFeel() { wireFeel(); try { SINCE = num(DISK && await DISK.kvG
 
 // ===== small signals: a different feel for a tap, something done and something wrong; optional soft sounds; what is new since you last looked =====
 // ---------- haptics and sound by meaning ----------
-const FEEL = { tap: 5, info: 8, ok: [9, 45, 14], err: [40, 60, 40] };
+const FEEL = { soft: 3, tap: 5, firm: 13, info: 8, ok: [9, 45, 14], err: [40, 60, 40] };   // faint where there are many taps in a row, firmer on the bottom bar
 let _audio = null;
 function chime(kind) {
   if (!LOOK.sound || (kind !== 'ok' && kind !== 'err')) return;
@@ -158,7 +158,7 @@ function chime(kind) {
 function feel(kind) { try { if (!isWide() && navigator.vibrate && LOOK.buzz !== false) navigator.vibrate(FEEL[kind] || FEEL.info); } catch (_) {} chime(kind); }
 // what a message means decides how it feels: still working, done, or wrong
 function feelOf(msg) { const m = String(msg || ''); if (/…$|^(asking|reading|checking|looking|fetching|searching|signing)\b/i.test(m)) return 'info'; if (/^(blaze|paccar|email|sync|notion)\s*:|could not|did not|does not|cannot|can't|failed|refused|not (set up|saved|found|a |an )|^(type|pick|paste|give|add at least)\b|no longer|nothing /i.test(m)) return 'err'; return 'ok'; }
-function wireFeel() { if (typeof document === 'undefined') return; document.addEventListener('click', (e) => { if (e.target.closest && e.target.closest('.tab, .chip, .seg button, .rtabs button, .watch-head button, [data-a=more-acts]')) feel('tap'); }, true); }
+function wireFeel() { if (typeof document === 'undefined') return; document.addEventListener('click', (e) => { const t = e.target; if (!t.closest) return; if (t.closest('#tabs .tab, .nav')) feel('firm'); else if (t.closest('[data-a=ql-step], [data-a=ql-move], input[type=checkbox], input[type=radio]')) feel('soft'); else if (t.closest('.chip, .seg button, .rtabs button, .watch-head button, [data-a=more-acts]')) feel('tap'); }, true); }
 
 // ---------- Today: what came in since you last had the app open, and one thing worth knowing ----------
 let SINCE = 0;

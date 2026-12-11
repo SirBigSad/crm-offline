@@ -77,7 +77,7 @@ function wireQuick() {
   document.addEventListener('pointermove', (e) => {
     if (!sw) { if (hold && (Math.abs(e.movementX) > 6 || Math.abs(e.movementY) > 6)) clearTimeout(hold); return; }
     const dx = e.clientX - sw.x0, dy = e.clientY - sw.y0; if (!sw.live) { if (Math.abs(dy) > 10 && Math.abs(dy) > Math.abs(dx)) { sw = null; clearTimeout(hold); return; } if (Math.abs(dx) < 14) return; sw.live = true; clearTimeout(hold); sw.el.classList.add('swiping'); }
-    sw.dx = Math.max(-140, Math.min(140, dx)); sw.el.style.transform = 'translateX(' + sw.dx + 'px)'; sw.el.dataset.sw = sw.dx > 0 ? sw.what.r[1] : sw.what.l[1]; sw.el.classList.toggle('sw-right', sw.dx > 0); sw.el.classList.toggle('sw-go', Math.abs(sw.dx) > 84);
+    sw.dx = Math.max(-140, Math.min(140, dx)); sw.el.style.transform = 'translateX(' + sw.dx + 'px)'; sw.el.dataset.sw = sw.dx > 0 ? sw.what.r[1] : sw.what.l[1]; sw.el.classList.toggle('sw-right', sw.dx > 0); const over = Math.abs(sw.dx) > 84; if (over && !sw.over && typeof feel === 'function') feel('firm'); sw.over = over; sw.el.classList.toggle('sw-go', over);
   }, true);
   const end = () => { clearTimeout(hold); if (!sw) return; const s = sw; sw = null; if (!s.live) return; s.el.style.transform = ''; s.el.classList.remove('swiping', 'sw-right', 'sw-go'); delete s.el.dataset.sw; held = true; setTimeout(() => { held = false; }, 350); if (Math.abs(s.dx) > 84) { if (typeof buzz === 'function') buzz(); const a = s.dx > 0 ? s.what.r[0] : s.what.l[0]; if (ACT[a]) ACT[a]({ dataset: { id: s.what.id } }); } };
   document.addEventListener('pointerup', end, true); document.addEventListener('pointercancel', end, true);
