@@ -48,11 +48,17 @@ function jobsHtml() { const all = [...JOBS.entries()].filter(([id]) => !JOB_QUIE
 function paintJobs() { const el = $('jobs'); if (el) { const h = jobsHtml(); if (el.innerHTML !== h) el.innerHTML = h; el.hidden = !h; } }
 
 // ---------- the sync status explains itself ----------
-function syncSheet() {
+function syncLive() {
   const n = DB.pending(), photos = SY ? SY.blobOut.length : 0, line = (k, v) => '<div class="bar"><span class="muted grow">' + k + '</span><b style="text-align:right">' + v + '</b></div>';
   const state = !SY ? 'Sync is off. Everything is saved on this device only.' : SY.busy ? (syncNote || 'Syncing now') + '.' : SY.error ? 'The last sync did not finish.' : n + photos ? 'Changes are waiting to go out.' : 'Everything is up to date.';
-  sheet('Sync', '<div style="font-size:18px;font-weight:600">' + esc(state) + '</div>' + (SY && SY.error ? '<div class="banner"><span class="grow">' + esc(SY.error) + '</span></div><div class="muted small">Your changes are safe on this device and will go out on the next sync that works. Check the connection first; if the message mentions the key or the repository, open Settings and save them again.</div>' : '') +
-    (SY ? line('Last synced', esc(SY.lastOk ? ago(SY.lastOk) : 'not yet')) + line('Changes waiting to send', String(n)) + (photos ? line('Photos waiting to send', String(photos)) : '') + line('This device', esc(DB.dev)) : '') +
+  return '<div style="font-size:18px;font-weight:600">' + esc(state) + '</div>' + (SY && SY.error && !SY.busy ? '<div class="banner"><span class="grow">' + esc(SY.error) + '</span></div><div class="muted small">Your changes are safe on this device and will go out on the next sync that works. Check the connection first; if the message mentions the key or the repository, open Settings and save them again.</div>' : '') +
+    (SY ? line('Last synced', esc(SY.lastOk ? ago(SY.lastOk) : 'not yet')) + line('Changes waiting to send', String(n)) + (photos ? line('Photos waiting to send', String(photos)) : '') + (photos && SY.photoErr && !SY.busy ? '<div class="muted small">The photos stopped part way (' + esc(SY.photoErr) + ') and carry on with the next sync. Your records are not held up by them.</div>' : '') + line('This device', esc(DB.dev)) : '');
+}
+// the figures on the sheet keep themselves current while it is open
+function syncLivePaint() { const el = typeof document !== 'undefined' && document.getElementById('sync-live'); if (el) el.innerHTML = syncLive(); }
+if (typeof document !== 'undefined') setInterval(syncLivePaint, 2000);
+function syncSheet() {
+  sheet('Sync', '<div id="sync-live">' + syncLive() + '</div>' +
     '<div class="row-btns">' + (SY ? '<button class="btn ink" data-a="sync-now">Sync now</button>' : '') + '<button class="btn" data-a="sync-settings">' + (SY ? 'Sync settings' : 'Turn on sync') + '</button></div>' +
     '<div class="muted small">Phone and PC each save their changes to your private repository and pick up the other\'s from there. Edits merge field by field, so the same record can be changed on both.</div>');
 }

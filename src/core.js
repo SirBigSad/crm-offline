@@ -324,9 +324,15 @@ class Sync {
         for (const g of group) { this.store.sent(g.chunk); sent += g.chunk.length; } await this.save(); i += group.length;
       }
       this.seeded = true;
-      // full-size photos: one file each, uploaded once
-      while (this.blobOut.length) { const ids = this.blobOut.slice(0, this.t.putMany ? 6 : 1), group = []; prog('Uploading photos, ' + this.blobOut.length + ' to go'); for (const id of ids) { const data = await this.kv.blobGet(id); if (data) group.push({ path: 'photos/' + id + '.json', data: { data } }); }
-        let together = false; if (group.length > 1) { try { await this.t.putMany(group); together = true; } catch (e) { if (e && (e.status === 401 || e.status === 403 || e.status === 429)) throw e; } } if (!together) for (const g of group) await this.t.put(g.path, g.data);
+      // The records are across at this point, so this counts as synced: photos that follow are extra and never hold that up.
+      this.lastOk = Date.now(); this.error = ''; await this.save();
+      // Pictures the app found on the web by itself are not uploaded (either device can fetch them again), nor are pictures of something since deleted.
+      { const keep = this.blobOut.filter((id) => { const r = this.store.raw(id); return !(r && (this.store.gone(r) || (r.f.auto && r.f.src))); }); if (keep.length !== this.blobOut.length) { this.blobOut = keep; await this.save(); } }
+      // full-size photos: several to a save; if one group fails the rest wait for the next sync and nothing else is held back
+      this.photoErr = '';
+      while (this.blobOut.length) { const ids = this.blobOut.slice(0, this.t.putMany ? 10 : 1), group = []; prog('Uploading photos, ' + this.blobOut.length + ' to go'); for (const id of ids) { const data = await this.kv.blobGet(id); if (data) group.push({ path: 'photos/' + id + '.json', data: { data } }); }
+        try { let together = false; if (group.length > 1) { try { await this.t.putMany(group); together = true; } catch (e) { if (e && (e.status === 401 || e.status === 403 || e.status === 429)) throw e; } } if (!together) for (const g of group) await this.t.put(g.path, g.data); }
+        catch (e) { if (e && (e.status === 401 || e.status === 403 || e.status === 429)) throw e; this.photoErr = plainSyncError(e); break; }
         this.blobOut.splice(0, ids.length); await this.save(); }
       // 3. tidy: fold many small files into one full copy
       // counted from the size of the last full copy: a big set of records takes many files by itself, and that alone must not set this off every time

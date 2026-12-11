@@ -25,17 +25,21 @@ function scanMatches(codes, text) {
 // other device only when someone opens it.
 const photosOf = (ownerId) => (DB.by('photo', 'owner').get(ownerId) || []).slice().sort((a, b) => num(a.f.at) - num(b.f.at));
 function shrink(source, max, quality) { const w = source.videoWidth || source.naturalWidth || source.width, h = source.videoHeight || source.naturalHeight || source.height, k = Math.min(1, max / Math.max(w, h)), c = document.createElement('canvas'); c.width = Math.round(w * k); c.height = Math.round(h * k); const g = c.getContext('2d'); g.fillStyle = '#fff'; g.fillRect(0, 0, c.width, c.height); g.drawImage(source, 0, 0, c.width, c.height); return c.toDataURL('image/jpeg', quality); }
-async function addPhoto(ownerType, ownerId, source) {
+// opts.local: a picture the app found on the web by itself. Its small version travels with the record like any other; the full one stays here and is not uploaded, since either device can fetch it again from where it came from.
+async function addPhoto(ownerType, ownerId, source, opts) {
   // on mobile data the full picture is kept a little smaller, so it uploads quickly and costs less; on Wi-Fi it is kept at full size
   const cell = typeof navigator !== 'undefined' && navigator.connection && (navigator.connection.type === 'cellular' || navigator.connection.saveData);
   const full = shrink(source, cell ? 1000 : 1400, cell ? 0.62 : 0.72), thumb = shrink(source, 220, 0.6);
   const r = DB.put('photo', null, { owner: ownerId, ownerType, thumb, at: Date.now() });
-  await DISK.blobPut(r.id, full); const q = (await DISK.kvGet('blobWait')) || []; q.push(r.id); await DISK.kvSet('blobWait', q); await flushBlobWait();
+  await DISK.blobPut(r.id, full); if (opts && opts.local) return r; const q = (await DISK.kvGet('blobWait')) || []; q.push(r.id); await DISK.kvSet('blobWait', q); await flushBlobWait();
   return r;
 }
 // photos taken while sync was off wait here until it is on
 async function flushBlobWait() { if (!SY) return; const q = (await DISK.kvGet('blobWait')) || []; if (!q.length) return; for (const id of q) await SY.queueBlob(id); await DISK.kvSet('blobWait', []); }
-async function photoData(id) { let d = await DISK.blobGet(id); if (!d && SY) { d = await SY.fetchBlob(id); if (d) await DISK.blobPut(id, d); } return d; }
+async function photoData(id) { let d = await DISK.blobGet(id); if (!d && SY) { d = await SY.fetchBlob(id); if (d) await DISK.blobPut(id, d); }
+  // a picture found on the web is fetched again from there when this device does not hold the full one
+  if (!d) { const r = DB.get(id), src = r && r.f.auto && r.f.src; if (src && HOST && HOST.webBytes) { try { const w = await HOST.webBytes(src); if (w && w.status === 200 && w.text && w.text.length > 1000) { d = 'data:image/jpeg;base64,' + w.text; await DISK.blobPut(id, d); } } catch (_) {} } }
+  return d; }
 const loadImage = (src) => new Promise((res, rej) => { const im = new Image(); im.onload = () => res(im); im.onerror = () => rej(new Error('That file is not a picture this app can read')); im.src = src; });
 function photoStrip(ownerType, ownerId) {
   const ps = photosOf(ownerId);

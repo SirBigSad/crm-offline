@@ -291,4 +291,4 @@ async function syncNow(loud) {
   return r;
 }
 let _syncJobT = 0;
-function paintChip() { const el = document.querySelector('.sync'); if (!el) return; const [c, t] = syncChip(); el.className = 'sync ' + c; el.textContent = t; if (SY && SY.busy) { if (!_syncJobT) _syncJobT = setTimeout(() => { if (SY && SY.busy) job('sync', syncNote || 'Syncing'); }, 2500); else if (JOBS.has('sync')) job('sync', syncNote || 'Syncing'); } else { clearTimeout(_syncJobT); _syncJobT = 0; if (JOBS.has('sync')) job('sync', ''); } }
+function paintChip() { if (typeof syncLivePaint === 'function') syncLivePaint(); const el = document.querySelector('.sync'); if (!el) return; const [c, t] = syncChip(); el.className = 'sync ' + c; el.textContent = t; if (SY && SY.busy) { if (!_syncJobT) _syncJobT = setTimeout(() => { if (SY && SY.busy) job('sync', syncNote || 'Syncing'); }, 2500); else if (JOBS.has('sync')) job('sync', syncNote || 'Syncing'); } else { clearTimeout(_syncJobT); _syncJobT = 0; if (JOBS.has('sync')) job('sync', ''); } }

@@ -127,6 +127,12 @@ const tick = () => new Promise((r) => setTimeout(r, 2));
   assert.ok(files.has('photos/' + ph.id + '.json'));
   const B = new Store('b', new MemDisk()), yb = new Sync(B, new MemTransport(files), B.disk); await yb.init(); await yb.run();
   assert.equal(B.get(ph.id).f.thumb, 'tiny'); assert.equal(await B.disk.blobGet(ph.id), null); assert.equal(await yb.fetchBlob(ph.id), 'FULL-PICTURE'); assert.equal(await yb.fetchBlob('nope'), null);
+  // a picture the app found on the web is not uploaded, nor one whose record is deleted; a photo that fails to go up does not fail the sync or hold the records back
+  { const web = A.put('photo', null, { owner: 'part2', thumb: 't', auto: true, src: 'https://shop.example/a.jpg' }), dead = A.put('photo', null, { owner: 'part3', thumb: 't' }), mine = A.put('photo', null, { owner: 'part4', thumb: 't' }); A.del(dead.id);
+    for (const p of [web, dead, mine]) { await A.disk.blobPut(p.id, 'FULL'); await ya.queueBlob(p.id); } const realMany = ya.t.putMany.bind(ya.t), realPut = ya.t.put.bind(ya.t); let fail = true;
+    ya.t.put = async (path, data) => { if (fail && /^photos\//.test(path)) throw new Error('Failed to fetch'); return realPut(path, data); }; ya.t.putMany = async (fs) => { if (fail && fs.some((f) => /^photos\//.test(f.path))) throw new Error('Failed to fetch'); return realMany(fs); };
+    const t0 = Date.now(), r1 = await ya.run(); assert.equal(r1.ok, true, 'the records went, so it is a sync'); assert.ok(ya.lastOk >= t0); assert.match(ya.photoErr, /No connection/); assert.deepEqual(ya.blobOut, [mine.id], 'only your own photo is still waiting');
+    fail = false; await ya.run(); assert.equal(ya.blobOut.length, 0); assert.equal(ya.photoErr, ''); assert.ok(files.has('photos/' + mine.id + '.json')); assert.ok(!files.has('photos/' + web.id + '.json') && !files.has('photos/' + dead.id + '.json')); }
   console.log('  ok photos: thumbnail syncs with the record, the full picture is uploaded once and fetched on demand');
 })().catch((e) => { console.error('FAILED', e); process.exit(1); });
 // ---- smart links (appended) ----
