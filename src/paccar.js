@@ -60,11 +60,13 @@ function paccarTake(text) { const r = parsePaccar(text); if (!r) return null; co
 // ---------- on a part's page ----------
 function paccarBlock(p) {
   const f = p.f, pc = f.pc && typeof f.pc === 'object' ? f.pc : null, btns = '<div class="row-btns"><button class="btn sm" data-a="paccar-open" data-pn="' + esc(f.pn || '') + '">Look up in PACCAR</button><button class="btn sm" data-a="paccar-paste">Paste a PACCAR page</button></div>';
-  if (!pc) return '';
+  const pk = normPn(f.pn || ''), err = PC_ERR && PC_ERR.k === pk ? errLine('PACCAR did not answer: ' + PC_ERR.msg, '<button class="btn sm" data-a="paccar-open" data-pn="' + esc(f.pn || '') + '">Try again</button>') : '';
+  if (_pcRunning && _pcFor === pk) return '<section class="col" style="gap:8px"><h2>PACCAR</h2><div class="whs skel">' + ['', '', '', ''].map(() => '<div class="wh"><span class="c">&nbsp;</span><span class="track"></span><span class="q"></span></div>').join('') + '</div><div class="muted small">Asking PACCAR</div></section>';
+  if (!pc) return err ? '<section class="col" style="gap:8px"><h2>PACCAR</h2>' + err + '</section>' : '';
   if (pc.miss) return '<section class="col" style="gap:8px"><h2>PACCAR</h2><div class="muted">PACCAR did not show this number' + (f.pcAt ? ' when asked ' + esc(ago(f.pcAt)) : '') + '.</div>' + btns + '</section>';
   const home = (e) => e && e.c === 'LOU', all = (pc.pdc || []).filter(Boolean), has = all.filter(home).concat(all.filter((e) => !home(e) && e.q > 0)), zero = all.filter((e) => !home(e) && !(e.q > 0)), pr = pc.prices || {}, d = pc.details || {};
   const price = [['list', 'list'], ['resale', 'resale'], ['shown', 'price shown'], ['stdNet', 'std net'], ['bestNet', 'best net'], ['core', 'core']].filter(([k]) => num(pr[k]) > 0).map(([k, l]) => fact(money(pr[k]), l)).join('');
-  return '<section class="col" style="gap:8px"><h2>PACCAR</h2>' +
+  return '<section class="col" style="gap:8px"><h2>PACCAR</h2>' + err +
     (pc.status ? '<div class="banner' + (/^N/.test(pc.status) ? ' warn' : '') + '">' + 'PACCAR status ' + esc(pc.status) + '</div>' : '') +
     (pc.use ? '<div class="banner">Use <b class="pn">' + esc(pc.use) + '</b> instead.<button class="btn sm" data-a="open-pn" data-pn="' + esc(pc.use) + '">Open it</button></div>' : '') +
     (pc.note ? '<div class="muted">PACCAR note: ' + esc(pc.note) + '</div>' : '') +
@@ -120,14 +122,15 @@ async function paccarDrive(pn, creds) {
   pc.show(false); return { ok: true, text, note };
 }
 async function paccarOne(pn) { const r = await paccarDrive(pn, await paccarLogin()); if (!r || !r.ok) return { err: (r && r.step) || 'PACCAR did not answer.' }; const got = paccarTake(r.text); if (!got) return { err: 'PACCAR answered, but not with a page the app can read.' }; if (r.note) paccarTake(r.note); return { part: DB.get(got.part.id) }; }
+let _pcFor = '';
 async function paccarAuto(pn) {
-  if (_pcRunning) return toast('A PACCAR lookup is already running'); _pcRunning = true; toast('Asking PACCAR for ' + pn + '\u2026');
+  if (_pcRunning) return toast('A PACCAR lookup is already running'); _pcRunning = true; _pcFor = normPn(pn); PC_ERR = null; if (typeof renderDetail === 'function') renderDetail(); toast('Asking PACCAR for ' + pn + '\u2026');
   try {
-    const a = await paccarOne(pn); if (a.err) return toast('PACCAR: ' + a.err);
+    const a = await paccarOne(pn); if (a.err) { PC_ERR = { k: normPn(pn), msg: a.err }; return toast('PACCAR: ' + a.err); }
     const use = a.part.f.pc && a.part.f.pc.use; let b = null; if (use) { toast(pn + ' says use ' + use + '. Asking PACCAR for that\u2026'); b = await paccarOne(use); }
     const where = (p) => { const has = ((p.f.pc || {}).pdc || []).filter((e) => e.q > 0); return has.length ? has.map((e) => e.q + ' at ' + e.c).join(', ') : 'no warehouse shows stock'; };
     openRec('part', a.part.id); toast(use ? pn + ': use ' + use + (b && b.part ? ' (' + where(b.part) + ')' : '') : pn + ': ' + where(a.part));
-  } catch (e) { toast('PACCAR: ' + String(e && e.message || e)); } finally { _pcRunning = false; }
+  } catch (e) { PC_ERR = { k: normPn(pn), msg: String(e && e.message || e) }; toast('PACCAR: ' + String(e && e.message || e)); } finally { _pcRunning = false; _pcFor = ''; if (typeof renderDetail === 'function') renderDetail(); }
 }
 function paccarDone(got) { if (!got) return toast('That does not look like a PACCAR price and availability page'); const pc = got.part.f.pc || {}, has = (pc.pdc || []).filter((e) => e.q > 0); openRec('part', got.part.id); toast(got.part.f.pn + (pc.use ? ': use ' + pc.use : has.length ? ': ' + has.map((e) => e.q + ' at ' + e.c).join(', ') : got.r.kind === 'note' ? ': note saved' : ': no warehouse shows stock')); }
 Object.assign(ACT, {

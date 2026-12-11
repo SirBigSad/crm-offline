@@ -3,6 +3,7 @@ let LOOK = { size: 1, hc: false, dense: false, zebra: false }, SEEN_BUILD = '';
 const BUILD_NO = '__BUILD__';
 // what changed lately, newest first: shown once after an update
 const WHATS_NEW = [
+  'More polish. Customers list like a watchlist: 12-month spend, change on last year, days since the last order. Today switches between Today, Week and Month. Pick several parts with Select and press Quote these. On a quote: plus and minus for quantity, arrows to move a line, Set GP to price every line for the GP you want, and Save and send. Touch a chart to read a point, tap a PACCAR warehouse bar, star a customer or part to keep it at the top of search. Pull down on a part to read Blaze again.',
   'Polish all round. A part now has tabs (Overview, Customers, History, Details). A quote shows its total and GP at the top, with stock and GP on every line. On the phone, search sits above the bottom bar, parts sort by tapping On hand, Price or GP, and swiping a part right starts a quote. On the PC the parts table stays up with the picked part beside it, and the arrow keys walk the list. Blaze and PACCAR figures over a day old are dimmed.',
   'A new look on every screen: dark, with one typeface and figures in even columns. A part opens on its price with the margin beside it, parts list like a watchlist with on hand, price and margin, Today and each customer open on their headline number, and PACCAR warehouses show as bars. Green is stock or a gain, red is none or a loss, blue is the button to press. Light is still in Settings, Look.',
   'PACCAR lookup can work through many parts: Insights, PACCAR lookup, Look up many parts. Most-sold first, a few seconds apart, with a limit per day, and it stops by itself if sign-in fails.',
@@ -215,7 +216,7 @@ function wireTouch() {
     else if (mode === 'pull') { if (dy < 0) { mode = ''; if (tip) tip.hidden = true; return; } const el = pullTip(); el.hidden = dy < 24; el.textContent = dy > 90 ? 'Let go to sync' : 'Pull down to sync'; el.style.opacity = String(Math.min(1, dy / 90)); } }, { passive: true });
   const end = () => { const m = mode, d = dy; mode = ''; dy = 0; if (tip) tip.hidden = true;
     if (m === 'sheet') { const box = document.querySelector('#sheet .sheet'); if (d > 110) closeSheet(); else if (box) box.style.transform = ''; }
-    else if (m === 'pull' && d > 90) { if (typeof SY !== 'undefined' && SY) { syncNow(true); } else { render(); toast('Sync is not set up on this device yet'); } } };
+    else if (m === 'pull' && d > 90) { const bz = S.sel && S.sel.t === 'part' && typeof blazeReady === 'function' && blazeReady(); if (bz) ACT['blaze-one']({ dataset: { id: S.sel.id } }); if (typeof SY !== 'undefined' && SY) { syncNow(true); } else if (bz) { /* Blaze was the point */ } else { render(); toast('Sync is not set up on this device yet'); } } };
   document.addEventListener('touchend', end, { passive: true }); document.addEventListener('touchcancel', end, { passive: true });
 }
 

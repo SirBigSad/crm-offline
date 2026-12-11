@@ -294,12 +294,12 @@ a.lnk { color: var(--k, var(--steel)); font-weight: 600; text-decoration: underl
 @media print {
   #app, #sheet, #toast, #cam { display: none !important; }
   html, body { height: auto; background: #fff; color: #111; }
-  #print { display: block; padding: 28px; font: 13px/1.45 Arial, Helvetica, sans-serif; color: #111; }
-  .pd-head { display: flex; justify-content: space-between; background: #1c1c1f; color: #fff; padding: 16px 20px; -webkit-print-color-adjust: exact; print-color-adjust: exact; }
-  .pd-shop { font-size: 19px; font-weight: 700; letter-spacing: .3px; } .pd-right { text-align: right; } .pd-title { font-size: 19px; font-weight: 700; }
-  .pd-meta { display: flex; gap: 48px; margin: 22px 2px 8px; } .pd-meta span { display: block; font-size: 10.5px; color: #777; letter-spacing: .6px; } .pd-meta b { display: block; font-size: 14px; margin-top: 3px; }
-  .pd-table { width: 100%; border-collapse: collapse; margin-top: 12px; } .pd-table th { background: #1c1c1f; color: #fff; text-align: left; padding: 7px 9px; font: 700 11.5px Arial, sans-serif; letter-spacing: 0; -webkit-print-color-adjust: exact; print-color-adjust: exact; }
-  .pd-table td { padding: 7px 9px; border-top: 0; border-bottom: 1px solid #ddd; } .pd-table .n { text-align: right; } .pd-total td { font-weight: 700; border-top: 2px solid #1c1c1f; border-bottom: 0; }
+  #print { display: block; padding: 28px; font: 13px/1.45 'Plus Jakarta Sans', Arial, Helvetica, sans-serif; color: #10151C; font-variant-numeric: tabular-nums; }
+  .pd-head { display: flex; justify-content: space-between; background: #0A0D12; color: #fff; padding: 18px 22px; border-bottom: 4px solid #2563EB; border-radius: 6px 6px 0 0; -webkit-print-color-adjust: exact; print-color-adjust: exact; }
+  .pd-shop { font-size: 20px; font-weight: 800; letter-spacing: -.01em; } .pd-right { text-align: right; } .pd-title { font-size: 19px; font-weight: 700; }
+  .pd-meta { display: flex; gap: 48px; margin: 22px 2px 8px; } .pd-meta span { display: block; font-size: 10.5px; color: #566173; letter-spacing: 0; } .pd-meta b { display: block; font-size: 14px; margin-top: 3px; }
+  .pd-table { width: 100%; border-collapse: collapse; margin-top: 12px; } .pd-table th { background: none; color: #566173; text-align: left; padding: 7px 9px; font: 600 11px 'Plus Jakarta Sans', Arial, sans-serif; letter-spacing: 0; border-bottom: 1.5px solid #10151C; -webkit-print-color-adjust: exact; print-color-adjust: exact; }
+  .pd-table td { padding: 8px 9px; border-top: 0; border-bottom: 1px solid #DCE2EA; } .pd-table .n { text-align: right; } .pd-total td { font-weight: 800; font-size: 15px; border-top: 1.5px solid #10151C; border-bottom: 0; }
   .pd-foot { margin-top: 26px; font-size: 11.5px; color: #555; } .pd-h { font: 700 14px Arial, sans-serif; color: #111; margin: 18px 0 6px; } .pd-line { margin: 3px 0; }
 }
 
@@ -679,3 +679,29 @@ table.desk img.thumb { width: 22px; height: 22px; border-radius: 4px; vertical-a
 :root[data-theme="light"] { --bg: #F3F5F8; --sunk: #E6EAF0; --line: #D5DCE6; --muted: #4F5B6E; --faint: #677386; --ok: #0B7A57; --ok-bg: #D6F0E5; --bad: #B4233A; --bad-bg: #FADDE2; --warn: #855600; --warn-bg: #F4E6C6; --bar: #9DB9F2; }
 :root[data-theme="light"] .row.on, :root[data-theme="light"] table.desk tbody tr.on { background: var(--steel-bg); } :root[data-theme="light"] .btn:hover { filter: brightness(.96); }
 :root[data-theme="light"] #rail, :root[data-theme="light"] #tabs, :root[data-theme="light"] #dock { background: var(--surface); }
+
+/* ================= second round of finer points ================= */
+/* a quote line's tools: fewer, more, the stock and GP chips, and moving the line */
+.qline .qtools { grid-column: 1 / -1; display: flex; align-items: center; gap: 6px; margin-top: -2px; } .qline .qtools > .grow { display: none; } .qline .qtools .btn { flex: none; }
+html.desk #work.keep .rtabs { gap: 14px; }
+.qline .qtools .btn.sm { min-width: 36px; padding: 0 8px; justify-content: center; } .qline .qtools .btn[disabled] { opacity: .3; }
+.qline .qmeta { display: flex; flex: 1; min-width: 0; gap: 6px; flex-wrap: wrap; margin: 0; grid-column: auto; }
+.tgp { display: inline-flex; gap: 6px; align-items: center; } .tgp .inp { width: 74px; min-height: 36px; padding: 4px 8px; }
+/* customers as a watchlist: the health bar stays, the figures line up */
+.row.watch .tone { align-self: stretch; } .picked-bar b { white-space: nowrap; flex: 1 0 100%; } .row.watch .oh.bad { color: var(--bad); }
+.watch-head .oh, .watch-head .tr, .watch-head .gp { text-align: right; }
+/* a chart's reading, a warehouse you can tap, the row you came back to */
+#chart-tip { position: fixed; z-index: 60; background: var(--ink); color: var(--bg); font: 600 12px var(--body); padding: 5px 9px; border-radius: 6px; pointer-events: none; white-space: nowrap; box-shadow: var(--shadow); }
+svg[data-read] { touch-action: pan-y; cursor: crosshair; }
+button.wh { width: 100%; text-align: left; color: inherit; font: inherit; font-weight: 600; padding: 0; } button.wh:hover .track { background: var(--sunk); }
+.whs.skel .track { background: linear-gradient(90deg, var(--sunk) 25%, var(--line) 50%, var(--sunk) 75%); background-size: 200% 100%; animation: skel 1.2s linear infinite; }
+.row.flash, table.desk tr.flash { animation: flash 1.4s ease-out; } @keyframes flash { from { background: var(--steel-bg); } to { background: transparent; } }
+@media (prefers-reduced-motion: reduce) { .row.flash, table.desk tr.flash, .whs.skel .track { animation: none; } }
+/* favourites and first-time help */
+.icon-btn.fav.on { color: var(--warn); } .icon-btn.fav.on svg { fill: currentColor; }
+.tipline { display: flex; align-items: center; gap: 8px; padding: 8px 4px 8px 12px; border-left: 2px solid var(--steel); background: var(--surface); border-radius: 0 var(--r) var(--r) 0; font-size: 13px; color: var(--muted); }
+/* an empty list: say why, then the one thing to do about it */
+.empty { color: var(--muted); line-height: 1.5; } .empty .row-btns { justify-content: center; margin-top: 14px; }
+.list > .empty { border: 1px dashed var(--line); border-radius: 10px; }
+/* PC: the table and the panel hold on a narrower window by letting two more columns go */
+@media (max-width: 1179px) { html.desk #work.keep table.desk .opt2 { display: none; } html.desk #work.has-detail.keep { grid-template-columns: minmax(0, 1fr) 6px minmax(340px, 380px); } }

@@ -44,7 +44,7 @@ const DESK = {
     ['Total', (q) => num(q.f.total), (q) => money(q.f.total), 'n']] }),
 };
 // on a wide screen the parts table stays up with the picked part in a panel beside it
-const deskKeep = () => deskOk() && S.tab === 'parts' && !!S.sel && S.sel.t === 'part' && !S.stack.length && !S.selMode && !S.q && window.innerWidth >= 1180;
+const deskKeep = () => deskOk() && S.tab === 'parts' && !!S.sel && S.sel.t === 'part' && !S.stack.length && !S.selMode && !S.q && window.innerWidth >= 1000;
 const KEEP_HIDE = new Set(['Brand', 'Category', 'Bin', 'Last sold', 'Times sold', 'Last price', 'Online']);   // columns that step aside while the panel is open
 const deskFull = () => deskOk() && !!DESK[S.tab] && (!S.sel || deskKeep()) && !S.selMode && !S.q;
 // the table for the screen's rows, in the order the screen gave unless a column heading was clicked
@@ -52,8 +52,8 @@ function deskTable(tab, rows) {
   if (!deskFull() || tab !== S.tab || !rows.length) return ''; const d = DESK[tab](), key = S.f['ts_' + tab] || '', ix = key ? Math.abs(+key) - 1 : -1, dir = key && +key < 0 ? -1 : 1;
   if (ix >= 0 && d.cols[ix]) { const v = d.cols[ix][1]; rows = rows.slice().sort((a, b) => { const x = v(a), y = v(b); return (x < y ? -1 : x > y ? 1 : 0) * dir; }); }
   const shown = rows.slice(0, S.limit), tw = S.f['tw_' + tab] || {}, ti = d.cols.findIndex((c) => c[0] === 'Total'), sum = ti >= 0 ? rows.reduce((s, r) => s + num(d.cols[ti][1](r)), 0) : 0;
-  return '<div class="desk-wrap"><table class="desk"><thead><tr>' + d.cols.map(([h, , , cls], i) => '<th class="' + (cls || '') + (i === ix ? ' sorted' : '') + (KEEP_HIDE.has(h) ? ' opt' : '') + '"' + (tw[i] ? ' style="width:' + (+tw[i] || 0) + 'px"' : '') + '><i class="rz" data-rz="' + tab + ':' + i + '" title="Drag to resize. Double-click to reset."></i><button data-a="tsort" data-tab="' + tab + '" data-ix="' + (i + 1) + '" title="Sort by ' + esc(h.toLowerCase()) + '">' + esc(h) + (i === ix ? '<span aria-hidden="true">' + (dir > 0 ? ' ▲' : ' ▼') + '</span>' : '') + '</button></th>').join('') + '</tr></thead><tbody>' +
-    shown.map((r) => '<tr' + (S.sel && S.sel.id === r.id ? ' class="on"' : '') + ' data-a="open" data-t="' + d.t + '" data-id="' + r.id + '" tabindex="0">' + d.cols.map(([h, , html, cls]) => '<td class="' + (cls || '') + (KEEP_HIDE.has(h) ? ' opt' : '') + '">' + html(r) + '</td>').join('') + '</tr>').join('') + '</tbody></table></div>' +
+  return '<div class="desk-wrap"><table class="desk"><thead><tr>' + d.cols.map(([h, , , cls], i) => '<th class="' + (cls || '') + (i === ix ? ' sorted' : '') + (KEEP_HIDE.has(h) ? ' opt' : h === 'Net' ? ' opt2' : '') + '"' + (tw[i] ? ' style="width:' + (+tw[i] || 0) + 'px"' : '') + '><i class="rz" data-rz="' + tab + ':' + i + '" title="Drag to resize. Double-click to reset."></i><button data-a="tsort" data-tab="' + tab + '" data-ix="' + (i + 1) + '" title="Sort by ' + esc(h.toLowerCase()) + '">' + esc(h) + (i === ix ? '<span aria-hidden="true">' + (dir > 0 ? ' ▲' : ' ▼') + '</span>' : '') + '</button></th>').join('') + '</tr></thead><tbody>' +
+    shown.map((r) => '<tr' + (S.sel && S.sel.id === r.id ? ' class="on"' : '') + ' data-a="open" data-t="' + d.t + '" data-id="' + r.id + '" tabindex="0">' + d.cols.map(([h, , html, cls]) => '<td class="' + (cls || '') + (KEEP_HIDE.has(h) ? ' opt' : h === 'Net' ? ' opt2' : '') + '">' + html(r) + '</td>').join('') + '</tr>').join('') + '</tbody></table></div>' +
     (rows.length > shown.length ? '<button class="more" data-a="more">Show more (' + (rows.length - shown.length) + ' left)</button>' : '') + '<div class="muted small">' + rows.length + (rows.length === 1 ? ' row' : ' rows') + (ti >= 0 ? ', ' + money(sum) + ' in all' : '') + '. Click a heading to sort, a row to open it, or right-click a row for its menu.</div>';
 }
 Object.assign(ACT, {
