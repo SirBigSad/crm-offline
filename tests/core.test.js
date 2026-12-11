@@ -49,11 +49,13 @@ const tick = () => new Promise((r) => setTimeout(r, 2));
   ok('25 random three-device runs all end identical');
   // 7 many syncs fold into a full copy; a brand-new device still gets everything
   files = new Map(); A = await dev('pc', files);
-  for (let i = 0; i < 160; i++) { A.s.put('part', null, { pn: 'PN' + i }); await A.y.run(); }
+  for (let i = 0; i < 610; i++) { A.s.put('part', null, { pn: 'PN' + i }); await A.y.run(); }
   assert.ok(files.size < 15, 'folded, files=' + files.size);
   // and it does not fold again straight after: the next changes are small files on top of the full copy
-  { const after = files.size; for (let i = 160; i < 180; i++) { A.s.put('part', null, { pn: 'PN' + i }); await A.y.run(); } assert.equal(files.size, after + 20, 'no second fold'); }
-  const N = await dev('newphone', files); await N.y.run(); assert.equal(N.s.all('part').length, 180);
+  { const after = files.size; for (let i = 610; i < 630; i++) { A.s.put('part', null, { pn: 'PN' + i }); await A.y.run(); } assert.equal(files.size, after + 20, 'no second fold'); }
+  const N = await dev('newphone', files); await N.y.run(); assert.equal(N.s.all('part').length, 630);
+  // on mobile data the full copy waits: the same pile of small files is left alone
+  { const f3 = new Map(), M = await dev('onmobile', f3); M.y.metered = () => true; for (let i = 0; i < 610; i++) { M.s.put('part', null, { pn: 'M' + i }); await M.y.run(); } assert.ok(f3.size >= 610, 'not folded on mobile data, files=' + f3.size); }
   // a file the other device folded away between the list and the read is skipped, not a failed sync
   { const f2 = new Map(files), L = await dev('racer', f2), realGet = L.y.t.get.bind(L.y.t); let dropped = 0; L.y.t.get = async (p) => { if (!dropped) { dropped = 1; const e = new Error('GitHub 404: Not Found'); e.status = 404; throw e; } return realGet(p); }; const r = await L.y.run(); assert.equal(r.ok, true, 'a vanished file does not fail the sync: ' + r.error); assert.equal(dropped, 1); }
   B = await dev('late', files); await B.y.run(); assert.equal(view(B.s), view(N.s)); ok('tidy-up keeps everything for a new device');

@@ -272,7 +272,7 @@ async function copyText(text, okMsg) { if (HOST && HOST.copy && HOST.copy(text))
 // ---------- sync wiring ----------
 async function setupSync() {
   SYNC_CFG = (await DISK.kvGet('syncCfg')) || null; SY = null;
-  if (SYNC_CFG && SYNC_CFG.repo && SYNC_CFG.token) { SY = new Sync(DB, new GitHubTransport(SYNC_CFG.repo, SYNC_CFG.token), DISK); await SY.init(); await flushBlobWait(); }
+  if (SYNC_CFG && SYNC_CFG.repo && SYNC_CFG.token) { SY = new Sync(DB, new GitHubTransport(SYNC_CFG.repo, SYNC_CFG.token), DISK); SY.metered = () => { try { const c = navigator.connection; return !!(c && (c.type === 'cellular' || c.saveData)); } catch (_) { return false; } }; await SY.init(); await flushBlobWait(); }
 }
 let _syncT = 0, _syncTried = 0;
 const longRun = () => { try { return (typeof RUN !== 'undefined' && RUN.on && RUN.total > 20) || (typeof PCRUN !== 'undefined' && PCRUN.on && PCRUN.total > 20); } catch (_) { return false; } };

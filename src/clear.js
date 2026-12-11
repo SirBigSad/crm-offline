@@ -60,7 +60,7 @@ if (typeof document !== 'undefined') setInterval(syncLivePaint, 2000);
 function syncSheet() {
   sheet('Sync', '<div id="sync-live">' + syncLive() + '</div>' +
     '<div class="row-btns">' + (SY ? '<button class="btn ink" data-a="sync-now">Sync now</button>' : '') + '<button class="btn" data-a="sync-settings">' + (SY ? 'Sync settings' : 'Turn on sync') + '</button></div>' +
-    '<div class="muted small">Phone and PC each save their changes to your private repository and pick up the other\'s from there. Edits merge field by field, so the same record can be changed on both.</div>');
+    '<div class="muted small">Phone and PC each save their changes to your private repository and pick up the other\'s from there. Edits merge field by field, so the same record can be changed on both. Now and then a device replaces its many small saves with one full copy of everything; that is the long one, and on the phone it waits for Wi-Fi.</div>');
 }
 Object.assign(ACT, { sync: () => syncSheet(), 'sync-now': () => { closeSheet(); syncNow(true); }, 'sync-settings': () => { closeSheet(); go('settings'); } });
 

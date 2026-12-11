@@ -270,7 +270,7 @@ class IdbDisk {
 // device's files and merging per field always ends in the same result on
 // every device, whatever order the files arrive in. Nothing "needs a
 // decision" and a half-finished sync is safe to simply run again.
-const SYNC_CHUNK = 1500, SYNC_BYTES = 700000, SYNC_COMPACT_AT = 150;   // small files cost the other device nothing once read; a full copy costs it the whole set again, so that is done rarely
+const SYNC_CHUNK = 1500, SYNC_BYTES = 700000, SYNC_COMPACT_AT = 600;   // small files cost the other device nothing once read; a full copy costs it the whole set again, so that is done rarely
 function syncChunks(recs) { const out = []; let cur = [], size = 0; for (const r of recs) { const n = JSON.stringify(r).length; if (cur.length && (cur.length >= SYNC_CHUNK || size + n > SYNC_BYTES)) { out.push(cur); cur = []; size = 0; } cur.push(r); size += n; } if (cur.length) out.push(cur); return out; }
 class Sync {
   constructor(store, transport, kv) {
@@ -336,7 +336,9 @@ class Sync {
         this.blobOut.splice(0, ids.length); await this.save(); }
       // 3. tidy: fold many small files into one full copy
       // counted from the size of the last full copy: a big set of records takes many files by itself, and that alone must not set this off every time
-      if (own.length + chunks.length > (this.fullN || 0) + SYNC_COMPACT_AT) {
+      // A full copy is the whole set of records again, for this device to send and the other to fetch: it waits for Wi-Fi unless the pile of small files has grown very large.
+      const extra = own.length + chunks.length - (this.fullN || 0), metered = !!(this.metered && this.metered());
+      if (extra > SYNC_COMPACT_AT * (metered ? 3 : 1)) {
         const full = syncChunks(this.store.realSnapshot());
         // several files to a save, and it says how far along it is: this is the long part of a sync on a large set of records
         for (let i = 0; i < full.length;) { const group = full.slice(i, i + (this.t.putMany ? 8 : 1)).map((chunk) => ({ path: mine + String(++this.seq).padStart(6, '0') + '.json', data: { v: 1, dev: this.store.dev, full: true, recs: chunk } }));
