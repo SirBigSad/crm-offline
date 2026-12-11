@@ -6,8 +6,8 @@
   --go: #2563EB; --on-go: #FFFFFF; --steel: #6EA8FF; --steel-bg: #16233B; --bar: #24406E;
   --ok: #2FBF8F; --ok-bg: #0F3329; --warn: #E2B04A; --warn-bg: #33290F; --bad: #FF8090; --bad-bg: #3A1820;
   --shadow: 0 1px 2px rgba(0, 0, 0, .5), 0 12px 32px rgba(0, 0, 0, .55); color-scheme: dark;
-  --display: 'Plus Jakarta Sans', system-ui, -apple-system, 'Segoe UI', Roboto, sans-serif;
-  --body: 'Plus Jakarta Sans', system-ui, -apple-system, 'Segoe UI', Roboto, sans-serif;
+  --display: 'Barlow', system-ui, -apple-system, 'Segoe UI', Roboto, sans-serif;
+  --body: 'Barlow', system-ui, -apple-system, 'Segoe UI', Roboto, sans-serif;
   --r: 8px; --tap: 44px;
 }
 :root[data-theme="light"] {
@@ -830,6 +830,7 @@ html:not(.desk) .btn:not(.sm) { min-height: 48px; } html:not(.desk) .fact[data-a
 /* deleting sits at the end of the form, away from Save and Cancel */
 .sheet-del { margin-top: 24px; padding-top: 12px; border-top: 1px solid var(--line); } .sheet-del .btn { color: var(--bad); }
 /* the other typeface, if chosen under Settings, Look */
+html.face-jakarta { --display: 'Plus Jakarta Sans', system-ui, -apple-system, 'Segoe UI', Roboto, sans-serif; --body: 'Plus Jakarta Sans', system-ui, -apple-system, 'Segoe UI', Roboto, sans-serif; }
 html.face-inter { --display: 'Inter', system-ui, -apple-system, 'Segoe UI', Roboto, sans-serif; --body: 'Inter', system-ui, -apple-system, 'Segoe UI', Roboto, sans-serif; font-feature-settings: 'tnum' 1, 'cv11' 1, 'ss01' 1; letter-spacing: -0.006em; }
 html:not(.desk) .chips.scroll, html:not(.desk) #set-jump { padding-block: 7px; margin-block: -7px; } html:not(.desk) .chips:not(.scroll) { row-gap: 14px; } html:not(.desk) .row-btns { row-gap: 12px; }
 html:not(.desk) :is(.watch-head button, [data-a=stop-brief]) { position: relative; } html:not(.desk) :is(.watch-head button, [data-a=stop-brief])::after { content: ''; position: absolute; left: 0; right: 0; top: 50%; height: 48px; transform: translateY(-50%); }

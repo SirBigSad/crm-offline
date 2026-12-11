@@ -43,6 +43,7 @@ jobs:
         run: |
           mkdir -p fonts
           curl -fsSL --retry 3 -o fonts/PlusJakartaSans.ttf "https://raw.githubusercontent.com/google/fonts/main/ofl/plusjakartasans/PlusJakartaSans%5Bwght%5D.ttf" || echo "could not fetch the typeface (the app falls back to the phone's own)"
+          for w in Regular Medium SemiBold Bold ExtraBold; do curl -fsSL --retry 3 -o fonts/Barlow-$w.ttf "https://raw.githubusercontent.com/google/fonts/main/ofl/barlow/Barlow-$w.ttf" || echo "could not fetch Barlow $w (the app falls back to the phone's own typeface)"; done
           curl -fsSL --retry 3 -o fonts/Inter.ttf "https://raw.githubusercontent.com/google/fonts/main/ofl/inter/Inter%5Bopsz%2Cwght%5D.ttf" || echo "could not fetch the second typeface (that choice falls back to the phone's own)"
           curl -fsSL --retry 3 -o fonts/JetBrainsMono.ttf "https://raw.githubusercontent.com/google/fonts/main/ofl/jetbrainsmono/JetBrainsMono%5Bwght%5D.ttf" || echo "could not fetch the part-number typeface (the app falls back to the phone's own fixed-width face)"
           ls -la fonts
