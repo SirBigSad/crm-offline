@@ -93,6 +93,7 @@ Object.assign(ACT, {
 const miscIn = (re) => DB.all('misc').filter((m) => re.test(m.f.db || ''));
 const dbNameFor = (re, fallback) => { const m = DB.all('misc').find((x) => re.test(x.f.db || '')); return m ? m.f.db : fallback; };
 SCREENS.knowledge = () => {
+  if (S.f.kfix) return fixView();
   const q = (S.f.kq || '').trim().toLowerCase(), every = miscIn(/knowledge/i), topicOf = (m) => String((m.f.x || {}).Topic || '').trim(), isLib = (m) => String(m.id).startsWith('lib-'), tc = new Map();
   for (const m of every) { const t = topicOf(m); if (t) tc.set(t, (tc.get(t) || 0) + 1); }
   // every topic is offered, guides first, then by how much is in each
@@ -101,6 +102,7 @@ SCREENS.knowledge = () => {
   const chips = '<div class="chips scroll">' + (tp || q ? '<button class="chip" data-a="k-topic" data-v="">All</button>' : '') + (mine.length ? '<button class="chip' + (tp === '~mine' ? ' on' : '') + '" data-a="k-topic" data-v="~mine">Mine <span class="muted">' + mine.length + '</span></button>' : '') + topics.map(([t, n]) => '<button class="chip' + (tp === t ? ' on' : '') + '" data-a="k-topic" data-v="' + esc(t) + '">' + esc(t) + ' <span class="muted">' + n + '</span></button>').join('') + '</div>';
   const rowOf = (m) => { const x = m.f.x || {}, aka = String(x['Also called'] || ''), all = String(m.f.notes || '') + '  ' + Object.values(x).filter((v) => typeof v === 'string').join('  '), hitAka = q && !(m.f.name || '').toLowerCase().includes(q) && aka.toLowerCase().includes(q);
     return row('misc', m.id, m.f.name || 'Untitled', hitAka ? 'Also called ' + aka : (q && !(m.f.name || '').toLowerCase().includes(q) && snip(all, q, 120)) || String(m.f.notes || '').replace(/\s+/g, ' ').trim().slice(0, 120), m.f.pinned ? pill('pinned', 'steel') : isLib(m) ? '' : pill('mine', 'steel'), '<span class="kico k-note">' + ic(topicOf(m) === 'Guides' ? 'book' : 'note') + '</span>'); };
+  const fixBtn = '<button class="fix-go" data-a="fix-open">' + ic('search') + '<span class="grow"><b>What is wrong?</b><small>Type what the customer said, such as “my brakes keep dragging”, and narrow it down</small></span>' + ic('next') + '</button>';
   // searching: best match first, across everything (or inside the chosen topic)
   if (q) { const qw = termWords(q), alts = termAlts(q), pool = tp === '~mine' ? mine : tp ? every.filter((m) => topicOf(m) === tp) : every;
     const hits = pool.map((m) => [knowRank(m, q, qw, alts), m]).filter((x) => x[0] >= 0).sort((a, b) => a[0] - b[0] || (isLib(a[1]) ? 1 : 0) - (isLib(b[1]) ? 1 : 0) || (a[1].f.name || '').localeCompare(b[1].f.name || '')).map((x) => x[1]);
@@ -110,9 +112,9 @@ SCREENS.knowledge = () => {
     return bar + chips + '<div id="list">' + listOf(page(rows).map(rowOf), 'Nothing here yet.', rows.length) + '</div>'; }
   // nothing typed or chosen: your own pages, then the shelves of the library to walk into
   const pinned = every.filter((m) => m.f.pinned).sort((a, b) => (a.f.name || '').localeCompare(b.f.name || '')), own = mine.filter((m) => !m.f.pinned).sort((a, b) => (a.f.name || '').localeCompare(b.f.name || ''));
-  return bar + (pinned.length ? '<div class="list"><div class="group"><span>Pinned</span></div>' + pinned.map(rowOf).join('') + '</div>' : '') +
+  return bar + '<div id="list">' + fixBtn + (pinned.length ? '<div class="list"><div class="group"><span>Pinned</span></div>' + pinned.map(rowOf).join('') + '</div>' : '') +
     '<div class="group"><span>Browse by system</span><span>' + (every.length - mine.length) + ' pages</span></div><div class="tiles ktiles">' + topics.map(([t, n]) => '<button class="tile" data-a="k-topic" data-v="' + esc(t) + '">' + ic(t === 'Guides' ? 'book' : 'note') + '<span>' + esc(t) + '</span><small class="muted">' + n + (t === 'Guides' ? ' to read' : ' pages') + '</small></button>').join('') + '</div>' +
-    '<div id="list">' + (own.length ? '<div class="group"><span>Your own pages</span><span>' + own.length + '</span></div>' + listOf(page(own).map(rowOf), '', own.length) : '<div class="muted small" style="padding:10px">Pages you write yourself show here, ahead of the library. Add one with New, or put an “Also called” line on it so search knows its other names.</div>') + '</div>'; };
+    '<div>' + (own.length ? '<div class="group"><span>Your own pages</span><span>' + own.length + '</span></div>' + listOf(page(own).map(rowOf), '', own.length) : '<div class="muted small" style="padding:10px">Pages you write yourself show here, ahead of the library. Add one with New, or put an “Also called” line on it so search knows its other names.</div>') + '</div></div>'; };
 ACT['k-pin'] = (el) => { const r = DB.get(el.dataset.id); if (r) { const was = !!r.f.pinned; DB.put('misc', r.id, { pinned: !was }); render(); toast(was ? 'Unpinned' : 'Pinned to the top of Knowledge'); } };
 // pages that go with this one: the same supplier, shared part numbers, or the same topic with words in common
 function relatedPages(m) { const x = m.f.x || {}, co = String(x['Related Companies'] || '').toLowerCase().trim(), toks = (s) => new Set(String(s || '').toUpperCase().split(/[^A-Z0-9-]+/).filter((t) => t.length >= 5 && /\d/.test(t))), mine = toks((x['Related Parts'] || '') + ' ' + (x.Parts || '')), topic = String(x.Topic || '').toLowerCase(), dull = /^(parts?|trucks?|heavy|components?|systems?|products?|supplies|equipment|accessories|trailers?|engine|solutions|service|group|company|other|notes?)$/, words = new Set(String(m.f.name || '').toLowerCase().split(/[^a-z0-9]+/).filter((w) => w.length >= 5 && !dull.test(w)));

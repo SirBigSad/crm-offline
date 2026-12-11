@@ -56,7 +56,23 @@ ok('engine serial: Cummins and CAT told apart, and the link built');
   D.put('misc', 'lib-coolant-filter', { notes: 'my own words' }); X.__eval('loadKnowhow')(); assert.equal(D.get('lib-coolant-filter').f.notes, 'my own words');
   // a page of your own with an "Also called" line joins in
   D.put('misc', null, { db: 'Industry Knowledge', name: 'Gladhand lock', x: { 'Also called': 'air line lock; thief lock' } }); assert.ok(says('thief lock').includes('gladhand lock')); X.setDB(keepDB); }
-ok('names: a search by one name finds the part under another, and the library is in place'); console.log('all ' + n + ' passed');
+ok('names: a search by one name finds the part under another, and the library is in place');
+// what is wrong: from what the customer said to a short list
+{ const SX = X.__eval('SYMPTOMS'), find = X.__eval('symptomFind'), causes = X.__eval('symptomCauses'), names = new Set(X.__eval('LIB').map((e) => e.name));
+  assert.ok(SX.length >= 50); assert.equal(new Set(SX.map((s) => s.id)).size, SX.length);
+  for (const s of SX) { assert.ok(s.causes.length >= 3 && s.say.length, s.title); const opts = new Set([].concat(...s.asks.map((a) => a.opts)));
+    for (const c of s.causes) { assert.ok(c.pages.length, s.title + ': ' + c.text); for (const p of c.pages) assert.ok(names.has(p), s.title + ' names a page that is not in the library: ' + p); for (const w of c.when) assert.ok(opts.has(w), s.title + ' / ' + c.text + ' has an answer nobody is asked for: ' + w); } }
+  const top = (q) => (find(q)[0] || { s: {} }).s.title;
+  assert.equal(top('my brakes keep dragging'), 'Brakes dragging or will not release'); assert.equal(top('truck keeps losing air overnight'), 'Losing air or an air leak'); assert.equal(top('it keeps overheating on hills'), 'Engine overheating');
+  assert.equal(top('my truck keeps regening all the time'), 'Keeps regenerating, DPF light, or stuck in derate'); assert.equal(top('just clicks when I turn the key'), 'Will not crank, or clicks'); assert.equal(top('batteries keep dying'), 'Batteries keep going dead');
+  assert.equal(top('abs light is on'), 'ABS light on'); assert.equal(top('steering wheel shakes at 60'), 'Vibration at road speed'); assert.equal(top('no heat in the cab'), 'No heat in the cab'); assert.equal(top('clutch is slipping'), 'Clutch slipping');
+  assert.deepEqual(find('k37-1021'), []); assert.deepEqual(find(''), []);
+  // a part named in the complaint pulls in the complaints it belongs to
+  assert.ok(find('my slack adjuster keeps').some((h) => h.s.causes.some((c) => c.pages.includes('Slack adjuster'))));
+  // answers narrow the list
+  const leak = SX.find((s) => s.title === 'Losing air or an air leak'), all = causes(leak, {}, []), one = causes(leak, { 0: 'only with the parking brake released', 1: 'at a wheel' }, []);
+  assert.equal(all.rest.length, 0); assert.equal(all.fit.length, leak.causes.length); assert.equal(one.fit[0].pages[0], 'Spring brake chamber'); assert.ok(one.rest.length > 3 && one.fit.length < all.fit.length); }
+ok('what is wrong: a complaint in plain words leads to the right short list, and answers narrow it'); console.log('all ' + n + ' passed');
 // ---- flyers and what a truck is due for (appended) ----
 {
   assert.deepEqual(X.flyerLinks('<a href="/media/flyers/december-specials.pdf">December flyer</a><a href="https://cdn.other.example/x.pdf?v=2">Brake sale</a><a href="/about">About</a><a href="http://plain.example/a.pdf">old</a>', 'https://rival.example/parts/specials/'), ['https://rival.example/media/flyers/december-specials.pdf', 'https://cdn.other.example/x.pdf?v=2']);
