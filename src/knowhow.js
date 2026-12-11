@@ -2,7 +2,7 @@
 // It does two jobs. Each entry is a page under Industry Knowledge. And the "also called" names are what lets a search for "water filter" find the part a list calls a coolant filter.
 // General trade knowledge, written for understanding a customer; a part number is always confirmed in the catalogue before it is quoted.
 // One entry per line:  System | Name | other names; separated by semicolons | what it is | how it goes wrong | usually replaced with it | how to identify or measure it
-const LIB_V = 1;
+const LIB_V = 2;
 const LIB_TEXT = `
 Brakes|Brake chamber|air chamber; brake can; brake pot; service chamber; pancake|The round can at each wheel that turns air pressure into push. Air on one side of a rubber diaphragm drives a pushrod out, which turns the slack adjuster and applies the brake. A service chamber has one section and only works the foot brake.|Diaphragm leaks (air hiss with the pedal down), bent or seized pushrod, cracked housing from rust.|Clevis and pin, slack adjuster if worn, the chamber on the other side of the axle so both pull the same.|By type number, which is the diaphragm area in square inches: 16, 20, 24, 30, 36. Also needed: pushrod length, standard or long stroke (long stroke has square ports or a tag), and welded or band clamp.
 Brakes|Spring brake chamber|maxi; maxi can; maxi brake; double can; piggyback; 30/30; 3030; parking chamber; spring can|A two-section chamber. The front section is the service brake. The back section holds a powerful spring that applies the brake when air is released, which is the parking and emergency brake. Air pressure holds the spring off while driving.|Service or parking diaphragm leaks, broken power spring (brake drags or will not hold), corrosion at the clamp. The spring section is never taken apart; it is caged with a bolt and replaced whole.|Slack adjuster, clevis, air lines and fittings, the opposite side chamber.|Type is two numbers, service/spring: 30/30 is the common drive and trailer size, 24/30 and 20/30 on some steers and lighter axles, 30/36 for heavy duty. Then stroke (2.5 standard, 3 long stroke), pushrod length and thread, and port position.
@@ -186,7 +186,9 @@ Shop talk|Regen|regeneration; parked regen; forced regen; active regen; derate; 
 Shop talk|Fault code|code; SPN FMI; check engine; MIL; engine light|Codes the truck stores when something is wrong. SPN names the component or system and FMI names the kind of failure.|Not applicable.|Not applicable.|Write down the SPN and FMI numbers exactly; a code points to a circuit, not always to the part itself.
 `;
 const libSlug = (s) => String(s).toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '');
-const LIB = LIB_TEXT.trim().split('\n').map((l) => { const c = l.split('|'); return { sys: c[0], name: c[1], aka: c[2].split(';').map((s) => s.trim()).filter(Boolean), what: c[3], fails: c[4], goes: c[5], ident: c[6], id: 'lib-' + libSlug(c[1]) }; });
+const LIB_MORE = new Map(LIB_MORE_TEXT.trim().split('\n').map((l) => { const c = l.split('|'); return [c[0], { says: c[1], ask: c[2], tip: c[3] }]; }));
+const LIB = (LIB_TEXT.trim() + '\n' + LIB_TEXT2.trim()).split('\n').map((l) => { const c = l.split('|'); return Object.assign({ sys: c[0], name: c[1], aka: c[2].split(';').map((s) => s.trim()).filter(Boolean), what: c[3], fails: c[4], goes: c[5], ident: c[6], id: 'lib-' + libSlug(c[1]) }, LIB_MORE.get(c[1]) || {}); })
+  .concat(LIB_GUIDES.trim().split('\n').map((l) => { const c = l.split('|'); return { sys: c[0], name: c[1], aka: c[2].split(';').map((s) => s.trim()).filter(Boolean), guide: c[3].split(' // ').join('\n\n'), id: 'lib-' + libSlug(c[1]) }; }));
 
 // ---------- one thing, many names ----------
 // A word is cut down to its stem so "filters" finds "filter"; a name is the set of its words, in any order.
@@ -196,7 +198,7 @@ let _tgRev = '', _tg = null;
 // every group of names for one thing: the library's, and any Industry Knowledge page of your own that has an "Also called" line
 function termGroups() {
   let key = 'x'; try { key = DB.revOf('misc'); } catch (_) {} if (_tg && _tgRev === key) return _tg;
-  const groups = LIB.map((e) => ({ id: e.id, name: e.name, terms: [e.name].concat(e.aka).map(termWords).filter((t) => t.length) }));
+  const groups = LIB.filter((e) => !e.guide).map((e) => ({ id: e.id, name: e.name, terms: [e.name].concat(e.aka).map(termWords).filter((t) => t.length) }));   // guides are for reading; their titles are not other names for a part
   try { for (const m of DB.all('misc')) { if (!/knowledge/i.test(m.f.db || '') || String(m.id).startsWith('lib-')) continue; const aka = String((m.f.x || {})['Also called'] || '').split(/[;,]/).map((s) => s.trim()).filter(Boolean); if (aka.length && m.f.name) groups.push({ id: m.id, name: m.f.name, terms: [m.f.name].concat(aka).map(termWords).filter((t) => t.length) }); } } catch (_) {}
   _tgRev = key; _tg = groups; return groups;
 }
@@ -218,7 +220,21 @@ function altsHint(alts, used) { const say = [...new Set(alts.filter((a) => used.
 // Each device writes the same pages with the same very old time stamp, so they need no syncing and anything you change yourself always wins over the library's wording.
 function loadKnowhow() {
   try { const st = Clock.at(LIB_V, 'library');
-    for (const e of LIB) { const notes = e.what + (e.fails && e.fails !== 'Not applicable.' ? '\n\nHow it goes wrong: ' + e.fails : '') + (e.goes && !/^(None|Not applicable)\.$/.test(e.goes) ? '\n\nUsually sold with it: ' + e.goes : '') + (e.ident ? '\n\nHow to identify it: ' + e.ident : '');
+    const real = (v) => v && !/^(None|Not applicable)\.?$/.test(v);
+    for (const e of LIB) { const notes = e.guide || (e.what + (real(e.says) ? '\n\nWhat customers say: ' + e.says : '') + (real(e.fails) ? '\n\nHow it goes wrong: ' + e.fails : '') + (real(e.ask) ? '\n\nWhat to ask: ' + e.ask : '') + (real(e.ident) ? '\n\nHow to identify it: ' + e.ident : '') + (real(e.goes) ? '\n\nUsually sold with it: ' + e.goes : '') + (real(e.tip) ? '\n\nWorth knowing: ' + e.tip : ''));
       DB.merge({ id: e.id, t: 'misc', f: { db: 'Industry Knowledge', name: e.name, notes, x: { Topic: e.sys, 'Also called': e.aka.join(', '), Source: 'Reference library. General trade knowledge: confirm any part number in the catalogue.' } }, m: { db: st, name: st, notes: st, x: st } }, false); }
   } catch (_) {}
+}
+
+// ---------- finding a page: best match first, by any name ----------
+// A page whose name is what was typed comes first, then one known by that name, then one that means the same thing, then one that only mentions it.
+function knowRank(m, q, qw, alts) {
+  const name = String(m.f.name || '').toLowerCase(), x = m.f.x || {}, aka = String(x['Also called'] || '').toLowerCase();
+  if (name === q) return 0; if (name.startsWith(q)) return 1; if (name.includes(q)) return 2;
+  if (aka.split(/[;,]/).some((a) => a.trim() === q)) return 2.5; if (textHasWords(name, qw)) return 3; if (aka.includes(q) || textHasWords(aka, qw)) return 4;
+  for (const a of alts) if (a.id === m.id || textHasWords(name, a.words)) return 5;
+  const body = (String(m.f.notes || '') + ' ' + Object.values(x).filter((v) => typeof v === 'string').join(' ')).toLowerCase();
+  // in the running text a word has to start where a word starts: "maxi" is not found inside "maximum"
+  const starts = (w) => new RegExp('(^|[^a-z0-9])' + w.replace(/[.*+?^${}()|[\]\\]/g, '\\$&') + '(e?s)?(?![a-z0-9])').test(body);
+  if (starts(q)) return 7; if (qw.length && qw.every(starts)) return 8; return -1;
 }
