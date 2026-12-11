@@ -561,6 +561,7 @@ h1 { font-size: 24px; } h2 { font-size: 16px; font-weight: 700; letter-spacing: 
 .seg { border: 0; background: var(--sunk); border-radius: var(--r); padding: 3px; gap: 3px; } .seg button { background: none; border-radius: 6px; min-height: 36px; } .seg button + button { border-left: 0; } .seg button.on { background: var(--go); color: var(--on-go); }
 /* rows */
 .list { background: none; border: 0; border-radius: 0; overflow: visible; }
+.list { overflow: clip; overflow-clip-margin: 10px; } .sheet .list { overflow: hidden; }   /* a long line inside a row is cut at the list's edge, never widening the screen */
 .row { margin: 0 -10px; padding-left: 10px; padding-right: 10px; width: calc(100% + 20px); border-top-color: var(--line); border-radius: 0; }
 button.row:hover, .row.tap:hover { background: var(--surface); } .row.on { background: var(--steel-bg); border-radius: var(--r); border-top-color: transparent; } .row.on + .row { border-top-color: transparent; }
 .row .s { font-size: 13px; } .row .r .num { font-size: 15px; }
