@@ -1,6 +1,5 @@
 // ===== finish.js — second round of finer points: the lists as watchlists, quicker quoting, tips, favourites, charts you can touch =====
 const GP_OF = (lines) => { const ix = partIndex().byPn; let rev = 0, gp = 0; for (const l of lines || []) { const f = l.f || l, p = ix.get(normPn(f.pn || '')), q = num(f.qty) || 1, pr = num(f.price) || (num(f.total) / q) || 0; if (!p || !(num(p.f.bzNet) > 0) || !(pr > 0)) continue; rev += pr * q; gp += (pr - num(p.f.bzNet)) * q; } return rev > 0 ? gp / rev : 0; };
-const invoiceGp = (i) => GP_OF(DB.by('line', 'invoice').get(i.id) || []);
 
 // ---------- Settings: a section opened from the links at the top shows by itself ----------
 let SET_SEC = '';
