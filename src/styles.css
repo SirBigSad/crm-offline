@@ -566,7 +566,7 @@ button.row:hover, .row.tap:hover { background: var(--surface); } .row.on { backg
 .row .s { font-size: 13px; } .row .r .num { font-size: 15px; }
 .group { font: 600 12px var(--body); color: var(--muted); background: none; border-top: 0; padding: 16px 0 4px; } .group:first-child { padding-top: 4px; }
 .more-btn { border-top-color: var(--line); }
-.stage .row, .typeahead .row, #pinned .row { margin: 0; width: 100%; }
+.stage .row, .typeahead .row, #pinned .row, .sheet .row, html.desk .sheet .row { margin: 0; width: 100%; } .sheet .list .row { padding-left: 0; padding-right: 0; }
 .kico { background: var(--sunk); color: var(--muted); }
 .banner { border-radius: var(--r); font-weight: 600; } .banner:not(.warn) { background: var(--steel-bg); color: var(--ink); }
 .empty { padding: 36px 16px; }

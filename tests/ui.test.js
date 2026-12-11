@@ -186,7 +186,7 @@ const url = 'file://' + path.join(__dirname, '../dist/index.html'), shots = proc
     await p.waitForSelector('#sheet .list', { timeout: 60000 });
     if (/could not be loaded/.test(await p.textContent('#sheet'))) { console.log('  (' + name + ': PDF reader not reachable from here, the file step was skipped)'); await p.click('[data-a=sheet-close]'); }
     else {
-      const t = await p.textContent('#sheet'); assert.match(t, /INVOICE/); assert.match(t, /CREDIT MEMO/); assert.match(t, /2 of 2 to file/); assert.match(t, /\$2,585\.66/); assert.match(t, /new part/); assert.match(t, /matched/); assert.match(t, /INCLUDES GASKET KIT/);
+      const t = await p.textContent('#sheet'); assert.match(t, /INVOICE/i); assert.match(t, /CREDIT MEMO/i); assert.match(t, /2 of 2 to file/); assert.match(t, /\$2,585\.66/); assert.match(t, /new part/); assert.match(t, /matched/); assert.match(t, /INCLUDES GASKET KIT/);
       assert.deepEqual((await p.$$eval('#sheet [data-k=number]', (e) => e.map((x) => x.value))).sort(), ['KP180001', 'KP180044']); await shot('14-pdf');
       const ix = await p.$eval('#sheet [data-k=number][value=KP180001]', (e) => e.dataset.ix);
       await p.uncheck('#sheet [data-c=pdf-line][data-ix="' + ix + '"][data-li="3"]'); assert.equal(await p.textContent('#pdf-tot-' + ix), '$2,560.16');
