@@ -3,6 +3,7 @@ let LOOK = { size: 1, hc: false, dense: false, zebra: false }, SEEN_BUILD = '';
 const BUILD_NO = '__BUILD__';
 // what changed lately, newest first: shown once after an update
 const WHATS_NEW = [
+  'Sync says what it is doing during the long part (saving a full copy, clearing old files) instead of sitting on Uploading, sends that copy several files at a time, and gives up on a request that gets no answer after two minutes so it can try again. When GitHub asks for a pause because of too many saves, it now says so and gives the time it starts again, instead of blaming the key.',
   'Sync is sturdier. When the phone and the PC save at the same moment, the one that lost now builds on the other and carries on instead of stopping with a 409 error. Photos go up several at a time. During a long run of lookups, changes are sent every few minutes, not one after another.',
   'The app moves now. Screens slide in from the side of the tab you tapped, totals count up, a form slides back down and its button turns to a tick when it saves, and a filed or deleted row slides away. The tab you are on has a filled icon. Empty screens have a small drawing. Touch is fainter where you tap a lot and firmer on the bottom bar. Movement can be switched off under Settings, Look.',
   'Quieter. The strip at the top no longer shows for syncing or a long run of lookups (the lookups page still shows progress and Stop). Sync no longer rewrites everything again and again.',

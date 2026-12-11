@@ -208,6 +208,11 @@ const blockA = (async () => {
     await g2.put('photos/p1.json', { data: 'x' }); assert.equal(c2.filter((x) => /^PUT \/contents/.test(x)).length, 0, 'the one-call way is not used'); assert.equal(c2.filter((x) => x === 'PATCH /git/refs/heads/main').length, 3, 'two clashes, then through');
     c2.length = 0; await g2.delMany([{ path: 'changes/x/000001.json', sha: 'a' }, { path: 'changes/x/000002.json', sha: 'b' }]); assert.equal(c2.filter((x) => x === 'PATCH /git/refs/heads/main').length, 1, 'old files go in one commit'); assert.ok(c2.some((x) => /"gone"\],\["changes\/x\/000002.json","gone"/.test(x)));
     assert.match(X.__eval('plainSyncError')(Object.assign(new Error('GitHub 409: is at 9e9 but expected f5a'), { status: 409 })), /other device was saving/); }
+  // GitHub's "too many requests" comes back as a 403: that is a wait, not a wrong key. The sync says when it starts again and sends nothing until then.
+  { let n3 = 0; const g3 = new X.GitHubTransport('me/data', 'tok', async () => { n3++; return { ok: false, status: 403, headers: { get: (k) => k === 'x-ratelimit-remaining' ? '0' : k === 'x-ratelimit-reset' ? String(Math.floor(Date.now() / 1000) + 1800) : '' }, json: async () => ({ message: 'API rate limit exceeded for user ID 1.' }) }; });
+    const d3 = new X.Store('pcR', new X.MemDisk()); d3.put('note', null, { text: 'x' }); const s3 = new X.Sync(d3, g3, d3.disk); await s3.init(); const r3 = await s3.run();
+    assert.equal(r3.ok, false); assert.match(r3.error, /slow down/); assert.doesNotMatch(r3.error, /key|token|repository|403/i); const before = n3; const r4 = await s3.run(); assert.equal(r4.ok, false); assert.equal(n3, before, 'no request is made while waiting'); assert.ok(s3.hold > Date.now() + 20 * 60000);
+    const g4 = new X.GitHubTransport('me/data', 'tok', async () => ({ ok: false, status: 403, json: async () => ({ message: 'Resource not accessible by personal access token' }) })); let err = null; try { await g4.list(); } catch (e) { err = e; } assert.equal(err.status, 403); assert.match(X.__eval('plainSyncError')(err), /not allowed to write.*GitHub said: Resource not accessible/); }
   ok('first sync: grouped uploads, side-by-side downloads, one-by-one fallback, and the commit sequence with a retried clash');
 })().catch((e) => { console.error(e); process.exit(1); });
 {

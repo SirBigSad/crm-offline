@@ -287,6 +287,7 @@ class Sync {
     return this.busy;
   }
   async _run(prog) {
+    if (this.hold && Date.now() < this.hold) return { ok: false, error: this.error || slowDown(this.hold) };   // GitHub asked for a wait: nothing is sent until it is over
     try {
       const mine = 'changes/' + this.store.dev + '/';
       const files = (await this.t.list()).filter((f) => /^changes\/[^/]+\/\d+\.json$/.test(f.path)).sort((a, b) => a.path < b.path ? -1 : 1);
@@ -316,27 +317,32 @@ class Sync {
         const group = (this.t.putMany && chunks.length - i > 2 ? chunks.slice(i, i + 10) : [chunks[i]]).map((chunk) => ({ chunk, path: mine + String(++this.seq).padStart(6, '0') + '.json', data: { v: 1, dev: this.store.dev, recs: chunk } }));
         prog('Uploading ' + Math.min(sent + group.reduce((s, g) => s + g.chunk.length, 0), parts.length) + ' of ' + parts.length);
         let together = false;
-        if (group.length > 1) { try { await this.t.putMany(group); together = true; } catch (e) { if (e && (e.status === 401 || e.status === 403)) throw e; } }   // any other trouble: fall back to one file at a time
+        if (group.length > 1) { try { await this.t.putMany(group); together = true; } catch (e) { if (e && (e.status === 401 || e.status === 403 || e.status === 429)) throw e; } }   // any other trouble: fall back to one file at a time
         if (!together) for (const g of group) await this.t.put(g.path, g.data);
         for (const g of group) { this.store.sent(g.chunk); sent += g.chunk.length; } await this.save(); i += group.length;
       }
       this.seeded = true;
       // full-size photos: one file each, uploaded once
       while (this.blobOut.length) { const ids = this.blobOut.slice(0, this.t.putMany ? 6 : 1), group = []; prog('Uploading photos, ' + this.blobOut.length + ' to go'); for (const id of ids) { const data = await this.kv.blobGet(id); if (data) group.push({ path: 'photos/' + id + '.json', data: { data } }); }
-        let together = false; if (group.length > 1) { try { await this.t.putMany(group); together = true; } catch (e) { if (e && (e.status === 401 || e.status === 403)) throw e; } } if (!together) for (const g of group) await this.t.put(g.path, g.data);
+        let together = false; if (group.length > 1) { try { await this.t.putMany(group); together = true; } catch (e) { if (e && (e.status === 401 || e.status === 403 || e.status === 429)) throw e; } } if (!together) for (const g of group) await this.t.put(g.path, g.data);
         this.blobOut.splice(0, ids.length); await this.save(); }
       // 3. tidy: fold many small files into one full copy
       // counted from the size of the last full copy: a big set of records takes many files by itself, and that alone must not set this off every time
       if (own.length + chunks.length > (this.fullN || 0) + SYNC_COMPACT_AT) {
         const full = syncChunks(this.store.realSnapshot()); this.fullN = full.length;
-        for (const chunk of full) await this.t.put(mine + String(++this.seq).padStart(6, '0') + '.json', { v: 1, dev: this.store.dev, full: true, recs: chunk });
-        let cleared = false; if (this.t.delMany) { try { await this.t.delMany(own); cleared = true; } catch (e) { if (e && (e.status === 401 || e.status === 403)) throw e; } } if (!cleared) for (const f of own) await this.t.del(f);
+        // several files to a save, and it says how far along it is: this is the long part of a sync on a large set of records
+        for (let i = 0; i < full.length;) { const group = full.slice(i, i + (this.t.putMany ? 8 : 1)).map((chunk) => ({ path: mine + String(++this.seq).padStart(6, '0') + '.json', data: { v: 1, dev: this.store.dev, full: true, recs: chunk } }));
+          prog('Saving a full copy, ' + Math.min(i + group.length, full.length) + ' of ' + full.length); let together = false;
+          if (group.length > 1) { try { await this.t.putMany(group); together = true; } catch (e) { if (e && (e.status === 401 || e.status === 403 || e.status === 429)) throw e; } } if (!together) for (const g of group) await this.t.put(g.path, g.data); i += group.length; }
+        prog('Clearing ' + own.length + ' old files');
+        let cleared = false; if (this.t.delMany) { try { await this.t.delMany(own); cleared = true; } catch (e) { if (e && (e.status === 401 || e.status === 403 || e.status === 429)) throw e; } } if (!cleared) for (const f of own) await this.t.del(f);
       }
-      await this.store.flush();
+      prog('Finishing'); await this.store.flush();
       this.lastOk = Date.now(); this.error = ''; await this.save();
       return { ok: true, got, sent };
     } catch (e) {
-      this.error = plainSyncError(e); await this.save().catch(() => {});
+      if (e && e.status === 429) this.hold = Math.min(e.until || 0, Date.now() + 65 * 60000) || Date.now() + 10 * 60000;
+      this.error = e && e.status === 429 ? slowDown(this.hold) : plainSyncError(e); await this.save().catch(() => {});
       return { ok: false, error: this.error };
     }
   }
@@ -344,10 +350,12 @@ class Sync {
 // a photo taken on the other device: fetched the first time it is opened here, then kept
 Sync.prototype.queueBlob = function (id) { if (!this.blobOut.includes(id)) { this.blobOut.push(id); return this.save(); } };
 Sync.prototype.fetchBlob = async function (id) { try { const j = await this.t.get('photos/' + id + '.json'); return (j && j.data) || null; } catch (e) { return null; } };
+const slowDown = (until) => 'GitHub has asked your devices to slow down: too many saves in the last hour. Nothing is lost. Syncing starts again by itself at ' + new Date(until).toLocaleTimeString('en-US', { hour: 'numeric', minute: '2-digit' }) + '.';
 function plainSyncError(e) {
   const s = (e && e.status) || 0, m = String((e && e.message) || e);
   if (s === 401) return 'The sync key was not accepted. Check it in Settings.';
-  if (s === 403) return 'The sync key is not allowed to write to that storage. It needs read and write access to Contents.';
+  if (s === 429) return slowDown((e && e.until) || Date.now() + 10 * 60000);
+  if (s === 403) return 'The sync key is not allowed to write to that storage. It needs read and write access to Contents.' + (e && e.said ? ' GitHub said: ' + e.said : '');
   if (s === 404) return 'Sync storage not found. Check the name in Settings and that the key can see it.';
   if (s === 409 || s === 422) return 'Your other device was saving at the same moment. This one will try again by itself in a little while; nothing is lost.';
   if (/Failed to fetch|NetworkError|network|ENOTFOUND|timeout/i.test(m)) return 'No connection. Your changes are saved here and will upload when you are back online.';
@@ -368,10 +376,15 @@ class MemTransport {
 class GitHubTransport {
   constructor(repo, token, fetchFn) { this.repo = repo.trim().replace(/^https?:\/\/github\.com\//, '').replace(/\.git$/, '').replace(/\/$/, ''); this.token = token.trim(); this.fetch = fetchFn || ((u, o) => fetch(u, o)); this.branch = null; }
   async api(path, opts, raw) {
-    const res = await this.fetch('https://api.github.com/repos/' + this.repo + path, Object.assign({}, opts, {
+    // a request that gets no answer is given up on after a while, so one stalled connection cannot leave a sync hanging for good
+    let timer = 0; const res = await Promise.race([new Promise((_, rej) => { timer = setTimeout(() => rej(new Error('timeout: no answer from GitHub')), 120000); }), this.fetch('https://api.github.com/repos/' + this.repo + path, Object.assign({}, opts, {
       headers: Object.assign({ Authorization: 'Bearer ' + this.token, Accept: raw ? 'application/vnd.github.raw+json' : 'application/vnd.github+json', 'X-GitHub-Api-Version': '2022-11-28' }, opts && opts.body ? { 'Content-Type': 'application/json' } : {})
-    }));
-    if (!res.ok) { let msg = 'GitHub ' + res.status; try { msg += ': ' + (await res.json()).message; } catch (_) {} const e = new Error(msg); e.status = res.status; throw e; }
+    }))]).finally(() => clearTimeout(timer));
+    if (!res.ok) { let msg = 'GitHub ' + res.status, said = ''; try { said = String((await res.json()).message || ''); msg += ': ' + said; } catch (_) {} const e = new Error(msg); e.status = res.status; e.said = said;
+      // GitHub answers 403 or 429 when one account has made too many requests: that is a wait, not a wrong key
+      const h = (k) => { try { return res.headers && res.headers.get ? res.headers.get(k) : ''; } catch (_) { return ''; } };
+      if ((res.status === 403 || res.status === 429) && (/rate limit|abuse|too many|try again later/i.test(said) || h('x-ratelimit-remaining') === '0' || h('retry-after'))) { e.status = 429; const ra = parseInt(h('retry-after'), 10), reset = parseInt(h('x-ratelimit-reset'), 10) * 1000; e.until = ra > 0 ? Date.now() + ra * 1000 : reset > Date.now() ? reset : Date.now() + 10 * 60000; }
+      throw e; }
     return res;
   }
   async list() {
@@ -408,7 +421,7 @@ class GitHubTransport {
   async delMany(files) { if (!files.length) return; if (!this.branch) this.branch = (await (await this.api('')).json()).default_branch || 'main'; for (let i = 0; i < files.length; i += 200) await this.commit(files.slice(i, i + 200).map((f) => ({ path: f.path, mode: '100644', type: 'blob', sha: null })), 'tidy ' + Math.min(200, files.length - i) + ' files'); }
   // A single file goes the same way as many (a blob, then a commit that is rebuilt if the branch moved), because the simple one-call way fails whenever the other device saves at the same moment. The simple way is kept for a brand-new empty storage, where there is no branch yet to build on.
   async put(path, data) {
-    try { await this.putMany([{ path, data }]); return; } catch (e) { if (e && (e.status === 401 || e.status === 403)) throw e; }
+    try { await this.putMany([{ path, data }]); return; } catch (e) { if (e && (e.status === 401 || e.status === 403 || e.status === 429)) throw e; }
     const body = JSON.stringify({ message: 'sync ' + path, content: this.b64(data) });
     for (let tries = 0; ; tries++) {
       try { await this.api('/contents/' + path, { method: 'PUT', body }); return; }
