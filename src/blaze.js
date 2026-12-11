@@ -19,7 +19,11 @@ async function blazeSignIn() {
   _bzToken = String(token);   // nothing else from the sign-in answer is kept
 }
 // One read from Blaze. Signs in when needed, and once more if the sign-in has run out.
-async function blazeGet(path, body) {
+// Blaze is asked one thing at a time. Two inquiries in flight at once (a part's trade price and a customer's price, say) can come
+// back crossed, with one account's answer in the other's place, so every request waits for the one before it.
+let _bzLine = Promise.resolve();
+function blazeGet(path, body) { const run = _bzLine.then(() => blazeGetNow(path, body)); _bzLine = run.then(() => {}, () => {}); return run; }
+async function blazeGetNow(path, body) {
   if (!blazeReady()) throw new Error('Blaze is not set up on this device.');
   if (!_bzToken) await blazeSignIn();
   const ask = (scheme) => window.CRMHost.http(blazeOrigin() + path, body ? { method: 'POST', headers: { authorization: scheme + _bzToken, Accept: 'application/json', 'Content-Type': 'application/json' }, body: JSON.stringify(body) } : { method: 'GET', headers: { authorization: scheme + _bzToken, Accept: 'application/json' } });
@@ -134,7 +138,7 @@ async function blazeInquiry(co, part) {
   return { fields, part };
 }
 function blazePriceId(coId, pn) { return 'bzp-' + coId + '-' + normPn(pn); }
-function blazeFilePrice(co, part, fields) { const v = num(fields[BLAZE_SLOT]); DB.put('bzprice', blazePriceId(co.id, part.f.pn), { company: co.id, pn: part.f.pn, price: v, at: Date.now() }); return v; }
+function blazeFilePrice(co, part, fields) { const v = num(fields[BLAZE_SLOT]); DB.put('bzprice', blazePriceId(co.id, part.f.pn), { company: co.id, pn: part.f.pn, price: v, acct: co.f.bzCust || '', at: Date.now() }); return v; }
 function blazeAskSlot(fields, pn, who) {
   const am = blazeAmounts(fields); if (!am.length) return Promise.reject(new Error('Blaze gave no amounts for ' + pn + '.'));
   return new Promise((res) => { sheet('Which is the price?', '<div class="muted">Blaze sent these amounts for ' + esc(pn) + ' and ' + esc(who) + '. Look the same part and account up in Blaze, then tap the amount Blaze shows as the price. You are asked once.</div><div class="list">' + am.map((x) => '<button class="row" data-a="blaze-slot" data-i="' + x.i + '"><span class="grow"><div class="t num">' + esc(money(x.v)) + '</div><div class="s">amount ' + (am.indexOf(x) + 1) + ' of ' + am.length + '</div></span></button>').join('') + '</div>'); _bzPick = (i) => { BLAZE_SLOT = i; DISK.kvSet('blazeSlot', i); closeSheet(); res(i); }; });
@@ -204,7 +208,7 @@ function blazeBlock(p) {
   return head + '<div class="stats">' + fact(String(num(f.bzOn)), 'on hand') + (num(f.bzOrd) ? fact(String(num(f.bzOrd)), 'on order') : '') + (num(f.bzNet) ? fact(money(f.bzNet), 'net') : '') + (num(f.bzTrade) ? fact(money(f.bzTrade), f.bzBy ? 'trade, ' + f.bzBy : 'trade') : '') + (blazeGp(f) ? fact(Math.round(blazeGp(f) * 1000) / 10 + '%', 'GP, ' + money(num(f.bzTrade) - num(f.bzNet))) : '') + '</div>' +
     '<div class="muted small">' + esc([f.bzBin ? 'Bin ' + f.bzBin : '', at > 0 ? 'read ' + ago(at) : 'read on another device'].filter(Boolean).join('  •  ')) + '</div>' +
     (blazeReady() ? '<div class="row-btns"><button class="btn sm" data-a="blaze-one" data-id="' + p.id + '">Read again</button><button class="btn sm" data-a="blaze-price" data-id="' + p.id + '">Price for a customer</button></div>' : '') +
-    ((rows) => rows.length ? listOf(rows, '') : '')(blazePricesOf(f.pn).slice(0, 30).map((r) => '<div class="row"><span class="grow"><div class="t">' + esc(coName(r.f.company)) + '</div><div class="s">Blaze price, read ' + esc(ago(r.f.at)) + '</div></span><span class="r num">' + money(r.f.price) + '</span>' + (blazeReady() ? '<button class="btn sm" data-a="blaze-price" data-id="' + p.id + '" data-co="' + esc(r.f.company) + '">Again</button>' : '') + '</div>')) + '</section>';
+    ((rows) => rows.length ? listOf(rows, '') : '')(blazePricesOf(f.pn).slice(0, 30).map((r) => '<div class="row"><span class="grow"><div class="t">' + esc(coName(r.f.company)) + '</div><div class="s">' + esc(r.f.acct ? 'Blaze account ' + r.f.acct + ', read ' : 'Blaze price, read ') + esc(ago(r.f.at)) + '</div></span><span class="r num">' + money(r.f.price) + '</span>' + (blazeReady() ? '<button class="btn sm" data-a="blaze-price" data-id="' + p.id + '" data-co="' + esc(r.f.company) + '">Again</button>' : '') + '</div>')) + '</section>';
 }
 if (typeof DETAIL !== 'undefined') {
   const basePart = DETAIL.part;
@@ -249,7 +253,7 @@ Object.assign(ACT, {
   'blaze-slot-forget': () => { BLAZE_SLOT = null; DISK.kvSet('blazeSlot', null); renderMain(); toast('You will be asked again on the next customer price'); },
   'blaze-price': (el) => {
     const p = DB.get(el.dataset.id); if (!p) return;
-    const go = async (coId) => { const co = DB.get(coId); if (!co) return; toast('Asking Blaze\u2026'); try { const flat = (x) => String(x || '').replace(/[^a-z0-9]/gi, '').toLowerCase(); if (!co.f.bzCust || (co.f.account && flat(co.f.account) !== flat(co.f.bzCust))) await blazeMatch(co); const v = await blazePriceFor(DB.get(coId), DB.get(p.id)); render(); toast(coName(coId) + ' pays ' + money(v) + ' in Blaze'); } catch (e) { toast('Blaze: ' + String(e && e.message || e)); } };
+    const go = async (coId) => { const co = DB.get(coId); if (!co) return; toast('Asking Blaze\u2026'); try { const flat = (x) => String(x || '').replace(/[^a-z0-9]/gi, '').toLowerCase(); if (!co.f.bzCust || (co.f.account && flat(co.f.account) !== flat(co.f.bzCust))) await blazeMatch(co); const v = await blazePriceFor(DB.get(coId), DB.get(p.id)); render(); toast(coName(coId) + ' (account ' + (DB.get(coId).f.bzCust || '?') + ') pays ' + money(v) + ' in Blaze'); } catch (e) { toast('Blaze: ' + String(e && e.message || e)); } };
     if (el.dataset.co) return go(el.dataset.co);
     sheet('Blaze price for a customer', coField('', 'Customer') + '<div style="height:270px"></div>', { saveLabel: 'Get price', onSave: (v) => { const name = (v.companyName || '').trim().toLowerCase(), all = DB.all('company'), some = name ? all.filter((c) => (c.f.name || '').toLowerCase().includes(name)) : [], hit = (v.company && DB.get(v.company)) || all.find((c) => (c.f.name || '').toLowerCase() === name) || (some.length === 1 ? some[0] : null); if (!hit) return some.length > 1 ? 'More than one customer matches. Tap the one you mean in the list.' : 'Pick one of your customers'; closeSheet(); go(hit.id); } });
   },
