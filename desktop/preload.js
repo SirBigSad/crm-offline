@@ -23,4 +23,10 @@ window.CRMHost = {
     show: (on) => { ipcRenderer.send('pc-show', !!on); },
     creds: (u, p) => { ipcRenderer.send('pc-creds', String(u || ''), String(p || '')); },
   },
+  // Gmail, one command at a time; the PC side only ever connects to imap.gmail.com
+  imap: {
+    open: () => ipcRenderer.invoke('imap', 'open', '').then((r) => { if (!r.ok) throw new Error(r.text); return r.text; }),
+    exec: (c) => ipcRenderer.invoke('imap', 'exec', String(c)).then((r) => { if (!r.ok) throw new Error(r.text); return r.text; }),
+    close: () => { ipcRenderer.invoke('imap', 'close', ''); },
+  },
 };

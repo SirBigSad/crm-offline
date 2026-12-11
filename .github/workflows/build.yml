@@ -25,6 +25,7 @@ jobs:
           node tests/smart.test.js
           node tests/blaze.test.js
           node tests/paccar.test.js
+          node tests/mail.test.js
       - name: Fetch the PDF reader and check it against two sample invoices
         run: |
           npm install --no-save --no-audit --no-fund pdfjs-dist@3.11.174 @zxing/library@0.21.3
@@ -261,6 +262,134 @@ jobs:
               }
           }
           EOF2
+          cat > $J/ImapWire.java <<'EOF2'
+          package com.sirbigsad.crmoffline;
+
+          import java.io.BufferedInputStream;
+          import java.io.ByteArrayOutputStream;
+          import java.io.IOException;
+          import java.io.InputStream;
+          import java.io.OutputStream;
+          import java.net.InetSocketAddress;
+          import java.net.Socket;
+          import java.nio.charset.StandardCharsets;
+          import javax.net.ssl.SSLParameters;
+          import javax.net.ssl.SSLSocket;
+          import javax.net.ssl.SSLSocketFactory;
+
+          /**
+           * A very small IMAP connection: open it, send one command, get back everything the server
+           * said in reply. It knows nothing about mail; the page does the understanding.
+           * Replies are returned as text with one character per byte (ISO-8859-1), so nothing is lost.
+           */
+          public class ImapWire {
+              private static final int MAX_REPLY = 24 * 1024 * 1024;
+              private Socket sock;
+              private InputStream in;
+              private OutputStream out;
+              private int seq = 0;
+
+              /** Connects and returns the server's greeting line. */
+              public synchronized String open(String host, int port, boolean tls) throws IOException {
+                  close();
+                  Socket plain = new Socket();
+                  plain.connect(new InetSocketAddress(host, port), 20000);
+                  Socket s = plain;
+                  if (tls) {
+                      SSLSocketFactory f = (SSLSocketFactory) SSLSocketFactory.getDefault();
+                      SSLSocket ss = (SSLSocket) f.createSocket(plain, host, port, true);
+                      SSLParameters p = ss.getSSLParameters();
+                      p.setEndpointIdentificationAlgorithm("HTTPS");   // check the certificate is really for this host
+                      ss.setSSLParameters(p);
+                      ss.startHandshake();
+                      s = ss;
+                  }
+                  s.setSoTimeout(90000);
+                  sock = s;
+                  in = new BufferedInputStream(s.getInputStream(), 65536);
+                  out = s.getOutputStream();
+                  seq = 0;
+                  return latin1(readLogicalLine());
+              }
+
+              /** Sends one command and returns the whole reply, ending with its tagged OK / NO / BAD line. */
+              public synchronized String exec(String command) throws IOException {
+                  if (sock == null) throw new IOException("Not connected.");
+                  if (command.indexOf('\r') >= 0 || command.indexOf('\n') >= 0) throw new IOException("Bad command.");
+                  String tag = "A" + (++seq);
+                  try {
+                      out.write((tag + " " + command + "\r\n").getBytes(StandardCharsets.ISO_8859_1));
+                      out.flush();
+                      byte[] want = (tag + " ").getBytes(StandardCharsets.ISO_8859_1);
+                      ByteArrayOutputStream all = new ByteArrayOutputStream();
+                      while (true) {
+                          byte[] line = readLogicalLine();
+                          all.write(line, 0, line.length);
+                          if (startsWith(line, want)) break;
+                          if (all.size() > MAX_REPLY) throw new IOException("The reply was too large.");
+                      }
+                      return latin1(all.toByteArray());
+                  } catch (IOException e) {
+                      close();
+                      throw e;
+                  }
+              }
+
+              public synchronized boolean isOpen() { return sock != null; }
+
+              public synchronized void close() {
+                  try { if (sock != null) sock.close(); } catch (IOException e) { /* already gone */ }
+                  sock = null; in = null; out = null;
+              }
+
+              /** One reply line, including any {n} blocks of raw bytes that are part of it. */
+              private byte[] readLogicalLine() throws IOException {
+                  ByteArrayOutputStream buf = new ByteArrayOutputStream();
+                  while (true) {
+                      int lineStart = buf.size();
+                      int prev = -1;
+                      while (true) {
+                          int c = in.read();
+                          if (c < 0) throw new IOException("The mail server closed the connection.");
+                          buf.write(c);
+                          if (prev == '\r' && c == '\n') break;
+                          prev = c;
+                          if (buf.size() > MAX_REPLY) throw new IOException("The reply was too large.");
+                      }
+                      int n = literalSize(buf.toByteArray(), lineStart, buf.size());
+                      if (n < 0) return buf.toByteArray();
+                      if (n > MAX_REPLY) throw new IOException("The reply was too large.");
+                      byte[] chunk = new byte[8192];
+                      int left = n;
+                      while (left > 0) {
+                          int got = in.read(chunk, 0, Math.min(chunk.length, left));
+                          if (got < 0) throw new IOException("The mail server closed the connection.");
+                          buf.write(chunk, 0, got);
+                          left -= got;
+                      }
+                  }
+              }
+
+              /** If the line ends with {123} before its line break, returns 123; otherwise -1. */
+              static int literalSize(byte[] b, int from, int to) {
+                  int end = to - 2;                       // skip the line break
+                  if (end - 1 < from || b[end - 1] != '}') return -1;
+                  int i = end - 2;
+                  int digits = 0;
+                  while (i >= from && b[i] >= '0' && b[i] <= '9') { i--; digits++; }
+                  if (digits == 0 || digits > 9 || i < from || b[i] != '{') return -1;
+                  return Integer.parseInt(new String(b, i + 1, digits, StandardCharsets.ISO_8859_1));
+              }
+
+              private static boolean startsWith(byte[] line, byte[] want) {
+                  if (line.length < want.length) return false;
+                  for (int i = 0; i < want.length; i++) if (line[i] != want[i]) return false;
+                  return true;
+              }
+
+              private static String latin1(byte[] b) { return new String(b, StandardCharsets.ISO_8859_1); }
+          }
+          EOF2
           cat > $J/MainActivity.java <<'EOF2'
           package com.sirbigsad.crmoffline;
 
@@ -319,6 +448,7 @@ jobs:
               private BarcodeScanner barcodes;
               private TextRecognizer print;
               private WebView web;
+              private final ImapWire imapWire = new ImapWire();
               private String pendingText;
               private ValueCallback<Uri[]> fileCb;
               private boolean pageReady;
@@ -548,6 +678,20 @@ jobs:
                           }).start();
                       }
                       // PACCAR Parts: the page tells this browser what to load and what to run in it, and gets back what the page shows
+                      // Gmail, one command at a time. Only imap.gmail.com is ever contacted, and the page cannot choose another server.
+                      @JavascriptInterface
+                      public void imap(final String id, final String op, final String arg) {
+                          new Thread(() -> {
+                              int st = 200; String text;
+                              try {
+                                  if ("open".equals(op)) text = imapWire.open("imap.gmail.com", 993, true);
+                                  else if ("exec".equals(op)) text = imapWire.exec(arg);
+                                  else { imapWire.close(); text = ""; }
+                              } catch (Exception e) { st = 0; text = e.getMessage() == null ? "The mail connection failed." : e.getMessage(); }
+                              final int s = st; final String t = text;
+                              runOnUiThread(() -> web.evaluateJavascript("window.__imapDone&&__imapDone(" + JSONObject.quote(id) + "," + s + "," + JSONObject.quote(t) + ")", null));
+                          }).start();
+                      }
                       @JavascriptInterface
                       public void pcLoad(final String url) { runOnUiThread(() -> { if (!paccarHost(url)) return; pcMake(); pcLoading = true; pc.loadUrl(url); }); }
                       @JavascriptInterface

@@ -1,6 +1,10 @@
 // CRM Offline for PC: one window showing the same page as the phone app.
 const { app, BrowserWindow, ipcMain, dialog, shell, Menu, Tray } = require('electron');
 const fs = require('fs'), path = require('path');
+const tls = require('tls'), { makeWire } = require('./imapwire');
+// Gmail over IMAP for the invoices and quotes that arrive by email. The address is fixed here, so the page cannot ask for any other server.
+const imapWire = makeWire(() => tls.connect({ host: 'imap.gmail.com', port: 993, servername: 'imap.gmail.com' }));
+ipcMain.handle('imap', async (e, op, arg) => { try { if (op === 'open') return { ok: true, text: await imapWire.open() }; if (op === 'exec') return { ok: true, text: await imapWire.exec(String(arg)) }; imapWire.close(); return { ok: true, text: '' }; } catch (err) { return { ok: false, text: String(err && err.message || err) }; } });
 const SMOKE = process.argv.includes('--smoke');
 const cfgFile = () => path.join(app.getPath('userData'), 'window.json');
 const readCfg = () => { try { return JSON.parse(fs.readFileSync(cfgFile(), 'utf8')); } catch (e) { return {}; } };
@@ -259,7 +263,7 @@ function smoke() {
       const js = (code) => win.webContents.executeJavaScript(code, true), wait = (ms) => new Promise((r) => setTimeout(r, ms));
       for (let i = 0; i < 50 && !(await js('!!document.querySelector(".ticket")')); i++) await wait(200);
       if (!(await js('!!document.querySelector(".ticket")'))) return fail('the Today screen never appeared');
-      if (!(await js('typeof window.CRMHost.http === "function" && typeof window.CRMHost.saveFile === "function"'))) return fail('the PC bridge is missing');
+      if (!(await js('typeof window.CRMHost.http === "function" && typeof window.CRMHost.saveFile === "function" && typeof window.CRMHost.imap.open === "function"'))) return fail('the PC bridge is missing');
       await js('document.querySelector("#rail [data-tab=customers]").click()'); await wait(200);
       const n = await js('document.querySelectorAll("#list :is(.row, tbody tr)").length'); if (n < 5) return fail('customers list shows ' + n + ' rows');
       await js('document.querySelector("#list :is(.row, tbody tr)").click()'); await wait(200);

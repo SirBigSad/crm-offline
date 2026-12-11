@@ -12,7 +12,7 @@
   "build": {
     "appId": "com.sirbigsad.crmoffline",
     "productName": "CRM Offline 2",
-    "files": ["main.js", "preload.js", "icon.png", "app/**"],
+    "files": ["main.js", "preload.js", "imapwire.js", "icon.png", "app/**"],
     "directories": { "output": "dist" },
     "win": { "icon": "icon.png", "target": ["portable", "nsis"] },
     "portable": { "artifactName": "CRMOffline2.exe" },

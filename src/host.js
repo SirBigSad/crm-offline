@@ -3,6 +3,8 @@
 if (typeof window !== 'undefined' && window.Android && !window.CRMHost) {
   const waiting = {}; let n = 0;
   window.__httpDone = (id, status, text) => { const done = waiting[id]; delete waiting[id]; if (!done) return; let json = null; try { json = JSON.parse(text); } catch (_) {} done({ status, json, text }); };
+  const imapCall = (op, arg) => new Promise((res, rej) => { const id = 'm' + (++n); waiting[id] = (r) => (r.status === 200 ? res(r.text) : rej(new Error(r.text || 'The mail connection failed.'))); window.Android.imap(id, op, arg); });
+  window.__imapDone = (id, status, text) => { const done = waiting[id]; delete waiting[id]; if (done) done({ status, text }); };
   window.__saveDone = (ok) => toast(ok ? 'Saved' : 'Not saved');
   window.__scanDone = (id, res) => { const done = waiting['s' + id]; delete waiting['s' + id]; if (done) done(res || { codes: [], text: '', lines: [] }); };
   window.CRMHost = {
@@ -22,6 +24,8 @@ if (typeof window !== 'undefined' && window.Android && !window.CRMHost) {
     webBytes: (url) => new Promise((res) => { const id = String(++n); waiting[id] = res; window.Android.fetchBytes(id, url); }),
     // the phone's own reader: barcodes, and printed text with where each line sits in the picture
     // PACCAR Parts in a browser of its own inside the app: load a page, run a step in it, read what it shows, bring it into view
+    // Gmail, one command at a time; the phone side only ever connects to imap.gmail.com
+    imap: window.Android.imap ? { open: () => imapCall('open', ''), exec: (c) => imapCall('exec', c), close: () => { try { window.Android.imap('0', 'close', ''); } catch (_) {} } } : null,
     pc: window.Android.pcEval ? {
       load: (url) => { window.Android.pcLoad(url); return Promise.resolve(true); },
       eval: (js) => new Promise((res) => { const id = String(++n); waiting[id] = (r) => res([r && r.status === 200 ? r.json : null]); window.Android.pcEval(id, js); }),
