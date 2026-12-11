@@ -3,6 +3,8 @@ let LOOK = { size: 1, hc: false, dense: false, zebra: false }, SEEN_BUILD = '';
 const BUILD_NO = '__BUILD__';
 // what changed lately, newest first: shown once after an update
 const WHATS_NEW = [
+  'Email: Check email now goes back over the last two weeks every time and brings in any invoice the app does not hold, even one you looked at before and did not file. A document only leaves the list once it is filed or you say Not these. When nothing is found, it tells you what it looked at.',
+  'Small signals. The phone now feels different for a tap, for something done and for something wrong, and there are optional soft sounds under Settings, Look. Today says what came in since you last opened the app and gives one thing worth knowing from your own records each day. After an update you see just the newest note, like this one.',
   'Less at once, and waiting that explains itself. A record now shows its main button and one or two others, with the rest under More. Today has a short set-up checklist until everything is connected. While Blaze is read, the app says what it is doing (signing in, reading stock, reading a price) and keeps the old figure on screen until the new one lands. Long lookups say about how long is left. Swipes now work on invoices (quote again, copy number) and quotes (send, duplicate) too.',
   'Invoices and quotes from your email. Under Settings, Email, sign in to Gmail with an app password. The app then looks for attachments named KP… or Quote…, tells you on Today and Invoices when some are waiting, and Review opens them in the usual PDF check before anything is filed. It only reads your mail: nothing is moved, marked or deleted.',
   'One set of rules on every screen. Part numbers sit in their own tag wherever they appear. Blue is now only the main button on a screen; what is selected is white. Quotes and invoices open the same way as parts and customers, with the total first. Progress shows as one thin line under the top bar. On the PC, customers, invoices and quotes keep their table up with the record beside it.',
@@ -62,7 +64,7 @@ async function loadComfort() { try { LOOK = Object.assign(LOOK, (await DISK.kvGe
 function setLook(patch) { Object.assign(LOOK, patch); LOOK.size = Math.max(0.85, Math.min(1.4, Math.round(num(LOOK.size || 1) * 20) / 20)); applyLook(); DISK.kvSet('look', LOOK); }
 const SIZES = [[0.9, 'Small'], [1, 'Normal'], [1.1, 'Large'], [1.25, 'Larger']];
 function lookHtml() { return '<div class="muted small" style="margin-top:4px">Text size</div><div class="seg" style="max-width:420px">' + SIZES.map(([v, l]) => '<button class="' + (Math.abs(LOOK.size - v) < 0.03 ? 'on' : '') + '" data-a="look-size" data-v="' + v + '">' + l + '</button>').join('') + '</div>' +
-  '<label class="bar" style="margin-top:4px;flex-wrap:nowrap;align-items:flex-start"><input type="checkbox" style="flex:none;margin-top:3px" data-c="look-hc"' + (LOOK.hc ? ' checked' : '') + '><span>Stronger contrast, for sunlight and bright cabs</span></label>' + lookBox('look-dense', LOOK.dense, 'Compact rows: more on each screen') + lookBox('look-zebra', LOOK.zebra, 'Shade every other row in lists and tables') + lookBox('look-buzz', LOOK.buzz !== false, 'A small tick on the phone when something is saved'); }
+  '<label class="bar" style="margin-top:4px;flex-wrap:nowrap;align-items:flex-start"><input type="checkbox" style="flex:none;margin-top:3px" data-c="look-hc"' + (LOOK.hc ? ' checked' : '') + '><span>Stronger contrast, for sunlight and bright cabs</span></label>' + lookBox('look-dense', LOOK.dense, 'Compact rows: more on each screen') + lookBox('look-zebra', LOOK.zebra, 'Shade every other row in lists and tables') + lookBox('look-buzz', LOOK.buzz !== false, 'Feel it on the phone: a tick for a tap, a double tap for done, a longer one when something is wrong') + lookBox('look-sound', !!LOOK.sound, 'Soft sounds for done and for something wrong'); }
 const lookBox = (c, on, label) => '<label class="bar" style="flex-wrap:nowrap;align-items:flex-start"><input type="checkbox" style="flex:none;margin-top:3px" data-c="' + c + '"' + (on ? ' checked' : '') + '><span>' + label + '</span></label>';
 
 // after every draw: clear buttons on filter boxes, a way out of an empty filter, the top button
@@ -80,6 +82,8 @@ function paintOffline() { let b = $('offline'); const off = typeof navigator !==
 function whatsNew(force) {
   if (!force && (SEEN_BUILD === BUILD_NO || !SEEN_BUILD)) { if (!SEEN_BUILD) { SEEN_BUILD = BUILD_NO; DISK.kvSet('seenBuild', BUILD_NO); } return; }
   SEEN_BUILD = BUILD_NO; DISK.kvSet('seenBuild', BUILD_NO);
+  // after an update: the one newest note, with the rest a tap away
+  if (!force) return sheet('New in this build', '<div class="muted">Build ' + esc(BUILD_NO) + '</div><p style="margin:0">' + esc(WHATS_NEW[0]) + '</p><div class="row-btns"><button class="btn" data-a="whats-new">Everything that has changed</button></div>');
   sheet('What\'s new', '<div class="muted">Build ' + esc(BUILD_NO) + '</div><ul class="news">' + WHATS_NEW.map((t) => '<li>' + esc(t) + '</li>').join('') + '</ul>');
 }
 function wireComfort() {
@@ -121,7 +125,7 @@ Object.assign(ACT, {
   'whats-new': () => whatsNew(true),
 });
 CHANGE['look-hc'] = (el) => setLook({ hc: el.checked });
-CHANGE['look-dense'] = (el) => setLook({ dense: el.checked }); CHANGE['look-zebra'] = (el) => setLook({ zebra: el.checked }); CHANGE['look-buzz'] = (el) => setLook({ buzz: el.checked });
+CHANGE['look-dense'] = (el) => setLook({ dense: el.checked }); CHANGE['look-zebra'] = (el) => setLook({ zebra: el.checked }); CHANGE['look-buzz'] = (el) => setLook({ buzz: el.checked }); CHANGE['look-sound'] = (el) => { setLook({ sound: el.checked }); if (el.checked) chime('ok'); };
 
 // ---------- health check: is this device's copy in good shape ----------
 let _health = null;
@@ -207,7 +211,7 @@ ACT.jump = () => jumpSheet();
 ACT['jump-go'] = (el) => { const [kind, a, b] = el.dataset.v.split(':'); closeSheet(); if (kind === 'tab') go(a); else if (kind === 'tool') { go('insights'); S.tool = a; render(); } else if (kind === 'rec') openRec(a, b); else if (a === 'log') logSheet({}); else if (a === 'quote') quoteSheet(null, {}); else if (a === 'stop') stopSheet(''); else if (a === 'print') ACT['print-view'](); else ACT.add(); };
 
 // ---------- the phone: a small tick when something is saved or done, pull down to sync, drag a form down to close it ----------
-function buzz() { try { if (!isWide() && navigator.vibrate && LOOK.buzz !== false) navigator.vibrate(8); } catch (_) {} }
+function buzz(msg) { feel(msg === undefined ? 'ok' : feelOf(msg)); }   // a different feel for still working, done and wrong
 function wireTouch() {
   let y0 = 0, mode = '', dy = 0, tip = null;
   const pullTip = () => { if (!tip) { tip = document.createElement('div'); tip.id = 'pull'; document.body.appendChild(tip); } return tip; };

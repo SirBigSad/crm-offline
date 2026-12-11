@@ -774,3 +774,5 @@ html.desk .actions.trim { padding-right: 0; } html.desk .actions.trim > .keep, h
 html.desk #work.keep table.desk td:first-child, html.desk #work.keep table.desk td:nth-child(2) { max-width: 240px; overflow: hidden; text-overflow: ellipsis; }
 
 @media (max-width: 899px) { .banner.mailb { flex-wrap: wrap; } .banner.mailb > .grow { flex: 1 1 100%; } }
+/* since you last looked, and one thing worth knowing */
+.since { display: flex; flex-direction: column; gap: 2px; padding: 10px 12px; border-left: 2px solid var(--line); font-size: 13px; color: var(--ink); } .since .cap { font-size: 11px; font-weight: 600; color: var(--faint); }

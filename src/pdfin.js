@@ -226,6 +226,7 @@ async function importPdfs(files) {
     }
     catch (e) { PDF_PLANS.push({ file: files[i].name, error: String((e && e.message) || e) }); }
   }
+  PDF_PLANS.forEach((p, i) => { p.mail = files[i] && files[i].mail; }); if (typeof mailFiled === 'function') mailFiled(PDF_PLANS.filter((p) => p.mail && p.dup).map((p) => p.mail));   // from email and already in the app: it need not be offered again
   // two copies of the same invoice in one pick: keep the first ticked
   const seen = new Set(); for (const p of PDF_PLANS) { if (p.error || !p.number) continue; const k = p.kind + p.number; if (seen.has(k)) { p.include = false; p.twice = true; } seen.add(k); }
   PDF_PLANS.sort((a, b) => (a.error ? 2 : a.problems.length || a.dup ? 0 : 1) - (b.error ? 2 : b.problems.length || b.dup ? 0 : 1));   // the ones that need a look come first
@@ -258,6 +259,7 @@ function pdfSheet() {
       const bad = todo.find((p) => !String(p.number || '').trim() && p.kind !== 'QUOTE'); if (bad) return 'Give ' + bad.file + ' an invoice number, or untick it';
       const batch = uid(), made = [];
       for (const p of todo) { learnPdf(p); made.push(...filePlan(p, batch, { stopDay: PDF_STOPS }).made); }
+      if (typeof mailFiled === 'function') mailFiled(todo.map((p) => p.mail).filter(Boolean));
       const first = todo.find((p) => p.kind !== 'QUOTE'); closeSheet(); if (first) { S.tab = 'invoices'; S.month = ymOf(first.date); } else S.tab = 'quotes'; S.sel = null; S.stack = []; render();
       const count = (t) => made.filter((id) => DB.get(id) && DB.get(id).t === t).length, parts = count('part'), cores = count('core'), stops = count('stop'), won = todo.filter((p) => p.won && p.markWon).length;
       toast('Filed ' + todo.length + (parts ? ', ' + parts + (parts === 1 ? ' new part' : ' new parts') : '') + (cores ? ', ' + cores + (cores === 1 ? ' core opened' : ' cores opened') : '') + (won ? ', ' + won + (won === 1 ? ' quote won' : ' quotes won') : '') + (stops ? ', ' + stops + (stops === 1 ? ' stop added' : ' stops added') : ''), () => { undoBatch(batch); render(); });

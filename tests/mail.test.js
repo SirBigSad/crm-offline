@@ -44,12 +44,14 @@ const server = net.createServer((s) => {
   // looking again lists nothing twice
   assert.equal(await X.__eval('mailCheck(true)'), 0); assert.equal(X.__eval('MAIL_ST.wait.length'), 4);
   // review fetches each one whole, in pieces where it is large, and hands only real PDFs to the reader
-  X.__eval('importPdfs = async function (files) { globalThis.__files = files.map(function (f) { return { name: f.name, bytes: Array.from(new Uint8Array(f.buf)) }; }); }');
+  X.__eval('importPdfs = async function (files) { globalThis.__files = files.map(function (f) { return { name: f.name, mail: f.mail, bytes: Array.from(new Uint8Array(f.buf)) }; }); }');
   await X.__eval('mailReview()'); const got = X.__eval('globalThis.__files');
   assert.deepEqual(got.map((f) => f.name), ['KP176151.pdf', 'Parts_Invoice_QUOTATION.pdf', 'Parts_Invoice_KP176150.pdf'], 'newest first');
   assert.ok(Buffer.from(got[0].bytes).equals(pdf), 'the invoice arrives byte for byte'); assert.ok(Buffer.from(got[1].bytes).equals(big), 'a large attachment arrives whole'); assert.ok(Buffer.from(got[2].bytes).equals(pdf));
   assert.ok(seen.cmds.filter((c) => /BODY\.PEEK\[3\]|BODY\.PEEK\[2\]<600000/.test(c)).length >= 1, 'the large one came in more than one piece'); assert.ok(!seen.cmds.some((c) => /logo|BODY\.PEEK\[3\]/.test(c)), 'the picture beside the quote was never fetched');
-  assert.equal(X.__eval('MAIL_ST.wait.length'), 0); assert.equal(await X.__eval('mailCheck(true)'), 0, 'what was reviewed is not offered again');
+  assert.equal(X.__eval('MAIL_ST.wait.length'), 3, 'looked at but not filed: still waiting, only the one that was no PDF is gone');
+  X.__eval('mailFiled(globalThis.__files.map(function (f) { return f.mail; }))'); assert.equal(X.__eval('MAIL_ST.wait.length'), 0);
+  assert.equal(await X.__eval('mailCheck(true)'), 0, 'what was filed is not offered again'); assert.equal(await X.__eval('mailCheck(true, 14)'), 0, 'nor when asked to go back over two weeks');
   // the mailbox was only ever read: opened with EXAMINE, bodies only peeked at, and no command that changes mail
   assert.ok(seen.cmds.some((c) => /^EXAMINE/.test(c))); assert.ok(!seen.cmds.some((c) => /^(SELECT|STORE|UID STORE|UID MOVE|UID COPY|EXPUNGE|APPEND|DELETE|CREATE)/.test(c) || (/BODY\[/.test(c) && !/BODY\.PEEK\[/.test(c))));
   // a new arrival later is found by itself
@@ -57,7 +59,7 @@ const server = net.createServer((s) => {
   assert.equal(await X.__eval('mailCheck(true)'), 1); assert.deepEqual(X.__eval('MAIL_ST.wait.map((w) => w.name)'), ['KP176160.pdf']);
   // a device that looked under an older rule goes back over its mail once, and does not offer again what was already reviewed
   X.__eval('MAIL_ST.v = 2; MAIL_ST.wait = []'); assert.equal(X.__eval('mailRule()'), true); assert.equal(X.__eval('MAIL_ST.last'), 0); assert.equal(X.__eval('mailRule()'), false);
-  assert.equal(await X.__eval('mailCheck(true)'), 1); assert.deepEqual(X.__eval('MAIL_ST.wait.map((w) => w.name)'), ['KP176160.pdf']);
+  await X.__eval('mailCheck(true)'); assert.deepEqual(X.__eval('MAIL_ST.wait.map((w) => w.name)'), ['Parts_Invoice_KP176150.pdf', 'KP176151.pdf', 'KP176199.pdf', 'KP176160.pdf'], 'invoices the app does not hold come back, the quote already dealt with does not');
   // an invoice the app already holds is not offered, and neither is a quote from more than two weeks back
   { const d = new X.Store('m', new X.MemDisk()); X.setDB(d); d.put('invoice', null, { number: 'KP176170', total: 5 });
     msgs.push({ uid: 12, parts: [['Parts_Invoice_KP176170.pdf', wrap(pdf)]] }, { uid: 13, date: imapDate(Date.now() - 30 * 86400000), parts: [['Parts_Invoice_QUOTATION.pdf', wrap(pdf)]] }, { uid: 14, parts: [['Parts_Invoice_KP176171.pdf', wrap(pdf)]] });

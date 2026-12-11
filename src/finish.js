@@ -143,4 +143,48 @@ const bzStepFor = (path, body) => /partinquiry/.test(path) ? (body && typeof BLA
 // how long is left on a long run, from how fast it has gone so far
 function etaText(t0, done, total) { if (!(done >= 5) || !(total > done)) return ''; const min = (total - done) * ((Date.now() - t0) / done) / 60000; return min < 1.5 ? ', about a minute left' : min < 90 ? ', about ' + Math.round(min) + ' min left' : ', about ' + (Math.round(min / 6) / 10) + ' h left'; }
 
-async function loadFeel() { try { SETUP_HIDE = !!(DISK && await DISK.kvGet('setupHide')); TAB_USE = (DISK && await DISK.kvGet('tabUse')) || {}; const pl = typeof paccarLogin === 'function' ? await paccarLogin() : null; _pcHas = !!(pl && pl.user && pl.pass); } catch (_) {} }
+async function loadFeel() { wireFeel(); try { SINCE = num(DISK && await DISK.kvGet('lastOpen')); if (DISK) setTimeout(() => DISK.kvSet('lastOpen', Date.now()), 60000);   // counted as looked at once the app has been open a minute
+    SETUP_HIDE = !!(DISK && await DISK.kvGet('setupHide')); TAB_USE = (DISK && await DISK.kvGet('tabUse')) || {}; const pl = typeof paccarLogin === 'function' ? await paccarLogin() : null; _pcHas = !!(pl && pl.user && pl.pass); } catch (_) {} }
+
+// ===== small signals: a different feel for a tap, something done and something wrong; optional soft sounds; what is new since you last looked =====
+// ---------- haptics and sound by meaning ----------
+const FEEL = { tap: 5, info: 8, ok: [9, 45, 14], err: [40, 60, 40] };
+let _audio = null;
+function chime(kind) {
+  if (!LOOK.sound || (kind !== 'ok' && kind !== 'err')) return;
+  try { const AC = window.AudioContext || window.webkitAudioContext; if (!AC) return; _audio = _audio || new AC(); if (_audio.state === 'suspended') _audio.resume(); const t = _audio.currentTime;
+    (kind === 'ok' ? [[660, 0], [880, 0.09]] : [[220, 0], [165, 0.12]]).forEach(([hz, at]) => { const o = _audio.createOscillator(), g = _audio.createGain(); o.type = 'sine'; o.frequency.value = hz; g.gain.setValueAtTime(0.0001, t + at); g.gain.exponentialRampToValueAtTime(0.05, t + at + 0.015); g.gain.exponentialRampToValueAtTime(0.0001, t + at + 0.16); o.connect(g); g.connect(_audio.destination); o.start(t + at); o.stop(t + at + 0.18); }); } catch (_) {}
+}
+function feel(kind) { try { if (!isWide() && navigator.vibrate && LOOK.buzz !== false) navigator.vibrate(FEEL[kind] || FEEL.info); } catch (_) {} chime(kind); }
+// what a message means decides how it feels: still working, done, or wrong
+function feelOf(msg) { const m = String(msg || ''); if (/…$|^(asking|reading|checking|looking|fetching|searching|signing)\b/i.test(m)) return 'info'; if (/^(blaze|paccar|email|sync|notion)\s*:|could not|did not|does not|cannot|can't|failed|refused|not (set up|saved|found|a |an )|^(type|pick|paste|give|add at least)\b|no longer|nothing /i.test(m)) return 'err'; return 'ok'; }
+function wireFeel() { if (typeof document === 'undefined') return; document.addEventListener('click', (e) => { if (e.target.closest && e.target.closest('.tab, .chip, .seg button, .rtabs button, .watch-head button, [data-a=more-acts]')) feel('tap'); }, true); }
+
+// ---------- Today: what came in since you last had the app open, and one thing worth knowing ----------
+let SINCE = 0;
+const stampMs = (s) => parseInt(String(s || '').slice(0, 9), 36) || 0;
+const madeAt = (r) => { let t = Infinity; for (const k in r.m) { const v = stampMs(r.m[k]); if (v && v < t) t = v; } return t === Infinity ? 0 : t; };
+function sinceHtml() {
+  if (!SINCE || Date.now() - SINCE < 3 * 3600000) return '';
+  const inv = DB.all('invoice').filter((i) => madeAt(i) > SINCE), q = DB.all('quote').filter((x) => madeAt(x) > SINCE), won = DB.all('quote').filter((x) => x.f.status === 'Won' && stampMs(x.m.status) > SINCE && madeAt(x) <= SINCE), due = followUps().filter((x) => x.late >= 0).length;
+  const bits = [inv.length ? inv.length + (inv.length === 1 ? ' new invoice' : ' new invoices') + ', ' + cash0(inv.reduce((s, i) => s + num(i.f.total), 0)) : '', q.length ? q.length + (q.length === 1 ? ' new quote' : ' new quotes') : '', won.length ? won.length + (won.length === 1 ? ' quote won' : ' quotes won') : '', due ? due + (due === 1 ? ' follow-up due' : ' follow-ups due') : ''].filter(Boolean);
+  if (!bits.length) return ''; const d = new Date(SINCE), days = daysBetween(isoOf(d), today());
+  return '<div class="since"><span class="cap">Since ' + (days === 0 ? 'this morning' : days === 1 ? 'yesterday' : esc(d.toLocaleDateString('en-US', { weekday: 'long' }))) + '</span><span>' + esc(bits.join('  •  ')) + '</span></div>';
+}
+const isoOf = (d) => d.getFullYear() + '-' + String(d.getMonth() + 1).padStart(2, '0') + '-' + String(d.getDate()).padStart(2, '0');
+// one observation from your own records, a different one each day
+function worthHtml() {
+  const out = [], A = agg(), t0 = today();
+  try {
+    const prev = prevYearSpend(); let up = null; for (const c of DB.all('company')) { const e = A.co.get(c.id), was = prev.get(c.id) || 0; if (!e || was < 2000 || !e.spend12) continue; const d = (e.spend12 - was) / was; if (d > 0.15 && (!up || d > up.d)) up = { c, d, e }; }
+    if (up) out.push(esc(up.c.f.name) + ' has bought ' + Math.round(up.d * 100) + '% more than this time last year.');
+    let late = null; for (const c of DB.all('company')) { const e = A.co.get(c.id); if (!e || !e.gap || !e.last || e.n < 4) continue; const days = daysBetween(String(e.last).slice(0, 10), t0), r = days / e.gap; if (r >= 1.5 && r < 4 && (!late || e.spend12 > late.e.spend12)) late = { c, e, days }; }
+    if (late) out.push(esc(late.c.f.name) + ' usually orders every ' + Math.round(late.e.gap) + ' days. It has been ' + late.days + '.');
+    const cut = shiftDate(t0, -30), cnt = new Map(); for (const [k, arr] of partIndex().sold) { let n = 0; for (const s of arr) if (s.date >= cut) n += num(s.qty) || 1; if (n) cnt.set(k, n); } const top = [...cnt.entries()].sort((a, b) => b[1] - a[1])[0];
+    if (top && top[1] >= 3) { const p = partIndex().byPn.get(top[0]); out.push((p ? esc(p.f.pn) + (p.f.desc ? ', ' + esc(p.f.desc) + ',' : '') : esc(top[0])) + ' is your most sold part this month: ' + top[1] + ' in 30 days' + (p && p.f.bzId ? ', ' + num(p.f.bzOn) + ' on hand now.' : '.')); }
+    const qs = DB.all('quote').filter((q) => (q.f.date || '') >= shiftDate(t0, -90)), won = qs.filter((q) => q.f.status === 'Won').length, lost = qs.filter((q) => q.f.status === 'Lost').length;
+    if (won + lost >= 5) out.push('You have won ' + won + ' of the last ' + (won + lost) + ' quotes that got an answer.');
+  } catch (_) {}
+  if (!out.length) return ''; const day = Math.floor(Date.parse(t0 + 'T12:00:00') / 86400000);
+  return '<div class="since"><span class="cap">Worth knowing</span><span>' + out[day % out.length] + '</span></div>';
+}

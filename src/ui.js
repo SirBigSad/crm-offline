@@ -115,7 +115,7 @@ const ext = (url, html, cls) => '<a class="' + (cls || 'btn') + '" target="_blan
 let _toastT = 0, _undo = null;
 const RTABS = new Map();      // the tab last open on each record, so coming back to a customer shows what you left
 let _toastAt = 0, _toastMsg = '';
-function toast(msg, undo) { if (typeof buzz === 'function') buzz(); let el = $('toast'); if (!el) { el = document.createElement('div'); el.id = 'toast'; el.setAttribute('role', 'status'); document.body.appendChild(el); } undo = undo || autoUndo();
+function toast(msg, undo) { if (typeof buzz === 'function') buzz(msg); let el = $('toast'); if (!el) { el = document.createElement('div'); el.id = 'toast'; el.setAttribute('role', 'status'); document.body.appendChild(el); } undo = undo || autoUndo();
   // a second notice arriving while an Undo is still on offer sits under it instead of replacing it, so the Undo is not lost
   const keep = !undo && _undo && !el.hidden && Date.now() - _toastAt < 5000 && _toastMsg && _toastMsg !== msg;
   if (keep) { el.innerHTML = '<span>' + esc(_toastMsg) + '<br><small>' + esc(msg) + '</small></span><button data-a="undo">Undo</button>'; clearTimeout(_toastT); _toastT = setTimeout(() => { el.hidden = true; }, 6000); return; }
