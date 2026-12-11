@@ -1,7 +1,8 @@
 // ===== mail.js — invoices and quotes that arrive by email: Gmail is read (never changed), attachments named KP… or Quote… are fetched and handed to the PDF reader =====
 // The sign-in is a Gmail address and an app password, kept on this device only. The mailbox is opened read-only and messages are only ever peeked at.
-const MAIL_RE = /^(kp|quote)/i;
-let MAIL = { user: '', pass: '', auto: true }, MAIL_ST = { last: 0, seen: {}, wait: [], at: 0, err: '' }, _mailBusy = false;
+// The dealership's system names them Parts_Invoice_KP176161.pdf and Parts_Invoice_QUOTATION.pdf; a plain KP… or Quote… name counts too.
+const MAIL_RE = /^(parts[ _-]*invoice|kp[ _-]?\d|quot)|(^|[^a-z0-9])(kp\d{4,}|quotation)(?![a-z])/i, MAIL_V = 2;   // MAIL_V goes up when the rule changes, so mail already looked at is looked at again
+let MAIL = { user: '', pass: '', auto: true }, MAIL_ST = { last: 0, seen: {}, wait: [], at: 0, err: '', v: 2 }, _mailBusy = false;
 const mailReady = () => !!(MAIL.user && MAIL.pass && typeof HOST !== 'undefined' && HOST && HOST.imap);
 const mailKey = (w) => w.id + '|' + w.name;
 
@@ -56,6 +57,7 @@ function mailParts(bs) {
   return out;
 }
 const mailWanted = (name) => MAIL_RE.test(String(name || '').trim()) && /\.pdf$/i.test(String(name || '').trim());
+const mailLabel = (name) => { const n = String(name || '').replace(/\.pdf$/i, '').replace(/^parts[ _-]*invoice[ _-]*/i, '').replace(/_/g, ' ').trim(); return /^quotation$/i.test(n) ? 'a quote' : n || 'a document'; };
 
 // ---------- Gmail, read-only ----------
 async function mailOpen() {
@@ -110,17 +112,18 @@ async function mailReview() {
 function mailSave() { const keys = Object.keys(MAIL_ST.seen); if (keys.length > 4000) { const keep = {}; for (const k of keys.slice(-3000)) keep[k] = 1; MAIL_ST.seen = keep; } if (typeof DISK !== 'undefined' && DISK) DISK.kvSet('mailState', MAIL_ST); }
 async function loadMail() {
   try { const m = DISK && await DISK.kvGet('mail'); if (m && typeof m === 'object') MAIL = Object.assign(MAIL, m); const s = DISK && await DISK.kvGet('mailState'); if (s && typeof s === 'object') MAIL_ST = Object.assign(MAIL_ST, s, { wait: Array.isArray(s.wait) ? s.wait : [], seen: s.seen && typeof s.seen === 'object' ? s.seen : {} }); } catch (_) {}
+  if (MAIL_ST.v !== MAIL_V) { MAIL_ST.v = MAIL_V; MAIL_ST.last = 0; MAIL_ST.at = 0; }   // the rule for which attachments count has changed: go back over the last 45 days (what was already reviewed stays reviewed)
   if (typeof document === 'undefined') return;
   // looked at when the app opens and every half hour while it stays open; a look only lists what is new
   const tick = () => { if (mailReady() && MAIL.auto !== false && Date.now() - num(MAIL_ST.at) > 25 * 60000) mailCheck(true); };
   setTimeout(tick, 8000); setInterval(tick, 5 * 60000);
 }
 // the line on Today and Invoices when something from email is waiting
-function mailBanner() { const n = MAIL_ST.wait.length; return n ? '<div class="banner"><span class="grow">' + n + (n === 1 ? ' document' : ' documents') + ' from email ' + (n === 1 ? 'is' : 'are') + ' waiting: ' + esc(MAIL_ST.wait.slice(0, 3).map((w) => w.name.replace(/\.pdf$/i, '')).join(', ')) + (n > 3 ? ' and ' + (n - 3) + ' more' : '') + '</span><button class="btn sm" data-a="mail-review">Review</button><button class="btn sm quiet" data-a="mail-skip">Not these</button></div>' : ''; }
+function mailBanner() { const n = MAIL_ST.wait.length; return n ? '<div class="banner"><span class="grow">' + n + (n === 1 ? ' document' : ' documents') + ' from email ' + (n === 1 ? 'is' : 'are') + ' waiting: ' + esc(MAIL_ST.wait.slice(0, 3).map((w) => mailLabel(w.name)).join(', ')) + (n > 3 ? ' and ' + (n - 3) + ' more' : '') + '</span><button class="btn sm" data-a="mail-review">Review</button><button class="btn sm quiet" data-a="mail-skip">Not these</button></div>' : ''; }
 function mailSettings() {
   const can = typeof HOST !== 'undefined' && HOST && HOST.imap;
   if (!can) return '<div class="muted">Email works in the installed phone and PC apps.</div>';
-  return '<div class="muted small">Reads your Gmail for attachments whose names start with KP (invoices) or Quote (quotes) and lists them here for you to file. It only reads: no email is ever moved, marked, deleted or sent. Use an app password from your Google account (Security, 2-Step Verification, App passwords), not your usual password. Kept on this device only: not synced, not in backups.</div>' +
+  return '<div class="muted small">Reads your Gmail for the dealership\u2019s invoice and quote PDFs (Parts_Invoice_KP\u2026 and Parts_Invoice_QUOTATION) and lists them here for you to file. It only reads: no email is ever moved, marked, deleted or sent. Use an app password from your Google account (Security, 2-Step Verification, App passwords), not your usual password. Kept on this device only: not synced, not in backups.</div>' +
     '<label class="field"><span>Gmail address</span><input class="inp" id="mail-user" value="' + esc(MAIL.user) + '" placeholder="you@gmail.com" autocomplete="off" autocapitalize="none" inputmode="email"></label><label class="field"><span>App password</span><input class="inp" id="mail-pass" type="password" value="' + esc(MAIL.pass) + '" autocomplete="off"></label>' +
     '<label class="bar" style="flex-wrap:nowrap;align-items:flex-start"><input type="checkbox" style="flex:none;margin-top:3px" data-c="mail-auto"' + (MAIL.auto !== false ? ' checked' : '') + '><span>Look by itself when the app opens and every half hour</span></label>' +
     '<div class="row-btns"><button class="btn ink" data-a="mail-save">' + (MAIL.user && MAIL.pass ? 'Save and check now' : 'Turn on') + '</button>' + (MAIL.user || MAIL.pass ? '<button class="btn" data-a="mail-off">Turn off on this device</button>' : '') + '</div>' +
@@ -128,7 +131,7 @@ function mailSettings() {
 }
 if (typeof ACT !== 'undefined') Object.assign(ACT, {
   'mail-save': async () => { const u = ($('mail-user') || {}).value || '', p = ($('mail-pass') || {}).value || ''; if (!/^\S+@\S+\.\S+$/.test(u.trim())) return toast('Type your Gmail address'); if (p.replace(/\s+/g, '').length < 8) return toast('Paste the app password from your Google account'); MAIL.user = u.trim(); MAIL.pass = p.trim(); await DISK.kvSet('mail', MAIL); MAIL_ST.err = ''; await mailCheck(false); },
-  'mail-off': async () => { MAIL = { user: '', pass: '', auto: true }; MAIL_ST = { last: 0, seen: {}, wait: [], at: 0, err: '' }; await DISK.kvSet('mail', MAIL); mailSave(); render(); toast('Email turned off on this device'); },
+  'mail-off': async () => { MAIL = { user: '', pass: '', auto: true }; MAIL_ST = { last: 0, seen: {}, wait: [], at: 0, err: '', v: MAIL_V }; await DISK.kvSet('mail', MAIL); mailSave(); render(); toast('Email turned off on this device'); },
   'mail-check': () => mailCheck(false),
   'mail-review': () => mailReview(),
   'mail-skip': () => { const n = MAIL_ST.wait.length; for (const w of MAIL_ST.wait) MAIL_ST.seen[mailKey(w)] = 1; MAIL_ST.wait = []; mailSave(); render(); toast(n + (n === 1 ? ' left' : ' left') + ' in your email, not brought in'); },

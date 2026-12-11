@@ -9,12 +9,12 @@ const text = '("TEXT" "PLAIN" ("CHARSET" "UTF-8") NIL NIL "7BIT" 12 1 NIL NIL NI
 const att = (name, body, how) => '("APPLICATION" "PDF" ("NAME" ' + q(name) + ') NIL NIL "BASE64" ' + body.length + ' NIL ("ATTACHMENT" ' + (how === 'noname' ? 'NIL' : '("FILENAME" ' + q(name) + ')') + ') NIL)';
 const big = Buffer.concat([pdf, Buffer.alloc(900000, 0x20)]);      // large enough to need more than one piece
 const msgs = [
-  { uid: 5, parts: [['KP176150.pdf', wrap(pdf)]] },
-  { uid: 6, parts: [['Quote 44812 KS Truck Rental.pdf', wrap(big)], ['logo.png', wrap(Buffer.from('not a pdf'))]] },
+  { uid: 5, parts: [['Parts_Invoice_KP176150.pdf', wrap(pdf)]] },
+  { uid: 6, parts: [['Parts_Invoice_QUOTATION.pdf', wrap(big)], ['logo.png', wrap(Buffer.from('not a pdf'))]] },
   { uid: 7, parts: [['Statement.pdf', wrap(pdf)]] },
   { uid: 8, parts: [['kp-notes.docx', wrap(Buffer.from('words'))]] },
   { uid: 9, parts: [['=?UTF-8?B?' + Buffer.from('KP176151.pdf').toString('base64') + '?=', wrap(pdf), 'noname']] },
-  { uid: 10, parts: [['KP-not-really.pdf', wrap(Buffer.from('this is not a PDF at all'))]] },
+  { uid: 10, parts: [['KP176199.pdf', wrap(Buffer.from('this is not a PDF at all'))]] },
 ];
 const seen = { cmds: [], logins: 0 };
 const server = net.createServer((s) => {
@@ -38,14 +38,14 @@ const server = net.createServer((s) => {
   // the right one (typed with spaces, as Google shows it) finds the three real matches and nothing else
   X.__eval("MAIL.pass = 'abcd abcd abcd abcd'");
   assert.equal(await X.__eval('mailCheck(false)'), 4);
-  assert.deepEqual(X.__eval('MAIL_ST.wait.map((w) => w.name)'), ['KP176150.pdf', 'Quote 44812 KS Truck Rental.pdf', 'KP176151.pdf', 'KP-not-really.pdf']);
-  assert.equal(X.__eval('MAIL_ST.last'), 10); assert.match(X.__eval('mailBanner()'), /4 documents from email are waiting: KP176150, Quote 44812 KS Truck Rental, KP176151 and 1 more/);
+  assert.deepEqual(X.__eval('MAIL_ST.wait.map((w) => w.name)'), ['Parts_Invoice_KP176150.pdf', 'Parts_Invoice_QUOTATION.pdf', 'KP176151.pdf', 'KP176199.pdf']);
+  assert.equal(X.__eval('MAIL_ST.last'), 10); assert.match(X.__eval('mailBanner()'), /4 documents from email are waiting: KP176150, a quote, KP176151 and 1 more/);
   // looking again lists nothing twice
   assert.equal(await X.__eval('mailCheck(true)'), 0); assert.equal(X.__eval('MAIL_ST.wait.length'), 4);
   // review fetches each one whole, in pieces where it is large, and hands only real PDFs to the reader
   X.__eval('importPdfs = async function (files) { globalThis.__files = files.map(function (f) { return { name: f.name, bytes: Array.from(new Uint8Array(f.buf)) }; }); }');
   await X.__eval('mailReview()'); const got = X.__eval('globalThis.__files');
-  assert.deepEqual(got.map((f) => f.name), ['KP176150.pdf', 'Quote 44812 KS Truck Rental.pdf', 'KP176151.pdf']);
+  assert.deepEqual(got.map((f) => f.name), ['Parts_Invoice_KP176150.pdf', 'Parts_Invoice_QUOTATION.pdf', 'KP176151.pdf']);
   assert.ok(Buffer.from(got[0].bytes).equals(pdf), 'the invoice arrives byte for byte'); assert.ok(Buffer.from(got[1].bytes).equals(big), 'a large attachment arrives whole'); assert.ok(Buffer.from(got[2].bytes).equals(pdf));
   assert.ok(seen.cmds.filter((c) => /BODY\.PEEK\[3\]|BODY\.PEEK\[2\]<600000/.test(c)).length >= 1, 'the large one came in more than one piece'); assert.ok(!seen.cmds.some((c) => /logo|BODY\.PEEK\[3\]/.test(c)), 'the picture beside the quote was never fetched');
   assert.equal(X.__eval('MAIL_ST.wait.length'), 0); assert.equal(await X.__eval('mailCheck(true)'), 0, 'what was reviewed is not offered again');
@@ -55,7 +55,7 @@ const server = net.createServer((s) => {
   msgs.push({ uid: 11, parts: [['KP176160.pdf', wrap(pdf)]] });
   assert.equal(await X.__eval('mailCheck(true)'), 1); assert.deepEqual(X.__eval('MAIL_ST.wait.map((w) => w.name)'), ['KP176160.pdf']);
   // names: only those that start with KP or Quote and are PDFs
-  for (const [n, want] of [['KP176150.pdf', true], ['kp176150.PDF', true], ['Quote 1.pdf', true], ['QUOTE-9.pdf', true], ['Re KP176150.pdf', false], ['KP176150.xlsx', false], ['Invoice KP1.pdf', false], ['', false]]) assert.equal(X.__eval('mailWanted(' + JSON.stringify(n) + ')'), want, n);
+  for (const [n, want] of [['Parts_Invoice_KP176161.pdf', true], ['Parts_Invoice_QUOTATION.pdf', true], ['parts invoice kp176161.PDF', true], ['KP176150.pdf', true], ['kp176150.PDF', true], ['Quote 1.pdf', true], ['QUOTE-9.pdf', true], ['Re KP176150.pdf', true], ['Statement.pdf', false], ['Backup plan.pdf', false], ['KP176150.xlsx', false], ['kp-notes.pdf', false], ['Skpd88812.pdf', false], ['', false]]) assert.equal(X.__eval('mailWanted(' + JSON.stringify(n) + ')'), want, n);
   server.close(); X.__eval('HOST.imap.close()');
   console.log('  ok email: sign-in, read-only search, only KP and Quote PDFs listed once, fetched whole and handed to the PDF reader');
   console.log('all passed'); process.exit(0);

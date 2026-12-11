@@ -148,6 +148,7 @@ function learnPdf(plan) {
     if (to !== (f.to || '') || skips !== num(f.skips)) { if (rule || to || skips) DB.put('pdfrule', id, { from: orig, to, skips }); } }
 }
 function planPdf(p, fileName) {
+  if (/quotation/i.test(fileName || '') && p.kind === 'INVOICE' && !p.number) p.kind = 'QUOTE';   // the file is named a quotation and no invoice number was read: it is a quote
   const co = matchCustomer(p), ix = partIndex(), isQuote = p.kind === 'QUOTE';
   const lines = p.lines.map((l) => { const qty = l.ship || l.ord || 1, k = normPn(l.part), sold = (ix.sold.get(k) || []).filter((s) => s.price).map((s) => s.price).sort((a, b) => a - b), usual = sold.length >= 3 ? sold[sold.length >> 1] : 0; return { pn: l.part, desc: l.desc, qty, price: l.unit, total: l.ext, core: l.core, known: ix.byPn.has(k), off: usual && !l.core && l.unit > 0 ? (l.unit - usual) / usual : 0, usual }; });
   for (const l of lines) { l.orig = l.pn; const rule = DB.get(pdfRuleId(l.pn)); if (!rule) continue; if (rule.f.to && normPn(rule.f.to) !== normPn(l.pn)) { l.pn = rule.f.to; l.fixed = true; l.known = ix.byPn.has(normPn(l.pn)); } if (+rule.f.skips >= 2) { l.on = false; l.skipped = true; } }
