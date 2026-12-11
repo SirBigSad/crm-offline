@@ -60,6 +60,8 @@ function swipeOf(rowEl) {
   const fu = rowEl.querySelector('[data-a=fu-done]'); if (fu) return { id: fu.dataset.id, r: ['fu-done', 'Done'], l: ['fu-snooze', 'Tomorrow'] };
   if (rowEl.dataset.a === 'open' && rowEl.dataset.t === 'company') return { id: rowEl.dataset.id, r: ['swipe-log', 'Log'], l: ['swipe-stop', 'Add stop'] };
   if (rowEl.dataset.a === 'open' && rowEl.dataset.t === 'part') return { id: rowEl.dataset.id, r: ['swipe-quote', 'Quote'], l: ['swipe-copy', 'Copy number'] };
+  if (rowEl.dataset.a === 'open' && rowEl.dataset.t === 'invoice') return { id: rowEl.dataset.id, r: ['inv-requote', 'Quote again'], l: ['swipe-copy-no', 'Copy number'] };
+  if (rowEl.dataset.a === 'open' && rowEl.dataset.t === 'quote') return { id: rowEl.dataset.id, r: ['q-send', 'Send'], l: ['q-dup', 'Duplicate'] };
   const need = rowEl.querySelector('[data-a=need][data-t=company]'); if (need) return { id: need.dataset.id, r: ['swipe-log', 'Log'], l: ['swipe-stop', 'Add stop'] };
   return null;
 }

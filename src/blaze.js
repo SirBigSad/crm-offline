@@ -12,6 +12,7 @@ let BZ_PACE = 1;
 const bzWait = (ms) => new Promise((r) => setTimeout(r, ms * BZ_PACE));
 
 async function blazeSignIn() {
+  if (!BZ.on) bzSay('Signing in to Blaze');
   const r = await window.CRMHost.http(blazeOrigin() + '/api/auth/login', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ username: BLAZE.user, password: BLAZE.pass }) });
   const j = r.json || {}, token = j.access_token || j.token || '';
   if (r.status === 0) throw new Error('Blaze could not be reached. ' + (r.text || ''));
@@ -26,6 +27,7 @@ function blazeGet(path, body) { const run = _bzLine.then(() => blazeGetNow(path,
 async function blazeGetNow(path, body) {
   if (!blazeReady()) throw new Error('Blaze is not set up on this device.');
   if (!_bzToken) await blazeSignIn();
+  if (!BZ.on) bzSay(bzStepFor(path, body));
   const ask = (scheme) => window.CRMHost.http(blazeOrigin() + path, body ? { method: 'POST', headers: { authorization: scheme + _bzToken, Accept: 'application/json', 'Content-Type': 'application/json' }, body: JSON.stringify(body) } : { method: 'GET', headers: { authorization: scheme + _bzToken, Accept: 'application/json' } });
   const schemes = BLAZE_AUTH === 'bearer' ? ['Bearer ', ''] : ['', 'Bearer '];
   let r = await ask(schemes[0]);
@@ -208,10 +210,10 @@ function blazeBlock(p, part) {
   if (part === 'prices') return prices();
   const bad = BZ_ERR.get(normPn(f.pn)), head = '<section class="col bz-figs" style="gap:8px">' + (bad && !busy ? errLine('Blaze did not answer: ' + bad, '<button class="btn sm" data-a="blaze-one" data-id="' + p.id + '">Try again</button>') : '');
   let figs;
-  if (!f.bzId) figs = busy ? head + skelFacts(['on hand', 'bin', 'on order', 'net']) + '<div class="muted small">Reading from Blaze</div></section>' : head + '<div class="muted">' + (at < 0 ? 'Blaze does not list this number. Checked ' + esc(ago(-at)) + '.' : blazeReady() ? 'Not read from Blaze yet.' : '') + '</div>' + (blazeReady() ? '<div class="row-btns"><button class="btn sm" data-a="blaze-one" data-id="' + p.id + '">Read from Blaze</button></div>' : '') + '</section>';
+  if (!f.bzId) figs = busy ? head + skelFacts(['on hand', 'bin', 'on order', 'net']) + '<div class="muted small" id="bz-step">' + esc(BZ_STEP || 'Reading from Blaze') + '</div></section>' : head + '<div class="muted">' + (at < 0 ? 'Blaze does not list this number. Checked ' + esc(ago(-at)) + '.' : blazeReady() ? 'Not read from Blaze yet.' : '') + '</div>' + (blazeReady() ? '<div class="row-btns"><button class="btn sm" data-a="blaze-one" data-id="' + p.id + '">Read from Blaze</button></div>' : '') + '</section>';
   else { const old = at > 0 && Date.now() - at > STALE_MS;
-    figs = head + '<div class="stats' + (old ? ' stale' : '') + '">' + fact(String(num(f.bzOn)), 'on hand', null, num(f.bzOn) > 0 ? 'ok' : 'bad') + (f.bzBin ? fact(String(f.bzBin), 'bin') : '') + fact(String(num(f.bzOrd)), 'on order') + (num(f.bzNet) ? fact(money(f.bzNet), 'net') : '') + '</div>' +
-      '<div class="bar"><span class="small grow ' + (old ? 'warn-text' : 'muted') + '">' + esc(busy ? 'Reading from Blaze again' : at > 0 ? 'Blaze, read ' + ago(at) + (old ? '. May be out of date.' : '') : 'Blaze, read on another device') + '</span>' + (blazeReady() ? '<button class="btn sm quiet" data-a="blaze-one" data-id="' + p.id + '">Read again</button>' : '') + '</div></section>'; }
+    figs = head + '<div class="stats' + (busy ? ' loading' : old ? ' stale' : '') + '">' + fact(String(num(f.bzOn)), 'on hand', null, num(f.bzOn) > 0 ? 'ok' : 'bad') + (f.bzBin ? fact(String(f.bzBin), 'bin') : '') + fact(String(num(f.bzOrd)), 'on order') + (num(f.bzNet) ? fact(money(f.bzNet), 'net') : '') + '</div>' +
+      '<div class="bar"><span class="small grow ' + (old ? 'warn-text' : 'muted') + '">' + (busy ? '<span id="bz-step">' + esc(BZ_STEP || 'Reading from Blaze') + '</span>' : '') + esc(busy ? '' : at > 0 ? 'Blaze, read ' + ago(at) + (old ? '. May be out of date.' : '') : 'Blaze, read on another device') + '</span>' + (blazeReady() ? '<button class="btn sm quiet" data-a="blaze-one" data-id="' + p.id + '">Read again</button>' : '') + '</div></section>'; }
   return part === 'figs' ? figs : figs + prices();
 }
 if (typeof DETAIL !== 'undefined') {

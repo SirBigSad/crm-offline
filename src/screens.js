@@ -28,7 +28,7 @@ SCREENS.today = () => {
   const A = agg(), fu = followUps(), due = fu.filter((x) => x.late >= 0).length, late = fu.filter((x) => x.late > 0).length;
   const oq = DB.all('quote').filter((q) => !q.f.status || q.f.status === 'Open'), owed = coresOwed(), needs = needsYou();
   const pins = DB.all('note').filter((n) => n.f.pinned && !n.f.done);
-  return '<h1 class="wide-only">' + esc(dayLabel(today())) + '</h1>' + pinnedTools() + staleSync() + mailBanner() + '<div class="today"><div class="col">' + periodHero() + ticketHtml() +
+  return '<h1 class="wide-only">' + esc(dayLabel(today())) + '</h1>' + pinnedTools() + staleSync() + mailBanner() + setupHtml() + '<div class="today"><div class="col">' + periodHero() + ticketHtml() +
     '<section class="col" style="gap:8px"><div class="bar"><h2 class="grow">Needs you</h2></div>' + listOf(needs.slice(0, S.limit > 120 ? 60 : 8).map(needRow), 'Nothing is waiting on you.', Math.min(needs.length, 60)) + '</section>' + todayInvoices() + '</div>' +
     '<div class="col"><div class="facts">' + fact(String(due), late ? late + ' late, ' + (due - late) + ' due today' : 'follow-ups due', 'go-follow', late ? 'bad' : '') + fact(String(A.monthCount), A.monthCount === 1 ? 'invoice this month' : 'invoices this month', 'go-inv') + fact(String(oq.length), 'open quotes, ' + moneyShort(oq.reduce((s, q) => s + num(q.f.total), 0)), 'go-quotes') + fact(String(owed.length), 'cores owed back', 'go-cores') + '</div>' +
     (pins.length ? '<section class="col" style="gap:8px"><h2>Pinned notes</h2><div class="list">' + pins.map(noteRow).join('') + '</div></section>' : '') + '</div></div>';
@@ -252,11 +252,12 @@ SCREENS.settings = () => {
       '<label class="field"><span>Private repository</span><input class="inp" id="sy-repo" value="' + esc(cfg.repo || '') + '" placeholder="your-name/crm-data" autocomplete="off" autocapitalize="none"></label><label class="field"><span>Access key (a fine-grained token with read and write access to Contents on that one repository)</span><input class="inp" id="sy-token" type="password" value="' + esc(cfg.token || '') + '" autocomplete="off"></label>' +
       '<div class="row-btns"><button class="btn ink" data-a="sync-save">' + (SY ? 'Save and sync now' : 'Turn on sync') + '</button>' + (SY ? '<button class="btn" data-a="sync-off">Turn off on this device</button>' : '') + '</div>') +
     sec('Email', mailSettings()) +
+    sec('Look', '<div class="seg" style="max-width:340px">' + [['', 'Dark'], ['light', 'Light']].map(([v, l]) => '<button class="' + ((theme === 'light' ? 'light' : '') === v ? 'on' : '') + '" data-a="theme" data-v="' + v + '">' + l + '</button>').join('') + '</div>' + lookHtml()) +
+    sec('Bottom bar on the phone', tabsSetting()) +
+    sec('What this app can do', '<div class="muted small">Every feature on one page, with where to find it.</div><div class="row-btns"><button class="btn" data-a="guide">' + ic('book') + 'Everything this app can do</button></div>') +
+    (SET_SEC ? '' : '<div class="group"><span>Advanced: set once, then left alone</span></div>') +
     sec('Route', set('startAddr', 'Where the day starts', 'Shop address') + set('endAddr', 'Where the day ends (leave empty to end where it starts)', '') + '<div class="row-btns"><button class="btn" data-a="route-find">Find these on the map</button><span class="muted small" style="align-self:center">' + (s.startLat !== '' && s.startLat != null ? 'Start position saved.' : 'Start has no map position yet.') + '</span></div>' + set('driver', 'Usual driver on new stops', 'Leave empty if it is you')) +
     sec('Shop', '<div class="two">' + set('shop', 'Shop name') + set('rep', 'Your name on quotes') + '</div>' + '<div class="two">' + set('quoteDays', 'Days a new quote stays good', '30', 'number') + set('goalActive', 'Active customers goal per month', '40', 'number') + '</div>' + set('ecatUrl', 'ECAT web address, for the ECAT buttons on trucks and parts', 'https://')) +
-    sec('Bottom bar on the phone', tabsSetting()) +
-    sec('Look', '<div class="seg" style="max-width:340px">' + [['', 'Dark'], ['light', 'Light']].map(([v, l]) => '<button class="' + ((theme === 'light' ? 'light' : '') === v ? 'on' : '') + '" data-a="theme" data-v="' + v + '">' + l + '</button>').join('') + '</div>' + lookHtml()) +
-    sec('What this app can do', '<div class="muted small">Every feature on one page, with where to find it.</div><div class="row-btns"><button class="btn" data-a="guide">' + ic('book') + 'Everything this app can do</button></div>') +
     sec('Automatic backups', autoBackupHtml()) +
     sec('Lookups in the background', bulkHtml()) +
     sec('App lock', lockHtml()) +
@@ -384,7 +385,7 @@ async function boot() {
   try { const t = localStorage.getItem('theme'); if (t) document.documentElement.dataset.theme = t; } catch (_) {}
   try { DISK = await new IdbDisk('crm-offline').open(); } catch (_) { DISK = new MemDisk(); }
   let dev = await DISK.kvGet('device'); if (!dev) { dev = (isWide() ? 'pc' : 'phone') + '-' + uid().slice(0, 6); await DISK.kvSet('device', dev); }
-  const t0 = performance.now(); DB = new Store(dev, DISK); await DB.load(); journal(DB); await loadUi(); await loadClear(); await loadPolish(); await loadDesk(); await loadNotion(); await loadComfort(); await loadBlaze(); loadPaccar(); loadFinish(); loadMail(); await loadEcatHits(); window.__boot = { load: Math.round(performance.now() - t0), recs: DB.recs.size, loose: DISK.loose };
+  const t0 = performance.now(); DB = new Store(dev, DISK); await DB.load(); journal(DB); await loadUi(); await loadClear(); await loadPolish(); await loadDesk(); await loadNotion(); await loadComfort(); await loadBlaze(); loadPaccar(); loadFinish(); loadMail(); loadFeel(); await loadEcatHits(); window.__boot = { load: Math.round(performance.now() - t0), recs: DB.recs.size, loose: DISK.loose };
   if (!DB.recs.size && !(await DISK.kvGet('started'))) { loadDemo(); await DISK.kvSet('started', 1); }
   tidyDemo(); datelessLogs();
   DB.onChange = (r, local) => { if (local) syncSoon(); else if (typeof noteFresh === 'function') noteFresh(r); if (r.t === 'activity' || r.t === 'note' || r.t === 'invoice' || r.t === 'company' || r.t === 'truck' || r.t === 'line' || (r.t === 'quote' && local)) autoLinkSoon(); if (r.t === 'part') autoLookupSoon(); };

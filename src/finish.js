@@ -95,7 +95,52 @@ if (typeof AFTER_MAIN !== 'undefined') AFTER_MAIN.push(() => { const k = S.q || 
 
 // after a record is drawn: the favourite star, and the first-time line on a part
 function finishAfter() {
-  const d = typeof document !== 'undefined' && $('detail'); if (!d || !S.sel) return; const head = d.querySelector('.rec-head');
+  const d = typeof document !== 'undefined' && $('detail'); if (!d || !S.sel) return; trimActions(); const head = d.querySelector('.rec-head');
   if (head && (S.sel.t === 'company' || S.sel.t === 'part') && !head.querySelector('[data-a=fav]')) { const on = isFav(S.sel.id), edit = head.querySelector('[data-a=edit]'); const html = '<button class="icon-btn fav' + (on ? ' on' : '') + '" data-a="fav" aria-label="' + (on ? 'Remove from favourites' : 'Add to favourites') + '" title="' + (on ? 'Remove from favourites' : 'Add to favourites') + '">' + ic('star') + '</button>'; if (edit) edit.insertAdjacentHTML('beforebegin', html); else head.insertAdjacentHTML('beforeend', html); }
   const col = d.querySelector(':scope > .col'); if (col && S.sel.t === 'part' && !col.querySelector('.tipline')) { const h = tipHtml('part'); if (h && head) head.insertAdjacentHTML('afterend', h); }
 }
+
+// ===== how it feels: fewer choices at once, waiting that explains itself, gestures that mean the same thing everywhere =====
+// ---------- two or three buttons on a record, the rest behind More ----------
+function trimActions() {
+  const bar = typeof document !== 'undefined' && document.querySelector('#detail .row-btns.actions'); if (!bar || bar.classList.contains('trim')) return;
+  const keep = isWide() ? 3 : 2, kids = [...bar.children]; if (kids.length <= keep + 1) return;
+  const main = kids.filter((k) => k.matches('.btn.go, .btn.ink')), rest = kids.filter((k) => !main.includes(k)); [...main, ...rest].slice(0, keep).forEach((k) => k.classList.add('keep'));
+  bar.classList.add('trim'); bar.insertAdjacentHTML('beforeend', '<button class="btn more-acts" data-a="more-acts" aria-expanded="false">More</button>');
+}
+ACT['more-acts'] = (el) => { const bar = el.closest('.actions'); if (!bar) return; const open = bar.classList.toggle('open'); el.textContent = open ? 'Less' : 'More'; el.setAttribute('aria-expanded', String(open)); };
+
+// ---------- getting set up: a short checklist on Today until it is done or put away ----------
+let SETUP_HIDE = false, _pcHas = false;
+function setupSteps() {
+  return [
+    ['data', 'Bring in your data', 'Customers, parts and invoices from the old app or a backup', DB.all('company').length > 0 && !hasDemo(), 'tab:settings'],
+    ['sync', 'Sync phone and PC', 'So both show the same records', !!SY, 'tab:settings'],
+    ['blaze', 'Connect Blaze', 'Stock, bin, net and trade on every part', typeof blazeReady === 'function' && blazeReady(), 'tool:blaze'],
+    ['paccar', 'Save your PACCAR login', 'Warehouse stock and replacements', _pcHas, 'tool:paccar'],
+    ['mail', 'Connect your email', 'Invoices and quotes filed from attachments', mailReady(), 'tab:settings'],
+  ];
+}
+function setupHtml() {
+  if (SETUP_HIDE || typeof HOST === 'undefined' || !HOST) return ''; const steps = setupSteps(), left = steps.filter((s) => !s[3]).length; if (!left) return '';
+  return '<section class="setup"><div class="bar"><h2 class="grow">Finish setting up, ' + (steps.length - left) + ' of ' + steps.length + ' done</h2><button class="btn sm quiet" data-a="setup-hide">Hide</button></div><div class="list">' + steps.map(([id, t, s, done, to]) => '<button class="row' + (done ? ' done' : '') + '" data-a="setup-go" data-v="' + to + '"><span class="tick' + (done ? ' on' : '') + '" aria-hidden="true">' + (done ? ic('check') : '') + '</span><span class="grow"><div class="t">' + t + '</div><div class="s">' + s + '</div></span>' + (done ? '' : ic('next')) + '</button>').join('') + '</div></section>';
+}
+ACT['setup-go'] = (el) => { const [kind, a] = String(el.dataset.v).split(':'); if (kind === 'tool') { go('insights'); S.tool = a; render(); } else go(a); };
+ACT['setup-hide'] = () => { SETUP_HIDE = true; if (DISK) DISK.kvSet('setupHide', 1); renderMain(); };
+
+// ---------- More on the phone: screens with nothing in them that you have not opened lately wait under one row ----------
+let TAB_USE = {};
+const TAB_FULL = { notes: () => DB.all('note').length, cores: () => DB.all('core').length, logins: () => DB.all('login').length, knowledge: () => [...DB.by('misc', 'db').keys()].some((d) => /knowledge/i.test(d)), deals: () => [...DB.by('misc', 'db').keys()].some((d) => /deal/i.test(d)), other: () => [...DB.by('misc', 'db').keys()].some((d) => !/knowledge|deal/i.test(d)) };
+function tabQuiet(id) { if (!TAB_FULL[id] || S.tab === id) return false; if (Date.now() - num(TAB_USE[id]) < 45 * 864e5) return false; try { return !TAB_FULL[id](); } catch (_) { return false; } }
+if (typeof AFTER_MAIN !== 'undefined') AFTER_MAIN.push(() => { if (TAB_FULL[S.tab] && Date.now() - num(TAB_USE[S.tab]) > 3600000) { TAB_USE[S.tab] = Date.now(); if (DISK) DISK.kvSet('tabUse', TAB_USE); } });
+ACT['swipe-copy-no'] = (el) => { const r = DB.get(el.dataset.id); if (r && r.f.number) copyText(r.f.number); };
+ACT['more-all'] = () => { S.f.moreAll = !S.f.moreAll; renderMain(); };
+
+// ---------- waiting that says what it is doing ----------
+let BZ_STEP = '';
+function bzSay(text) { BZ_STEP = text || ''; const el = typeof document !== 'undefined' && document.getElementById && document.getElementById('bz-step'); if (el && text) el.textContent = text; }
+const bzStepFor = (path, body) => /partinquiry/.test(path) ? (body && typeof BLAZE !== 'undefined' && body.customerID === BLAZE.tradeAcct ? 'Reading the trade price' : 'Reading the price for account ' + (body ? body.customerID : '')) : /PCU2/.test(path) ? 'Finding the customer in Blaze' : 'Reading stock from Blaze';
+// how long is left on a long run, from how fast it has gone so far
+function etaText(t0, done, total) { if (!(done >= 5) || !(total > done)) return ''; const min = (total - done) * ((Date.now() - t0) / done) / 60000; return min < 1.5 ? ', about a minute left' : min < 90 ? ', about ' + Math.round(min) + ' min left' : ', about ' + (Math.round(min / 6) / 10) + ' h left'; }
+
+async function loadFeel() { try { SETUP_HIDE = !!(DISK && await DISK.kvGet('setupHide')); TAB_USE = (DISK && await DISK.kvGet('tabUse')) || {}; const pl = typeof paccarLogin === 'function' ? await paccarLogin() : null; _pcHas = !!(pl && pl.user && pl.pass); } catch (_) {} }
