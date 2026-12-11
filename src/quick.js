@@ -65,7 +65,7 @@ function swipeOf(rowEl) {
 }
 function wireQuick() {
   let hold = 0, held = false, sw = null;
-  const rowAt = (target) => { const el = target.closest && target.closest('#main .row, #detail .row'); return el && !target.closest('.grip, input, select, textarea, a') ? el : null; };
+  const rowAt = (target) => { const el = target.closest && target.closest('#main .row, #detail .row, #main table.desk tbody tr'); return el && !target.closest('.grip, input, select, textarea, a') ? el : null; };
   const openable = (rowEl) => rowEl.dataset.a === 'open' ? rowEl : rowEl.querySelector('[data-a=open][data-id]');
   document.addEventListener('pointerdown', (e) => {
     held = false; clearTimeout(hold); const rowEl = rowAt(e.target); if (!rowEl || S.selMode) return; const o = openable(rowEl), x0 = e.clientX, y0 = e.clientY;
