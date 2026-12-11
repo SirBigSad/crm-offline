@@ -45,9 +45,92 @@ function todayHero() {
     '<div class="legend small"><span><span class="dot8 ok"></span>' + esc(name(ym)) + '</span><span><span class="dot8" style="background:var(--faint)"></span>' + esc(name(pm)) + '</span></div></section>';
 }
 // PACCAR warehouses: one bar each, the home warehouse first and in green
-function whBars(list, home) {
+function whBars(list, home, at) {
   const top = Math.max(1, ...list.map((e) => num(e.q)));
-  return '<div class="whs">' + list.map((e) => '<div class="wh' + (home(e) ? ' home' : '') + '"><span class="c">' + esc(e.c + (e.star ? '*' : '')) + '</span><span class="track"><i style="width:' + Math.round(100 * Math.max(0, num(e.q)) / top) + '%"' + (e.q > 0 ? '' : ' hidden') + '></i></span><span class="q">' + (e.q > 0 ? e.q : e.nof ? 'none' : '0') + '</span></div>').join('') + '</div>';
+  return '<div class="whs' + (at ? staleCls(Date.now() - num(at)) : '') + '">' + list.map((e) => '<div class="wh' + (home(e) ? ' home' : '') + '"><span class="c">' + esc(e.c + (e.star ? '*' : '')) + '</span><span class="track"><i style="width:' + Math.round(100 * Math.max(0, num(e.q)) / top) + '%"' + (e.q > 0 ? '' : ' hidden') + '></i></span><span class="q">' + (e.q > 0 ? e.q : e.nof ? 'none' : '0') + '</span></div>').join('') + '</div>';
 }
 // where a record's row of action buttons ends, so stock and warehouse figures can sit straight under it
 function afterActions(html) { const i = html.indexOf('<div class="row-btns actions">'), j = i < 0 ? -1 : html.indexOf('</div>', i); return j < 0 ? html.length : j + 6; }
+
+// ===== the finer points: tabs on a part, the quote's running total, old figures dimmed, sorting the parts list, search by the thumb =====
+const STALE_MS = 24 * 3600000;                      // a Blaze or PACCAR figure older than this is shown dimmed
+const staleCls = (age) => age > STALE_MS && age < Infinity ? ' stale' : '';
+const partTab = () => ['customers', 'history', 'details'].includes(S.rtab) ? S.rtab : 'overview';
+const skelFacts = (labels) => '<div class="stats skel">' + labels.map((l) => '<div class="fact"><b>&nbsp;</b><span>' + esc(l) + '</span></div>').join('') + '</div>';
+
+// ---------- search: in the top bar on a wide screen, docked above the tabs on the phone where a thumb reaches ----------
+const searchBox = () => '<div class="search">' + ic('search') + '<input id="q" type="search" placeholder="Search customers, part numbers, invoices, VINs" value="' + esc(S.q) + '" data-i="q" autocomplete="off"></div>';
+function dockHtml() {
+  if (isWide() || (S.sel && !S.searching)) return '';
+  return '<div id="dock">' + (S.searching || S.q ? searchBox() + '<button class="icon-btn" data-a="search" aria-label="Close search">' + ic('x') + '</button>' : '<button class="dock-btn" data-a="search">' + ic('search') + '<span>Search customers, parts, invoices</span></button>') + '</div>';
+}
+
+// ---------- the parts list: tap a heading to sort, one tap to narrow to what needs a look ----------
+function watchSift(rows, ix) {
+  const wf = S.f.wf || '', gp = (p) => p.f.bzId && typeof blazeGp === 'function' ? blazeGp(p.f) : 0;
+  if (wf === 'in') rows = rows.filter((p) => p.f.bzId && num(p.f.bzOn) > 0);
+  else if (wf === 'out') rows = rows.filter((p) => p.f.bzId && !(num(p.f.bzOn) > 0));
+  else if (wf === 'low') rows = rows.filter((p) => { const g = gp(p); return g && g < GP_LOW; });
+  else if (wf === 'mine') rows = rows.filter((p) => !p.f.bzId);
+  const k = S.f.ws || '', dir = k[0] === '-' ? 1 : -1, key = k.replace('-', '');   // first tap puts the biggest on top
+  const val = { oh: (p) => p.f.bzId ? num(p.f.bzOn) : -1, tr: (p) => { const s = ix.sold.get(normPn(p.f.pn)); return p.f.bzId && num(p.f.bzTrade) ? num(p.f.bzTrade) : s && s[0].price ? s[0].price : num(p.f.price); }, gp }[key];
+  return val ? rows.slice().sort((a, b) => (val(a) - val(b)) * dir) : rows;
+}
+function watchHead(n) {
+  if (!n) return ''; const k = S.f.ws || '', col = (id, label) => '<button class="' + id + (k.replace('-', '') === id ? ' on' : '') + '" data-a="wsort" data-v="' + id + '" title="Sort by ' + label.toLowerCase() + '">' + label + (k === id ? ' ▼' : k === '-' + id ? ' ▲' : '') + '</button>';
+  return '<div class="watch-head"><span>Part</span>' + col('oh', 'On hand') + col('tr', 'Price') + col('gp', 'GP') + '</div>';
+}
+function watchChips(all) {
+  if (!all || !DB.all('part').some((p) => p.f.bzId)) return '';
+  return '<div class="chips scroll">' + chip('wf', '', 'All') + chip('wf', 'in', 'In stock') + chip('wf', 'out', 'Out of stock') + chip('wf', 'low', 'Low GP') + chip('wf', 'mine', 'Not in Blaze') + '</div>';
+}
+ACT.wsort = (el) => { const v = el.dataset.v, cur = S.f.ws || ''; S.f.ws = cur === v ? '-' + v : cur === '-' + v ? '' : v; S.limit = 120; renderMain(); saveUi(); };
+ACT['swipe-quote'] = (el) => { const p = DB.get(el.dataset.id); if (p && p.f.pn) ACT['quote-part']({ dataset: { pn: p.f.pn } }); };
+ACT['swipe-copy'] = (el) => { const p = DB.get(el.dataset.id); if (p && p.f.pn) copyText(p.f.pn); };
+
+// ---------- a quote: the total and margin lead, and each line says what is on the shelf and what it makes ----------
+function quoteNums() {
+  const ix = partIndex().byPn; let rev = 0, gp = 0, n = 0, lines = 0, out = 0;
+  for (const l of (SHEET && SHEET.lines) || []) { if (!String(l.pn || '').trim() && !String(l.desc || '').trim()) continue; lines++; const p = ix.get(normPn(l.pn || '')), q = num(l.qty) || 1, pr = num(l.price); if (p && p.f.bzId && !(num(p.f.bzOn) >= q)) out++; if (!p || !(num(p.f.bzNet) > 0) || !(pr > 0)) continue; n++; rev += pr * q; gp += (pr - num(p.f.bzNet)) * q; }
+  return { total: linesTotal(), rev, gp, n, lines, out };
+}
+function qlHero() {
+  const el = $('ql-hero'); if (!el || !SHEET || !SHEET.lines) return; const q = quoteNums(), m = q.rev > 0 ? q.gp / q.rev : 0;
+  el.innerHTML = heroHtml({ cap: 'Quote total', big: money(q.total), delta: q.n ? (q.gp >= 0 ? '+' : '−') + money(Math.abs(q.gp)) + '<span>' + pct1(m) + ' GP' + (q.n < q.lines ? ' on ' + q.n + ' of ' + q.lines + ' lines' : '') + '</span>' : '', tone: q.n ? (m < GP_LOW ? 'down' : 'up') : '',
+    note: q.lines ? q.lines + (q.lines === 1 ? ' line' : ' lines') + (q.out ? ', ' + q.out + (q.out === 1 ? ' is short on the shelf' : ' are short on the shelf') : '') : '' });
+}
+function qlMetaHtml(l) {
+  const pn = String(l.pn || '').trim(), p = pn ? partIndex().byPn.get(normPn(pn)) : null; if (!p || !p.f.bzId) return '';
+  const on = num(p.f.bzOn), need = num(l.qty) || 1, net = num(p.f.bzNet), pr = num(l.price), bin = p.f.bzBin ? String(p.f.bzBin).split(',')[0] : '';
+  return '<div class="qmeta"><span class="pill ' + (on >= need ? 'ok' : on > 0 ? 'warn' : 'bad') + '">' + (on > 0 ? on + ' on hand' + (bin ? ', ' + esc(bin) : '') : 'None on hand') + '</span>' + (net > 0 && pr > 0 ? gpPill((pr - net) / pr) || '<span class="pill bad">' + pct1((pr - net) / pr) + '</span>' : '') + '</div>';
+}
+// one place that brings the quote's figures up to date after anything on it changes
+function qlSum() {
+  const t = $('ql-total'); if (t) t.textContent = money(linesTotal()); const g = $('ql-gp'); if (g) g.textContent = quoteGpText(); qlHero();
+  const box = $('ql'); if (!box || !SHEET || !SHEET.lines) return;
+  box.querySelectorAll('.qline').forEach((rowEl, i) => { const l = SHEET.lines[i]; if (!l) return; const html = qlMetaHtml(l), cur = rowEl.querySelector('.qmeta'); if (cur) { if (html) cur.outerHTML = html; else cur.remove(); } else if (html) { const del = rowEl.querySelector('[data-a=ql-del]'); if (del) del.insertAdjacentHTML('afterend', html); } });
+}
+
+// ---------- More, and the jump links at the top of Settings ----------
+const MORE_GROUPS = [['Selling', 'What is owed, quoted and promised', ['follow', 'invoices', 'quotes', 'cores', 'deals']], ['Know-how', 'What you have written down and what the numbers say', ['notes', 'knowledge', 'insights', 'other']], ['This app', 'Sign-ins, set-up and the tools behind it', ['logins', 'settings']]];
+function moreHtml() {
+  const rest = TABS.filter((t) => !PHONE_TABS.includes(t[0])), used = new Set(), c = counts();
+  const rowOf = ([id, label, icon]) => '<button class="row" data-a="go" data-tab="' + id + '">' + (TAB_KIND[id] ? kico(TAB_KIND[id], icon) : '<span class="kico">' + ic(icon) + '</span>') + '<span class="grow"><div class="t">' + label + '</div>' + (MORE_SAYS[id] ? '<div class="s">' + MORE_SAYS[id] + '</div>' : '') + '</span>' + (c[id] ? pill(String(c[id]), 'bad') : '') + ic('next') + '</button>';
+  const groups = MORE_GROUPS.map(([name, , ids]) => { const rows = ids.map((id) => rest.find((t) => t[0] === id)).filter(Boolean); rows.forEach((t) => used.add(t[0])); return rows.length ? '<div class="group"><span>' + name + '</span></div>' + rows.map(rowOf).join('') : ''; }).join('');
+  const left = rest.filter((t) => !used.has(t[0]));
+  return '<div class="list">' + (left.length ? left.map(rowOf).join('') : '') + groups + '</div>';
+}
+const MORE_SAYS = { today: 'Your next stop and what needs you', stops: 'The delivery route for the day', customers: 'Every account, with what they buy', parts: 'Stock, prices and margin', follow: 'Calls and visits you said you would make', invoices: 'What was sold, month by month', quotes: 'Open, won and lost', cores: 'Cores customers still owe back', deals: 'Prices competitors have offered', notes: 'Quick notes, pinned or dated', knowledge: 'Pages of what you know', insights: 'Sales, customers and parts in charts', other: 'Lists brought in from the old app', logins: 'Sign-ins you keep here', settings: 'Your data, sync, Blaze, PACCAR and the look' };
+const SET_BLURB = { 'Your data': 'Bring records in, back them up, or start from samples.', 'Sync between phone and PC': 'Keeps this device and your other one the same.', Route: 'Where the day starts and ends.', Shop: 'Names and defaults that go on quotes.', 'Bottom bar on the phone': 'Choose the four screens you reach most.', Look: 'Dark or light, and how the screens are laid out.', 'Automatic backups': 'A dated copy saved by itself.', 'Lookups in the background': 'Online prices and details fetched while you work.', 'App lock': 'A PIN before the app opens.' };
+
+// ---------- after a record is drawn: slide it in when it is a different record, and flash a figure that changed ----------
+let _lookRec = '', _lookNums = new Map();
+function lookAfter() {
+  const d = typeof document !== 'undefined' && $('detail'); if (!d) return; const id = S.sel ? S.sel.id : '', col = d.querySelector(':scope > .col');
+  if (!col || !id) { _lookRec = ''; return; }
+  const figs = [...d.querySelectorAll('.hero .big, .bz-figs .fact b')], now = new Map(figs.map((el, i) => [i, el.textContent]));
+  if (id !== _lookRec) col.classList.add('enter'); else figs.forEach((el, i) => { if (_lookNums.has(i) && _lookNums.get(i) !== el.textContent) el.classList.add('tick'); });
+  _lookRec = id; _lookNums = now;
+}
+ACT['set-jump'] = (el) => { const h = document.querySelectorAll('#main .set-sec')[+el.dataset.ix]; if (h) { h.classList.remove('closed'); h.scrollIntoView({ block: 'start', behavior: 'smooth' }); } };
+if (typeof AFTER_MAIN !== 'undefined') AFTER_MAIN.push(() => { const jump = typeof document !== 'undefined' && $('set-jump'); if (jump && !jump.childElementCount) jump.innerHTML = [...document.querySelectorAll('#main .set-sec > h2')].map((h, i) => '<button class="chip" data-a="set-jump" data-ix="' + i + '">' + esc(h.childNodes[0].textContent.trim()) + '</button>').join(''); });

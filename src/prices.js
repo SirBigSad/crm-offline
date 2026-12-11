@@ -279,7 +279,7 @@ function pricePanel(p) {
     '<div class="muted small">Checked ' + ago(num(f.at)) + (trend ? ', ' + trend : '') + '. ' + (f.searched != null ? 'A web search for the number turned up ' + f.searched + (f.searched === 1 ? ' shop.' : ' shops.') : f.n ? 'The parts catalogues answered, so no web search was needed.' : '') + (!f.n && num(f.miss) >= 2 ? ' Nobody has listed it two checks running, so it is checked monthly now.' : '') + '</div>' + dealRows(deals) + '</section>';
 }
 const dealRows = (deals) => deals.length ? '<div class="list">' + deals.map(({ m, d }) => row('misc', m.id, (d.who || 'Competitor') + ' deal', m.f.name, '<span class="num">' + money(d.price) + '</span>', '<span class="kico k-quote">' + ic('tag') + '</span>')).join('') + '</div>' : '';
-SECTIONS.part.unshift(pricePanel);
+SECTIONS.part.unshift((p) => partTab() === 'overview' ? pricePanel(p) : '');
 Object.assign(ACT, {
   'price-check': async (el) => { const pn = el.dataset.pn; if (!canFetch()) return toast('Lookups run in the installed phone and PC apps.'); el.disabled = true; el.textContent = 'Searching'; try { const s = await lookupPart(pn, true, (d, t, name) => { el.textContent = d + ' of ' + t + (name ? ', ' + String(name).slice(0, 22) : ''); }); toast(s.n ? (s.confirmed ? 'Found at ' + s.n + (s.n === 1 ? ' shop' : ' shops') + ', middle price ' + money(s.med) : 'Only unconfirmed prices found') : 'No shop listed this exact part'); } catch (e) { oops(e, 'Price check'); } render(); },
   'price-run': (el) => { const scope = el.dataset.scope, pns = lookupQueue(scope, +el.dataset.n || 0); if (!pns.length) return toast(scope === 'new' ? 'No new parts are waiting' : 'Everything in that group was checked in the last week'); priceRun(pns, scope); renderMain(); },

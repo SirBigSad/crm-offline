@@ -80,7 +80,7 @@ function researchPanel(p) {
     ((w.specs || []).length ? kv(w.specs.map(([k, v]) => [k, v])) : '') +
     '<div class="muted small">Read from shop pages when the part was last looked up. Check before you rely on it.</div></section>';
 }
-SECTIONS.part.splice(1, 0, researchPanel);
+SECTIONS.part.splice(1, 0, (p) => partTab() === 'overview' ? researchPanel(p) : '');
 // on a truck: parts in your list that shops say fit this model
 SECTIONS.truck.push((t) => {
   const model = [t.f.make, t.f.model].filter(Boolean).join(' ').toLowerCase().replace(/\s+/g, ' '); if (!model) return '';

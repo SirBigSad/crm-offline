@@ -631,3 +631,51 @@ table.desk thead th { background: var(--bg); border-bottom-color: var(--line); }
 table.desk tbody tr:nth-child(even) { background: none; } table.desk td { font-weight: 600; } table.desk td b { font-weight: 700; }
 table.desk td.oh-ok { color: var(--ok); } table.desk td.oh-bad { color: var(--bad); }
 html.desk #status { background: var(--surface); }
+
+/* ================= the finer points ================= */
+/* old figures step back, so a fresh number and a stale one never look the same */
+.stale { opacity: .5; } .stats.stale .fact span, .stale .c { opacity: 1; } .warn-text { color: var(--warn); }
+/* placeholders while Blaze is answering: the boxes are already where the numbers will land */
+.skel .fact b { display: block; width: 56px; border-radius: 4px; background: linear-gradient(90deg, var(--sunk) 25%, var(--line) 50%, var(--sunk) 75%); background-size: 200% 100%; animation: skel 1.2s linear infinite; color: transparent; }
+@keyframes skel { from { background-position: 200% 0; } to { background-position: -200% 0; } }
+/* a record slides in when it is a different record; a figure that changed flashes once */
+#detail > .col.enter { animation: rec-in .18s ease-out; }
+@keyframes rec-in { from { opacity: 0; transform: translateY(8px); } to { opacity: 1; transform: none; } }
+.tick { animation: tick .9s ease-out; }
+@keyframes tick { from { color: var(--steel); } to { color: inherit; } }
+.sheet { animation: sheet-in .2s ease-out; }
+@keyframes sheet-in { from { opacity: 0; transform: translateY(16px); } to { opacity: 1; transform: none; } }
+.btn:active, .chip:active, .tab:active, .dock-btn:active { transform: scale(.97); } .btn, .chip, .tab, .dock-btn { transition: transform .08s, background-color .12s, filter .12s; }
+.row { transition: background-color .12s; }
+@media (prefers-reduced-motion: reduce) { #detail > .col.enter, .tick, .sheet, .skel .fact b { animation: none; } .btn, .chip, .tab, .dock-btn { transition: none; } }
+/* search by the thumb on the phone */
+#dock { grid-area: dock; display: flex; gap: 8px; align-items: center; padding: 8px 12px; background: var(--surface); border-top: 1px solid var(--line); }
+#dock .search { display: flex; max-width: none; } #dock .search input { height: 44px; }
+.dock-btn { flex: 1; display: flex; align-items: center; gap: 10px; height: 44px; padding: 0 14px; border-radius: var(--r); background: var(--sunk); color: var(--muted); font-weight: 500; text-align: left; min-width: 0; } .dock-btn span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; } .dock-btn svg { flex: none; }
+@media (max-width: 899px) {
+  #app { grid-template-rows: auto auto minmax(0, 1fr) auto auto; grid-template-areas: "top" "jobs" "work" "dock" "tabs"; }
+  #top:not(.in-rec) > [data-a=search], #top.searching > [data-a=search] { display: none; }
+  #top.searching h1, #top.searching .sync { display: revert; }
+  #app:has(#dock) #tabs { border-top: 0; } #main { padding-bottom: 24px; }
+}
+/* the parts list: headings that sort */
+.watch-head button { color: inherit; font: inherit; padding: 6px 0; margin: -6px 0; white-space: nowrap; } .watch-head button.on { color: var(--ink); font-weight: 700; }
+/* a quote line's stock and margin */
+.qline .qmeta { grid-column: 1 / -1; display: flex; gap: 6px; flex-wrap: wrap; margin-top: -2px; } .qline .hint { color: var(--muted); }
+#ql-hero .hero .big { font-size: 32px; } #ql-hero:empty { display: none; }
+.pill.warn { background: var(--warn-bg); color: var(--warn); }
+/* PC: the parts table stays up with the picked part beside it */
+html.desk #work.has-detail.keep { grid-template-columns: minmax(0, 1fr) 6px minmax(380px, 440px); } html.desk #work.keep #main > .col { max-width: none; }
+html.desk #work.keep .desk-wrap { overflow-x: auto; } table.desk tbody tr.on { background: var(--steel-bg); box-shadow: inset 2px 0 0 var(--go); } html.desk table.desk tbody tr.on:hover { background: var(--steel-bg); }
+/* Settings: jump links, and a line under each heading saying what it is for */
+.chips.scroll, #set-jump { flex-wrap: nowrap; overflow-x: auto; scrollbar-width: none; } .chips.scroll::-webkit-scrollbar, #set-jump::-webkit-scrollbar { display: none; } .chips.scroll .chip, #set-jump .chip { flex: none; }
+#set-jump .chip { min-height: 32px; font-size: 13px; padding: 0 10px; }
+@media (max-width: 899px) { .rtabs { gap: 14px; } }
+#ql-hero:not(:empty) ~ .field #ql-gp { display: none; }
+html.desk #work.keep table.desk .opt { display: none; }
+table.desk img.thumb { width: 22px; height: 22px; border-radius: 4px; vertical-align: middle; margin-right: 8px; }
+.bz-figs .bar { gap: 8px; }
+/* Light, tuned: softer ground, firmer lines, chips that hold their own on white */
+:root[data-theme="light"] { --bg: #F3F5F8; --sunk: #E6EAF0; --line: #D5DCE6; --muted: #4F5B6E; --faint: #677386; --ok: #0B7A57; --ok-bg: #D6F0E5; --bad: #B4233A; --bad-bg: #FADDE2; --warn: #855600; --warn-bg: #F4E6C6; --bar: #9DB9F2; }
+:root[data-theme="light"] .row.on, :root[data-theme="light"] table.desk tbody tr.on { background: var(--steel-bg); } :root[data-theme="light"] .btn:hover { filter: brightness(.96); }
+:root[data-theme="light"] #rail, :root[data-theme="light"] #tabs, :root[data-theme="light"] #dock { background: var(--surface); }

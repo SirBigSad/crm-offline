@@ -46,7 +46,7 @@ function quickItems(r) {
 function quickMenu(t, id) { const r = DB.get(id); if (!r) return false; const items = quickItems(r); if (!items) return false; sheet(titleOf(r), '<div class="tiles">' + items + '<button class="tile" data-a="qm-open" data-t="' + r.t + '" data-id="' + r.id + '">' + ic('next') + 'Open</button></div>'); return true; }
 Object.assign(ACT, {
   'qm-open': (el) => { closeSheet(); openRec(el.dataset.t, el.dataset.id); },
-  'qm-quote-part': (el) => { closeSheet(); const co = S.sel && S.sel.t === 'company' ? S.sel.id : ''; quoteSheet(null, { company: co, lines: [{ pn: el.dataset.pn, qty: 1 }] }); for (let i = 0; i < SHEET.lines.length; i++) fillLine(i); $('ql').innerHTML = linesHtml(); $('ql-total').textContent = money(linesTotal()); },
+  'qm-quote-part': (el) => { closeSheet(); const co = S.sel && S.sel.t === 'company' ? S.sel.id : ''; quoteSheet(null, { company: co, lines: [{ pn: el.dataset.pn, qty: 1 }] }); for (let i = 0; i < SHEET.lines.length; i++) fillLine(i); $('ql').innerHTML = linesHtml(); qlSum(); },
   'qm-price': (el) => { closeSheet(); openRec('part', el.dataset.id); const btn = document.querySelector('#detail [data-a=price-check]'); if (btn) btn.click(); },
   'sheet-close-soon': () => { setTimeout(closeSheet, 50); },
   'swipe-log': (el) => logSheet({ company: el.dataset.id }),
@@ -59,6 +59,7 @@ function swipeOf(rowEl) {
   if (rowEl.matches('.stop')) return { id: rowEl.dataset.stop, r: ['stop-toggle', 'Delivered'], l: ['stop-brief', 'Brief'] };
   const fu = rowEl.querySelector('[data-a=fu-done]'); if (fu) return { id: fu.dataset.id, r: ['fu-done', 'Done'], l: ['fu-snooze', 'Tomorrow'] };
   if (rowEl.dataset.a === 'open' && rowEl.dataset.t === 'company') return { id: rowEl.dataset.id, r: ['swipe-log', 'Log'], l: ['swipe-stop', 'Add stop'] };
+  if (rowEl.dataset.a === 'open' && rowEl.dataset.t === 'part') return { id: rowEl.dataset.id, r: ['swipe-quote', 'Quote'], l: ['swipe-copy', 'Copy number'] };
   const need = rowEl.querySelector('[data-a=need][data-t=company]'); if (need) return { id: need.dataset.id, r: ['swipe-log', 'Log'], l: ['swipe-stop', 'Add stop'] };
   return null;
 }
@@ -76,7 +77,7 @@ function wireQuick() {
     const dx = e.clientX - sw.x0, dy = e.clientY - sw.y0; if (!sw.live) { if (Math.abs(dy) > 10 && Math.abs(dy) > Math.abs(dx)) { sw = null; clearTimeout(hold); return; } if (Math.abs(dx) < 14) return; sw.live = true; clearTimeout(hold); sw.el.classList.add('swiping'); }
     sw.dx = Math.max(-140, Math.min(140, dx)); sw.el.style.transform = 'translateX(' + sw.dx + 'px)'; sw.el.dataset.sw = sw.dx > 0 ? sw.what.r[1] : sw.what.l[1]; sw.el.classList.toggle('sw-right', sw.dx > 0); sw.el.classList.toggle('sw-go', Math.abs(sw.dx) > 84);
   }, true);
-  const end = () => { clearTimeout(hold); if (!sw) return; const s = sw; sw = null; if (!s.live) return; s.el.style.transform = ''; s.el.classList.remove('swiping', 'sw-right', 'sw-go'); delete s.el.dataset.sw; held = true; setTimeout(() => { held = false; }, 350); if (Math.abs(s.dx) > 84) { const a = s.dx > 0 ? s.what.r[0] : s.what.l[0]; if (ACT[a]) ACT[a]({ dataset: { id: s.what.id } }); } };
+  const end = () => { clearTimeout(hold); if (!sw) return; const s = sw; sw = null; if (!s.live) return; s.el.style.transform = ''; s.el.classList.remove('swiping', 'sw-right', 'sw-go'); delete s.el.dataset.sw; held = true; setTimeout(() => { held = false; }, 350); if (Math.abs(s.dx) > 84) { if (typeof buzz === 'function') buzz(); const a = s.dx > 0 ? s.what.r[0] : s.what.l[0]; if (ACT[a]) ACT[a]({ dataset: { id: s.what.id } }); } };
   document.addEventListener('pointerup', end, true); document.addEventListener('pointercancel', end, true);
   document.addEventListener('click', (e) => { if (held) { held = false; e.stopPropagation(); e.preventDefault(); } }, true);   // the tap that ends a hold or a swipe is not a tap
   document.addEventListener('contextmenu', (e) => { const rowEl = rowAt(e.target), o = rowEl && openable(rowEl); if (o && quickMenu(o.dataset.t, o.dataset.id)) e.preventDefault(); });

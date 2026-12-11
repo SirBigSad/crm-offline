@@ -3,6 +3,7 @@ let LOOK = { size: 1, hc: false, dense: false, zebra: false }, SEEN_BUILD = '';
 const BUILD_NO = '__BUILD__';
 // what changed lately, newest first: shown once after an update
 const WHATS_NEW = [
+  'Polish all round. A part now has tabs (Overview, Customers, History, Details). A quote shows its total and GP at the top, with stock and GP on every line. On the phone, search sits above the bottom bar, parts sort by tapping On hand, Price or GP, and swiping a part right starts a quote. On the PC the parts table stays up with the picked part beside it, and the arrow keys walk the list. Blaze and PACCAR figures over a day old are dimmed.',
   'A new look on every screen: dark, with one typeface and figures in even columns. A part opens on its price with the margin beside it, parts list like a watchlist with on hand, price and margin, Today and each customer open on their headline number, and PACCAR warehouses show as bars. Green is stock or a gain, red is none or a loss, blue is the button to press. Light is still in Settings, Look.',
   'PACCAR lookup can work through many parts: Insights, PACCAR lookup, Look up many parts. Most-sold first, a few seconds apart, with a limit per day, and it stops by itself if sign-in fails.',
   'PACCAR lookup runs by itself on the phone and the PC: save a PACCAR login (Insights, PACCAR lookup) and Look up in PACCAR on a part signs in, types the number, reads the answer and the Exception note, and follows the part to use instead.',

@@ -14,7 +14,7 @@ const DESK = {
     ['Spend/yr', (c) => e(c).spend12 || 0, (c) => e(c).spend12 ? money(e(c).spend12) : '', 'n'],
     ['Phone', (c) => c.f.phone || '', (c) => esc(c.f.phone || '')]] }; },
   parts: () => { const ix = partIndex(), s = (p) => ix.sold.get(normPn(p.f.pn)) || [], on = (p) => { const r = priceRec(p.f.pn); return r && r.f.n && r.f.confirmed ? num(r.f.med) : 0; }; return { t: 'part', cols: [
-    ['Part number', (p) => (p.f.pn || '').toLowerCase(), (p) => '<b class="pn">' + esc(p.f.pn || '') + '</b>'],
+    ['Part number', (p) => (p.f.pn || '').toLowerCase(), (p) => thumbOf(p.id) + '<b class="pn">' + esc(p.f.pn || '') + '</b>'],
     ['Description', (p) => (p.f.desc || '').toLowerCase(), (p) => esc(p.f.desc || ''), 'wide'],
     ['Brand', (p) => (p.f.brand || '').toLowerCase(), (p) => esc(p.f.brand || '')],
     ['Category', (p) => (p.f.category || '').toLowerCase(), (p) => p.f.category ? catDot(p.f.category) : ''],
@@ -43,14 +43,17 @@ const DESK = {
     ['Lines', (q) => (q.f.lines || []).length, (q) => String((q.f.lines || []).length || ''), 'n'],
     ['Total', (q) => num(q.f.total), (q) => money(q.f.total), 'n']] }),
 };
-const deskFull = () => deskOk() && !!DESK[S.tab] && !S.sel && !S.selMode && !S.q;
+// on a wide screen the parts table stays up with the picked part in a panel beside it
+const deskKeep = () => deskOk() && S.tab === 'parts' && !!S.sel && S.sel.t === 'part' && !S.stack.length && !S.selMode && !S.q && window.innerWidth >= 1180;
+const KEEP_HIDE = new Set(['Brand', 'Category', 'Bin', 'Last sold', 'Times sold', 'Last price', 'Online']);   // columns that step aside while the panel is open
+const deskFull = () => deskOk() && !!DESK[S.tab] && (!S.sel || deskKeep()) && !S.selMode && !S.q;
 // the table for the screen's rows, in the order the screen gave unless a column heading was clicked
 function deskTable(tab, rows) {
   if (!deskFull() || tab !== S.tab || !rows.length) return ''; const d = DESK[tab](), key = S.f['ts_' + tab] || '', ix = key ? Math.abs(+key) - 1 : -1, dir = key && +key < 0 ? -1 : 1;
   if (ix >= 0 && d.cols[ix]) { const v = d.cols[ix][1]; rows = rows.slice().sort((a, b) => { const x = v(a), y = v(b); return (x < y ? -1 : x > y ? 1 : 0) * dir; }); }
   const shown = rows.slice(0, S.limit), tw = S.f['tw_' + tab] || {}, ti = d.cols.findIndex((c) => c[0] === 'Total'), sum = ti >= 0 ? rows.reduce((s, r) => s + num(d.cols[ti][1](r)), 0) : 0;
-  return '<div class="desk-wrap"><table class="desk"><thead><tr>' + d.cols.map(([h, , , cls], i) => '<th class="' + (cls || '') + (i === ix ? ' sorted' : '') + '"' + (tw[i] ? ' style="width:' + (+tw[i] || 0) + 'px"' : '') + '><i class="rz" data-rz="' + tab + ':' + i + '" title="Drag to resize. Double-click to reset."></i><button data-a="tsort" data-tab="' + tab + '" data-ix="' + (i + 1) + '" title="Sort by ' + esc(h.toLowerCase()) + '">' + esc(h) + (i === ix ? '<span aria-hidden="true">' + (dir > 0 ? ' ▲' : ' ▼') + '</span>' : '') + '</button></th>').join('') + '</tr></thead><tbody>' +
-    shown.map((r) => '<tr data-a="open" data-t="' + d.t + '" data-id="' + r.id + '" tabindex="0">' + d.cols.map(([, , html, cls]) => '<td class="' + (cls || '') + '">' + html(r) + '</td>').join('') + '</tr>').join('') + '</tbody></table></div>' +
+  return '<div class="desk-wrap"><table class="desk"><thead><tr>' + d.cols.map(([h, , , cls], i) => '<th class="' + (cls || '') + (i === ix ? ' sorted' : '') + (KEEP_HIDE.has(h) ? ' opt' : '') + '"' + (tw[i] ? ' style="width:' + (+tw[i] || 0) + 'px"' : '') + '><i class="rz" data-rz="' + tab + ':' + i + '" title="Drag to resize. Double-click to reset."></i><button data-a="tsort" data-tab="' + tab + '" data-ix="' + (i + 1) + '" title="Sort by ' + esc(h.toLowerCase()) + '">' + esc(h) + (i === ix ? '<span aria-hidden="true">' + (dir > 0 ? ' ▲' : ' ▼') + '</span>' : '') + '</button></th>').join('') + '</tr></thead><tbody>' +
+    shown.map((r) => '<tr' + (S.sel && S.sel.id === r.id ? ' class="on"' : '') + ' data-a="open" data-t="' + d.t + '" data-id="' + r.id + '" tabindex="0">' + d.cols.map(([h, , html, cls]) => '<td class="' + (cls || '') + (KEEP_HIDE.has(h) ? ' opt' : '') + '">' + html(r) + '</td>').join('') + '</tr>').join('') + '</tbody></table></div>' +
     (rows.length > shown.length ? '<button class="more" data-a="more">Show more (' + (rows.length - shown.length) + ' left)</button>' : '') + '<div class="muted small">' + rows.length + (rows.length === 1 ? ' row' : ' rows') + (ti >= 0 ? ', ' + money(sum) + ' in all' : '') + '. Click a heading to sort, a row to open it, or right-click a row for its menu.</div>';
 }
 Object.assign(ACT, {
@@ -65,7 +68,8 @@ function deskAfter() {
   document.documentElement.classList.toggle('desk', deskOk());
   if (!deskOk()) return;
   const head = document.querySelector('#detail .rec-head'); if (head && S.sel && !head.querySelector('[data-a=close-rec]')) head.insertAdjacentHTML('beforeend', '<button class="icon-btn" data-a="close-rec" aria-label="Close" title="Close (Esc)">' + ic('x') + '</button>');
-  const w = $('work'); if (w && S.sel && DESK_SPLIT) w.style.gridTemplateColumns = DESK_SPLIT + 'px 6px minmax(0, 1fr)';
+  const w = $('work'); if (w && S.sel && DESK_SPLIT && !deskKeep()) w.style.gridTemplateColumns = DESK_SPLIT + 'px 6px minmax(0, 1fr)';
+  if (deskKeep() && !SHEET && (!document.activeElement || document.activeElement === document.body)) { const tr = document.querySelector('table.desk tr.on'); if (tr) tr.focus({ preventScroll: true }); }
   let bar = $('status'); if (!bar) { bar = document.createElement('footer'); bar.id = 'status'; $('app').appendChild(bar); }
   const n = (t) => DB.all(t).length, [sc, st] = syncChip();
   bar.innerHTML = '<span>' + [n('company') + ' customers', n('part') + ' parts', n('invoice') + ' invoices', n('quote') + ' quotes'].join('</span><span>') + '</span><span class="grow"></span><span>Press ? for shortcuts</span><button data-a="sync" class="st-sync ' + sc + '">' + esc(st) + '</button><span>Build __BUILD__</span>';
@@ -84,7 +88,8 @@ function wireDesk() {
   document.addEventListener('keydown', (e) => { if (e.key === 'Escape' && !SHEET && !S.q && S.sel && deskOk() && !(typeof CAM !== 'undefined' && CAM) && !/INPUT|TEXTAREA|SELECT/.test(e.target.tagName)) ACT['close-rec'](); }, true);
   document.addEventListener('keydown', (e) => {
     const tr = e.target.closest && e.target.closest('table.desk tr[data-a=open]'); if (!tr) return;
-    if (e.key === 'Enter') { e.preventDefault(); tr.click(); } else if (e.key === 'ArrowDown' && tr.nextElementSibling) { e.preventDefault(); tr.nextElementSibling.focus(); } else if (e.key === 'ArrowUp' && tr.previousElementSibling) { e.preventDefault(); tr.previousElementSibling.focus(); }
+    const hop = (to) => { e.preventDefault(); to.focus(); if (deskKeep() && to.dataset.id) { S.sel = { t: to.dataset.t, id: to.dataset.id }; S.rtab = RTABS.get(to.dataset.id) || 'overview'; for (const x of to.parentNode.querySelectorAll('tr.on')) x.classList.remove('on'); to.classList.add('on'); renderDetail(); } };   // with the panel open the arrows walk the table and the panel follows
+    if (e.key === 'Enter') { e.preventDefault(); tr.click(); } else if (e.key === 'ArrowDown' && tr.nextElementSibling) hop(tr.nextElementSibling); else if (e.key === 'ArrowUp' && tr.previousElementSibling) hop(tr.previousElementSibling);
   });
   if (typeof matchMedia !== 'undefined') matchMedia('(min-width: 900px)').addEventListener('change', () => render());
 }

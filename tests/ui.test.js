@@ -59,7 +59,7 @@ const url = 'file://' + path.join(__dirname, '../dist/index.html'), shots = proc
     if (name === 'pc') assert.ok(await p.$('#list img.thumb'));
     // the scanner opens the camera and closes again
     await p.click('#top [data-a=scan]'); await p.waitForSelector('#cam video'); assert.match(await p.textContent('#cam'), /Scan a part label/); await p.keyboard.press('Escape'); assert.equal(await p.$('#cam'), null);
-    if (name === 'phone') { await p.click('[data-a=back]'); await p.click('[data-a=search]'); }
+    if (name === 'phone') { await p.click('[data-a=back]'); await p.click('[data-a=search]:visible'); }
     await p.fill('#q', 'k093'); await p.waitForSelector('#main .row'); assert.match(await p.textContent('#main .row .t'), /K093-1215/); await p.fill('#q', '');
     // smart links: a note that names a customer and a part links to both, and files itself under the customer
     const backIfPhone = async () => { if (name === 'phone' && await p.$('[data-a=back]')) await p.click('[data-a=back]'); };

@@ -81,23 +81,23 @@ function render() {
     '<header id="top" class="' + (S.searching ? 'searching' : '') + (S.sel ? ' in-rec' : '') + '">' +
       (S.sel && !isWide() ? '<button class="icon-btn back" data-a="back" aria-label="Back">' + ic('back') + '</button>' : '') +
       '<h1 class="narrow-only grow">' + esc(S.sel && !isWide() ? TYPE_LABEL[S.sel.t] || '' : titleFor()) + '</h1>' +
-      '<div class="search">' + ic('search') + '<input id="q" type="search" placeholder="Search customers, part numbers, invoices, VINs" value="' + esc(S.q) + '" data-i="q" autocomplete="off"></div>' +
+      (isWide() ? searchBox() : '') +
       '<button class="icon-btn narrow-only" data-a="search" aria-label="Search">' + ic(S.searching ? 'x' : 'search') + '</button>' +
       '<button class="icon-btn" data-a="scan" aria-label="Scan with the camera" title="Scan a label, barcode or VIN">' + ic('cam') + '</button>' +
       '<span class="grow wide-only"></span><button class="btn go wide-only" data-a="add">' + ic('plus') + 'Add</button>' +
       '<button class="sync ' + sc + '" data-a="sync" title="Sync status">' + esc(st) + '</button></header><div id="jobs"' + (JOBS.size ? '' : ' hidden') + '>' + jobsHtml() + '</div>' +
-    '<div id="work" class="' + (solo && !S.sel ? 'solo' : '') + (S.sel ? ' has-detail' : '') + '"><main id="main" data-key="' + esc(S.tab + '|' + S.q) + '"></main>' + (solo && !S.sel ? '' : (S.sel && deskOk() ? '<div id="split" title="Drag to resize. Double-click to reset."></div>' : '') + '<aside id="detail"></aside>') + '</div>' +
-    '<nav id="tabs">' + PHONE_TABS.map((id) => { if (id === 'ADD') return '<button class="tab add" data-a="add" aria-label="Add"><span>' + ic('plus') + '</span></button>'; const t = id === 'more' ? ['more', 'More', 'more'] : TABS.find((x) => x[0] === id); const on = id === 'more' ? !PHONE_TABS.includes(S.tab) : S.tab === id; return '<button class="tab' + (on ? ' on' : '') + '" data-a="go" data-tab="' + id + '">' + ic(t[2]) + t[1] + (c[id] ? '<span class="count">' + c[id] + '</span>' : '') + '</button>'; }).join('') + '</nav>';
+    '<div id="work" class="' + (solo && !S.sel ? 'solo' : '') + (S.sel ? ' has-detail' : '') + (typeof deskKeep === 'function' && deskKeep() ? ' keep' : '') + '"><main id="main" data-key="' + esc(S.tab + '|' + S.q) + '"></main>' + (solo && !S.sel ? '' : (S.sel && deskOk() ? '<div id="split" title="Drag to resize. Double-click to reset."></div>' : '') + '<aside id="detail"></aside>') + '</div>' +
+    dockHtml() + '<nav id="tabs">' + PHONE_TABS.map((id) => { if (id === 'ADD') return '<button class="tab add" data-a="add" aria-label="Add"><span>' + ic('plus') + '</span></button>'; const t = id === 'more' ? ['more', 'More', 'more'] : TABS.find((x) => x[0] === id); const on = id === 'more' ? !PHONE_TABS.includes(S.tab) : S.tab === id; return '<button class="tab' + (on ? ' on' : '') + '" data-a="go" data-tab="' + id + '">' + ic(t[2]) + t[1] + (c[id] ? '<span class="count">' + c[id] + '</span>' : '') + '</button>'; }).join('') + '</nav>';
   renderMain(); renderDetail(); deskAfter(); comfortAfter();
   if (keep) $('main').scrollTop = keep;
-  if (refocus) { const q = $('q'); q.focus(); q.setSelectionRange(q.value.length, q.value.length); }
+  if (refocus) { const q = $('q'); if (q) { q.focus(); q.setSelectionRange(q.value.length, q.value.length); } }
 }
 function renderMain() { const el = $('main'); if (!el) return; el.innerHTML = '<div class="col">' + (hasDemo() && S.tab !== 'settings' ? '<div class="banner">These are made-up sample records.<button class="btn sm" data-a="go" data-tab="settings">Bring in my data</button></div>' : '') + (S.q ? screenSearch() : (S.recents || (S.searching && !isWide()) ? recentHtml() : '') + (SCREENS[S.tab] || SCREENS.more)()) + '</div>'; for (const fn of AFTER_MAIN) fn(); }
 function renderDetail() {
   const el = $('detail'); if (!el) return;
   const r = S.sel && (S.sel.t === 'day' ? true : DB.get(S.sel.id));
   el.innerHTML = '<div class="col">' + (r && DETAIL[S.sel.t] ? DETAIL[S.sel.t](r) + (SECTIONS[S.sel.t] || []).map((fn) => fn(r)).join('') : '<div class="empty">' + (S.sel ? 'This record was deleted.' : 'Pick something from the list to see it here.') + '</div>') + '</div>';
-  foldSections(); deskAfter(); comfortAfter();
+  foldSections(); deskAfter(); comfortAfter(); lookAfter();
 }
 let _rq = 0; function renderSoon() { if (_rq) return; _rq = requestAnimationFrame(() => { _rq = 0; const a = document.activeElement; if (a && a.closest && a.closest('#main') && /INPUT|TEXTAREA/.test(a.tagName)) { if (!a.value && a.id) { render(); const again = $(a.id); if (again) again.focus(); } else renderDetail(); return; } render(); }); }   // never redraw under someone who is typing
 
@@ -198,8 +198,8 @@ function logSheet(preset) {
 
 // Quote and invoice share one line editor. Typing a part number fills in what it is and what they paid last time.
 function linesHtml() {
-  const L = SHEET.lines;
-  return L.map((l, i) => '<div class="qline"><input data-i="ql" data-ix="' + i + '" data-k="pn" value="' + esc(l.pn) + '" placeholder="Part number" aria-label="Part number" autocapitalize="characters"><input class="d" data-i="ql" data-ix="' + i + '" data-k="desc" value="' + esc(l.desc) + '" placeholder="Description" aria-label="Description"><input data-i="ql" data-ix="' + i + '" data-k="qty" value="' + esc(l.qty) + '" inputmode="decimal" aria-label="Quantity" placeholder="Qty"><input data-i="ql" data-ix="' + i + '" data-k="price" value="' + esc(l.price) + '" inputmode="decimal" aria-label="Unit price" placeholder="Each"><button type="button" class="icon-btn" style="width:36px" data-a="ql-del" data-ix="' + i + '" aria-label="Remove line">' + ic('x') + '</button>' + (l.hint ? '<div class="hint">' + esc(l.hint) + '</div>' : '') + (l.also && l.also.length ? '<div class="hint also"><span>Usually bought with</span>' + l.also.map((b) => '<button type="button" class="chip" data-a="ql-also" data-pn="' + esc(b.pn) + '" title="' + esc(b.desc) + '">' + ic('plus') + esc(b.pn) + '</button>').join('') + '</div>' : '') + '</div>').join('') +
+  const L = SHEET.lines; setTimeout(qlHero, 0);
+  return L.map((l, i) => '<div class="qline"><input data-i="ql" data-ix="' + i + '" data-k="pn" value="' + esc(l.pn) + '" placeholder="Part number" aria-label="Part number" autocapitalize="characters"><input class="d" data-i="ql" data-ix="' + i + '" data-k="desc" value="' + esc(l.desc) + '" placeholder="Description" aria-label="Description"><input data-i="ql" data-ix="' + i + '" data-k="qty" value="' + esc(l.qty) + '" inputmode="decimal" aria-label="Quantity" placeholder="Qty"><input data-i="ql" data-ix="' + i + '" data-k="price" value="' + esc(l.price) + '" inputmode="decimal" aria-label="Unit price" placeholder="Each"><button type="button" class="icon-btn" style="width:36px" data-a="ql-del" data-ix="' + i + '" aria-label="Remove line">' + ic('x') + '</button>' + qlMetaHtml(l) + (l.hint ? '<div class="hint">' + esc(l.hint) + '</div>' : '') + (l.also && l.also.length ? '<div class="hint also"><span>Usually bought with</span>' + l.also.map((b) => '<button type="button" class="chip" data-a="ql-also" data-pn="' + esc(b.pn) + '" title="' + esc(b.desc) + '">' + ic('plus') + esc(b.pn) + '</button>').join('') + '</div>' : '') + '</div>').join('') +
     '<div class="bar"><button type="button" class="btn sm" data-a="ql-add">' + ic('plus') + 'Add a line</button><span class="grow"></span><span class="muted small" id="ql-gp">' + esc(quoteGpText()) + '</span><b class="num" style="font-size:22px" id="ql-total">' + money(linesTotal()) + '</b></div>';
 }
 const linesTotal = () => SHEET.lines.reduce((s, l) => s + (num(l.qty) || (l.pn || l.desc ? 1 : 0)) * num(l.price), 0);
@@ -216,7 +216,7 @@ function fillLine(i) {
   else if (p && p.f.price && (l.price === '' || l.price == null)) { l.price = p.f.price; hints.push('List price'); }
   if (p && p.f.price && num(l.price) && Math.abs(num(p.f.price) - num(l.price)) > 0.005) hints.push('Your list price ' + money(p.f.price));
   const online = priceRec(l.pn); if (online && online.f.n && online.f.confirmed) hints.push('Online middle price ' + money(online.f.med));
-  if (p && num(p.f.cost) > 0 && num(l.price) > 0) hints.push('Margin ' + Math.round((1 - num(p.f.cost) / num(l.price)) * 100) + '% on your cost of ' + money(p.f.cost));
+  if (p && num(p.f.cost) > 0 && num(l.price) > 0) hints.push('GP ' + Math.round((1 - num(p.f.cost) / num(l.price)) * 100) + '% on your cost of ' + money(p.f.cost));
   if (p) blazeLineGp(l, p, hints);
   if (blank && l.price !== '' && l.price != null) l._auto = l.price;
   l.hint = hints.join('. ');
@@ -225,7 +225,7 @@ function fillLine(i) {
 function resolveQuiet() { const v = vals(); const cur = v.company && DB.get(v.company); if (cur) return cur.id; const hit = DB.all('company').find((c) => (c.f.name || '').toLowerCase() === (v.companyName || '').trim().toLowerCase()); return hit ? hit.id : ''; }
 function quoteSheet(id, preset) {
   const r = id ? DB.get(id) : null, f = r ? r.f : (preset || {});
-  sheet(r ? 'Edit quote' : 'New quote', coField(f.company) + '<div class="two">' + field({ k: 'date', label: 'Quoted on', type: 'date' }, (f.date || today()).slice(0, 10)) + field({ k: 'expires', label: 'Good until', type: 'date' }, (f.expires || shiftDate(today(), num(settings().quoteDays) || 30)).slice(0, 10)) + '</div><div class="field"><span>Lines</span><div class="form" id="ql" style="gap:8px"></div></div>' + field({ k: 'notes', label: 'Notes', type: 'textarea' }, f.notes), {
+  sheet(r ? 'Edit quote' : 'New quote', coField(f.company) + '<div id="ql-hero"></div><div class="two">' + field({ k: 'date', label: 'Quoted on', type: 'date' }, (f.date || today()).slice(0, 10)) + field({ k: 'expires', label: 'Good until', type: 'date' }, (f.expires || shiftDate(today(), num(settings().quoteDays) || 30)).slice(0, 10)) + '</div><div class="field"><span>Lines</span><div class="form" id="ql" style="gap:8px"></div></div>' + field({ k: 'notes', label: 'Notes', type: 'textarea' }, f.notes), {
     big: true, lines: (f.lines && f.lines.length ? f.lines : [{}]).map((l) => ({ pn: l.pn || '', desc: l.desc || '', qty: l.qty == null ? 1 : l.qty, price: l.price == null ? '' : l.price })),
     onSave: (v) => {
       const lines = SHEET.lines.filter((l) => l.pn.trim() || l.desc.trim()).map((l) => ({ pn: l.pn.trim(), desc: l.desc.trim(), qty: num(l.qty) || 1, price: num(l.price) }));
