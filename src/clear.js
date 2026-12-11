@@ -41,7 +41,8 @@ ACT.fold = (el) => { const sec = el.closest('section.fold'); if (!sec) return; c
 // ---------- one place for progress on long jobs ----------
 const JOBS = new Map();
 function job(id, text, stop) { if (text) JOBS.set(id, { text, stop: stop || '' }); else JOBS.delete(id); paintJobs(); }
-function jobsHtml() { return [...JOBS].map(([id, j]) => '<div class="job"><span class="spin" aria-hidden="true"></span><span class="grow">' + esc(j.text) + '</span>' + (j.stop ? '<button class="btn sm" data-a="' + j.stop + '">Stop</button>' : '') + '</div>').join(''); }
+function jobsHtml() { const all = [...JOBS.values()]; if (!all.length) return ''; const j = all.find((x) => x.stop) || all[all.length - 1], more = all.length - 1;   // one thin line: the job you can stop, and how many others are running
+  return '<div class="job"><span class="spin" aria-hidden="true"></span><span class="grow">' + esc(j.text) + (more ? '<span class="muted"> and ' + more + ' more</span>' : '') + '</span>' + (j.stop ? '<button class="btn sm" data-a="' + j.stop + '">Stop</button>' : '') + '</div>'; }
 function paintJobs() { const el = $('jobs'); if (el) { const h = jobsHtml(); if (el.innerHTML !== h) el.innerHTML = h; el.hidden = !h; } }
 
 // ---------- the sync status explains itself ----------

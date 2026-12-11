@@ -42,6 +42,7 @@ jobs:
         run: |
           mkdir -p fonts
           curl -fsSL --retry 3 -o fonts/PlusJakartaSans.ttf "https://raw.githubusercontent.com/google/fonts/main/ofl/plusjakartasans/PlusJakartaSans%5Bwght%5D.ttf" || echo "could not fetch the typeface (the app falls back to the phone's own)"
+          curl -fsSL --retry 3 -o fonts/JetBrainsMono.ttf "https://raw.githubusercontent.com/google/fonts/main/ofl/jetbrainsmono/JetBrainsMono%5Bwght%5D.ttf" || echo "could not fetch the part-number typeface (the app falls back to the phone's own fixed-width face)"
           ls -la fonts
       - uses: actions/upload-artifact@v4
         with:

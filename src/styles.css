@@ -705,3 +705,53 @@ button.wh { width: 100%; text-align: left; color: inherit; font: inherit; font-w
 .list > .empty { border: 1px dashed var(--line); border-radius: 10px; }
 /* PC: the table and the panel hold on a narrower window by letting two more columns go */
 @media (max-width: 1179px) { html.desk #work.keep table.desk .opt2 { display: none; } html.desk #work.has-detail.keep { grid-template-columns: minmax(0, 1fr) 6px minmax(340px, 380px); } }
+
+/* ================= one set of rules =================
+   Type: 32 heavy for the one headline figure, 20 heavy for titles, 15 medium for row titles and figures, 13 regular for second lines, 11 medium grey for labels.
+   Space: 4, 8, 12, 16, 24. Depth: well, page, raised, control.
+   Colour: blue is the one main action on a screen and nothing else. White marks what is selected and what can be opened. Green, red and amber each mean one thing. */
+:root { --well: #07090D; --line: rgba(255, 255, 255, .07); --surface: #10151C; --mono: 'JetBrains Mono', ui-monospace, 'SF Mono', Menlo, Consolas, monospace; --steel: var(--ink); --steel-bg: var(--sunk); --focus: #6EA8FF; }
+:root[data-theme="light"] { --well: #E9EDF2; --line: rgba(16, 21, 28, .10); --surface: #FFFFFF; --steel: var(--ink); --steel-bg: var(--sunk); --focus: #1D4FD0; }
+:focus-visible { outline-color: var(--focus); }
+.search input:focus, .field input:focus, .field select:focus, .field textarea:focus, .inp:focus, .qline input:focus { border-color: var(--focus); }
+/* type */
+h1, #top h1, .rec-head h1, html.desk .rec-head h1, html.desk h1 { font-size: 20px; font-weight: 800; letter-spacing: -.01em; }
+h2, html.desk h2 { font-size: 13px; font-weight: 600; color: var(--muted); letter-spacing: 0; } .sheet > header h2 { font-size: 17px; font-weight: 800; color: var(--ink); }
+section.fold > h2, section.fold > .bar > h2 { color: var(--muted); }
+.row .t { font-size: 15px; font-weight: 600; } .row .s { font-size: 13px; font-weight: 400; } .row .r .num, .num { font-weight: 600; }
+.hero .big, html.desk .hero .big { font-size: 32px; letter-spacing: -.02em; } .hero .cap, .fact span, .watch-head, th, .kind { font-size: 11px; font-weight: 600; color: var(--faint); }
+.fact b, .stats .fact b, html.desk .fact b, html.desk .stats .fact b { font-size: 15px; font-weight: 600; } .fact b.warn { color: var(--warn); }
+.btn { font-weight: 600; } .nav, .nav.on, .tab, .chip, .pill, table.desk td, table.desk td b { font-weight: 600; } .rtabs button { font-size: 14px; }
+.ticket .where, html.desk .ticket .where { font-size: 20px; }
+/* part numbers: the one thing on the screen that looks like nothing else */
+.pn, .row .t.pn, table.desk td b.pn { display: inline-block; max-width: 100%; font-family: var(--mono); font-size: 14px; font-weight: 700; letter-spacing: .02em; line-height: 1.35; color: var(--ink); background: var(--sunk); border: 1px solid rgba(255, 255, 255, .16); border-radius: 4px; padding: 1px 7px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; vertical-align: middle; }
+:root[data-theme="light"] .pn { border-color: rgba(16, 21, 28, .22); }
+.rec-head h1 .pn { font-size: 19px; padding: 1px 9px; } .row .t.pn + .s { margin-top: 3px; } button.pn { cursor: pointer; } button.pn:hover { border-color: var(--ink); }
+/* blue is the main action, once */
+.btn.ink, .row-btns:has(.go) .btn.ink { background: var(--sunk); color: var(--ink); }
+.actions:not(:has(.btn.go)) .btn.ink, .sheet footer .btn.go { background: var(--go); color: var(--on-go); }
+.btn.quiet, a.lnk, .hint { color: var(--ink); } a.lnk { text-decoration-color: color-mix(in srgb, var(--ink) 35%, transparent); } .qline .hint { color: var(--muted); }
+.rtabs button.on { border-bottom-color: var(--ink); } .tab.on { color: var(--ink); } .tab:not(.on) { color: var(--faint); }
+.nav.on { background: var(--sunk); } .row.on { background: var(--surface); } table.desk tbody tr.on { background: var(--surface); box-shadow: inset 2px 0 0 var(--ink); } html.desk table.desk tbody tr.on:hover { background: var(--surface); }
+.chip.on { background: var(--ink); color: var(--bg); } .seg button.on { background: var(--surface); color: var(--ink); box-shadow: 0 0 0 1px var(--line); }
+.nav .count, .nav.on .count, .tab .count { background: var(--sunk); color: var(--ink); } .tab .count { background: var(--ink); color: var(--bg); }
+.banner:not(.warn) { background: var(--surface); } .ticket .label { color: var(--faint); } .tipline { border-left-color: var(--faint); }
+.watch-head button.on { color: var(--ink); } .pill.steel { background: var(--sunk); color: var(--muted); }
+/* one thin status line */
+#jobs { background: var(--well); border-bottom: 0; } #jobs .job { background: none; min-height: 28px; padding: 0 16px; font-size: 12px; color: var(--muted); }
+#jobs .job .btn { background: none; color: var(--ink); min-height: 28px; padding: 0 0 0 12px; font-size: 12px; } #jobs .spin { width: 10px; height: 10px; border-width: 1.5px; }
+.sync { font-size: 12px; }
+/* said once: no icon square where every row is the same kind, and the kind is already in the top bar on the phone */
+#detail section .list .row > .kico, #list .row > .kico { display: none; }
+@media (max-width: 899px) { #detail .rec-head .kind { display: none; } }
+/* a bar or a row of tabs with more than fits fades at the edge, so it is plain there is more */
+@media (max-width: 899px) { .actions, .rtabs { -webkit-mask-image: linear-gradient(90deg, #000 calc(100% - 36px), transparent); mask-image: linear-gradient(90deg, #000 calc(100% - 36px), transparent); } .actions { padding-right: 36px; } .rtabs { padding-right: 28px; } }
+/* space */
+#main { padding-left: 16px; padding-right: 16px; } @media (max-width: 899px) { #detail { padding-left: 16px; padding-right: 16px; } #top { padding-left: 16px; padding-right: 16px; } #dock { padding-left: 16px; padding-right: 16px; } }
+.row { min-height: 56px; } html.desk .row { min-height: 44px; } .facts, .stats { gap: 12px; padding: 12px 0; }
+/* Insights and the other tool lists: plain rows, like everything else */
+.tool { background: none; border: 0; border-top: 1px solid var(--line); border-radius: 0; padding: 12px 0; } .tool:hover { background: var(--surface); } .tool b { font-weight: 600; font-size: 15px; } .tool small { font-size: 13px; }
+/* PC Today fills its width */
+@media (min-width: 1200px) { html.desk .today { grid-template-columns: minmax(0, 1.1fr) minmax(0, 1fr); gap: 24px; } } html.desk section:has(> .pace) { max-width: none; } html.desk .pace { height: 140px; }
+.tab.add span, .tab.add span svg { color: var(--on-go); }
+html.desk #work.keep table.desk { table-layout: auto; } html.desk #work.keep table.desk td { white-space: nowrap; }

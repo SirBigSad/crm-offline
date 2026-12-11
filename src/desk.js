@@ -44,8 +44,8 @@ const DESK = {
     ['Total', (q) => num(q.f.total), (q) => money(q.f.total), 'n']] }),
 };
 // on a wide screen the parts table stays up with the picked part in a panel beside it
-const deskKeep = () => deskOk() && S.tab === 'parts' && !!S.sel && S.sel.t === 'part' && !S.stack.length && !S.selMode && !S.q && window.innerWidth >= 1000;
-const KEEP_HIDE = new Set(['Brand', 'Category', 'Bin', 'Last sold', 'Times sold', 'Last price', 'Online']);   // columns that step aside while the panel is open
+const deskKeep = () => deskOk() && !!DESK[S.tab] && !!S.sel && S.sel.t === TAB_TYPE[S.tab] && !S.stack.length && !S.selMode && !S.q && window.innerWidth >= 1000;
+const KEEP_HIDE = new Set(['Brand', 'Category', 'Bin', 'Last sold', 'Times sold', 'Last price', 'Online', 'Health', 'Usual gap', 'Invoices/yr', 'Phone', 'PO', 'Lines', 'Good until']);   // columns that step aside while the panel is open
 const deskFull = () => deskOk() && !!DESK[S.tab] && (!S.sel || deskKeep()) && !S.selMode && !S.q;
 // the table for the screen's rows, in the order the screen gave unless a column heading was clicked
 function deskTable(tab, rows) {
