@@ -17,7 +17,7 @@ function piHeader(text) {
   for (const raw of lines) { const m = PI_INV.exec(raw); if (m) { h.invoice = m[1]; break; } }
   if (!h.invoice) { const m = PI_INV2.exec(text); if (m) h.invoice = m[1]; }
   const mq = PI_QNO.exec(text); if (mq) h.quoteNo = mq[1];
-  if (h.quoteNo || text.toUpperCase().includes('QUOTATION')) h.quote = true;
+  if (text.toUpperCase().includes('QUOTATION') || (h.quoteNo && !h.invoice)) h.quote = true;   // an invoice made from a quote names the quote it came from: that alone does not make it a quote
   for (const raw of lines) { const t = raw.trim().toUpperCase(); if (t.startsWith('CREDIT ON INVOICE') || t.includes('CREDIT MEMO')) h.credit = true; }
   const me = PI_EXP.exec(text); if (me) h.expiry = me[1];
   for (let i = 0; i < lines.length; i++) {
@@ -96,7 +96,7 @@ function coreForReturn(company, l) {
 function parseInvoiceText(text) {
   text = unstamp(text);
   const h = piHeader(text), lines = piLines(text), t = piTotals(text);
-  return Object.assign({ kind: h.quote ? 'QUOTE' : h.credit ? 'CREDIT' : 'INVOICE', number: h.quote ? h.quoteNo : h.invoice, customer: h.customer, acct: h.acct, po: h.po, date: piIso(h.date), expiry: piIso(h.expiry), lines }, t);
+  return Object.assign({ kind: h.quote ? 'QUOTE' : h.credit ? 'CREDIT' : 'INVOICE', number: h.quote ? h.quoteNo : h.invoice, invoice: h.invoice, customer: h.customer, acct: h.acct, po: h.po, date: piIso(h.date), expiry: piIso(h.expiry), lines }, t);
 }
 
 // ---------- PDF -> lines of text ----------
@@ -148,6 +148,7 @@ function learnPdf(plan) {
     if (to !== (f.to || '') || skips !== num(f.skips)) { if (rule || to || skips) DB.put('pdfrule', id, { from: orig, to, skips }); } }
 }
 function planPdf(p, fileName) {
+  { const kp = /kp\d{4,}/i.exec(fileName || ''); if (kp && p.kind === 'QUOTE') { p.kind = 'INVOICE'; p.number = /^kp\d/i.test(p.invoice || '') ? p.invoice : kp[0].toUpperCase(); } }   // the file is named for an invoice number: it is that invoice, whatever quote it mentions
   if (/quotation/i.test(fileName || '') && p.kind === 'INVOICE' && !p.number) p.kind = 'QUOTE';   // the file is named a quotation and no invoice number was read: it is a quote
   const co = matchCustomer(p), ix = partIndex(), isQuote = p.kind === 'QUOTE';
   const lines = p.lines.map((l) => { const qty = l.ship || l.ord || 1, k = normPn(l.part), sold = (ix.sold.get(k) || []).filter((s) => s.price).map((s) => s.price).sort((a, b) => a - b), usual = sold.length >= 3 ? sold[sold.length >> 1] : 0; return { pn: l.part, desc: l.desc, qty, price: l.unit, total: l.ext, core: l.core, known: ix.byPn.has(k), off: usual && !l.core && l.unit > 0 ? (l.unit - usual) / usual : 0, usual }; });

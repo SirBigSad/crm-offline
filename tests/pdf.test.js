@@ -8,6 +8,12 @@ let n = 0; const ok = (name) => console.log('  ok ' + (++n) + ' ' + name);
   inv = X.parseInvoiceText(['Invoice # KP179999', 'Sold To:', 'TEST CUSTOMER', 'Customer Order Number', '1234', 'LOC Part # Description Ord Ship Unit Price Extension', 'BAY01E Z9206002 CONDENSER ASSY (UNPAINTED 1 1 694.97 694.97', '2', 'MS4A2 F37-1022-200 DRYER-RECEIVER W/DYE W/O 1 1 111.60 111.60', 'PACCAR GENUINE AIR SPRINGS - CAB AND SEAT', 'Sub Total 806.57', 'Please Pay 806.57'].join('\n'));
   assert.equal(inv.lines.length, 2); assert.equal(inv.lines[0].desc, 'CONDENSER ASSY (UNPAINTED'); assert.equal(inv.lines[1].desc, 'DRYER-RECEIVER W/DYE W/O PACCAR GENUINE AIR SPRINGS - CAB AND SEAT'); assert.equal(inv.lines[1].loc, 'MS4A2');
   ok('footer small print is dropped, wrapped descriptions join');
+  // an invoice made from a quote names that quote: it is still an invoice, and a file named for a KP number is that invoice even when no invoice number is read
+  { const body = ['Sold To:', 'TEST CUSTOMER', 'Quote Number 0140', 'LOC Part # Description Ord Ship Unit Price Extension', 'MS1A1 5679573CUM BREATHER,CRANKCASE 1 1 45.00 45.00', 'Please Pay 45.00'];
+    let a = X.parseInvoiceText(['Invoice # KP175602'].concat(body).join('\n')); assert.equal(a.kind, 'INVOICE'); assert.equal(a.number, 'KP175602');
+    a = X.parseInvoiceText(body.join('\n')); assert.equal(a.kind, 'QUOTE'); assert.equal(a.number, '0140');
+    X.setDB(new X.Store('k', new X.MemDisk())); const pl = X.planPdf(a, 'Parts_Invoice_KP175602.pdf'); assert.equal(pl.kind, 'INVOICE'); assert.equal(pl.number, 'KP175602');
+    assert.equal(X.planPdf(X.parseInvoiceText(body.join('\n')), 'Parts_Invoice_QUOTATION.pdf').kind, 'QUOTE'); ok('an invoice that mentions a quote stays an invoice'); }
   // 2 layout: pieces far apart on the page stay far apart in the text, rows come out top to bottom
   const txt = X.layoutText([{ s: 'Ship To:', x: 280, y: 700, w: 43 }, { s: 'Sold To:', x: 36, y: 700, w: 43 }, { s: 'ACME', x: 36, y: 688, w: 21.6 }, { s: 'ACME', x: 280, y: 688, w: 21.6 }, { s: 'Invoice #: KP1', x: 36, y: 720, w: 75.6 }]).split('\n');
   assert.match(txt[0], /Invoice #: KP1/); assert.match(txt[1], /Sold To:\s{10,}Ship To:/); assert.match(txt[2], /ACME\s{10,}ACME/); ok('text layout keeps columns apart');
