@@ -1,6 +1,7 @@
 // ===== mail.js — invoices and quotes that arrive by email: Gmail is read (never changed), attachments named KP… or Quote… are fetched and handed to the PDF reader =====
 // The sign-in is a Gmail address and an app password, kept on this device only. The mailbox is opened read-only and messages are only ever peeked at.
 // The dealership's system names them Parts_Invoice_KP176161.pdf and Parts_Invoice_QUOTATION.pdf; a plain KP… or Quote… name counts too.
+const MAIL_BATCH = 25;
 const MAIL_RE = /^(parts[ _-]*invoice|kp[ _-]?\d|quot)|(^|[^a-z0-9])(kp\d{4,}|quotation)(?![a-z])/i, MAIL_V = 3;   // MAIL_V goes up when the rule changes, so mail already looked at is looked at again
 let MAIL = { user: '', pass: '', auto: true }, MAIL_ST = { last: 0, seen: {}, wait: [], at: 0, err: '', v: 0 }, _mailBusy = false;
 const mailReady = () => !!(MAIL.user && MAIL.pass && typeof HOST !== 'undefined' && HOST && HOST.imap);
@@ -57,6 +58,11 @@ function mailParts(bs) {
   return out;
 }
 const mailWanted = (name) => MAIL_RE.test(String(name || '').trim()) && /\.pdf$/i.test(String(name || '').trim());
+// An invoice whose number the app already holds is not offered. Quotes all carry the same file name, so a look back only takes those from the last two weeks.
+const mailKp = (name) => { const m = /kp\d{4,}/i.exec(String(name || '')); return m ? m[0].toUpperCase() : ''; };
+const mailHave = () => { const have = new Set(); try { for (const i of DB.all('invoice')) if (i.f.number) have.add(String(i.f.number).toUpperCase()); } catch (_) {} return have; };
+const mailOld = (w) => { if (mailKp(w.name)) return false; const t = Date.parse(String(w.date || '').replace(/^(\d{1,2})-(\w{3})-(\d{4})/, '$1 $2 $3')); return t > 0 && Date.now() - t > 14 * 864e5; };
+function mailPrune() { const have = mailHave(), n = MAIL_ST.wait.length; MAIL_ST.wait = MAIL_ST.wait.filter((w) => { const gone = have.has(mailKp(w.name)) || mailOld(w); if (gone) MAIL_ST.seen[mailKey(w)] = 1; return !gone; }); return n - MAIL_ST.wait.length; }
 const mailLabel = (name) => { const n = String(name || '').replace(/\.pdf$/i, '').replace(/^parts[ _-]*invoice[ _-]*/i, '').replace(/_/g, ' ').trim(); return /^quotation$/i.test(n) ? 'a quote' : n || 'a document'; };
 
 // ---------- Gmail, read-only ----------
@@ -79,13 +85,13 @@ async function mailCheck(quiet) {
     const q = 'X-GM-RAW ' + imapQuote('has:attachment filename:pdf' + (MAIL_ST.last ? '' : ' newer_than:45d'))   // every PDF; the names are checked here, since Gmail's own name search does not reliably match the start of a name;
     const r = await g.run('UID SEARCH ' + (MAIL_ST.last ? 'UID ' + (MAIL_ST.last + 1) + ':* ' : '') + q), uids = [];
     for (const t of r.data) if (String(t[0]).toUpperCase() === 'SEARCH') for (let i = 1; i < t.length; i++) { const u = parseInt(t[i], 10); if (u > MAIL_ST.last) uids.push(u); }
-    uids.sort((a, b) => a - b); let found = 0;
+    uids.sort((a, b) => a - b); let found = 0; const have = mailHave();
     for (let i = 0; i < uids.length; i += 40) {
       const f = await g.run('UID FETCH ' + uids.slice(i, i + 40).join(',') + ' (UID X-GM-MSGID INTERNALDATE BODYSTRUCTURE)');
       for (const t of f.data) { const m = imapFetch(t); if (!m || !m.UID) continue; const uid = parseInt(m.UID, 10), id = String(m['X-GM-MSGID'] || uid);
-        for (const p of mailParts(m.BODYSTRUCTURE)) { if (!mailWanted(p.name) || p.size > 20 * 1024 * 1024) continue; const w = { uid, id, section: p.section, name: p.name, encoding: p.encoding, size: p.size, date: String(m.INTERNALDATE || '') }; if (MAIL_ST.seen[mailKey(w)] || MAIL_ST.wait.some((x) => mailKey(x) === mailKey(w))) continue; MAIL_ST.wait.push(w); found++; } }
+        for (const p of mailParts(m.BODYSTRUCTURE)) { if (!mailWanted(p.name) || p.size > 20 * 1024 * 1024) continue; const w = { uid, id, section: p.section, name: p.name, encoding: p.encoding, size: p.size, date: String(m.INTERNALDATE || '') }; if (MAIL_ST.seen[mailKey(w)] || MAIL_ST.wait.some((x) => mailKey(x) === mailKey(w))) continue; if (have.has(mailKp(w.name)) || mailOld(w)) { MAIL_ST.seen[mailKey(w)] = 1; continue; } MAIL_ST.wait.push(w); found++; } }
     }
-    if (uids.length) MAIL_ST.last = Math.max(MAIL_ST.last, uids[uids.length - 1]);
+    if (uids.length) MAIL_ST.last = Math.max(MAIL_ST.last, uids[uids.length - 1]); mailPrune();
     MAIL_ST.at = Date.now(); MAIL_ST.err = ''; mailSave(); if (typeof render === 'function') render();
     if (!quiet || found) toast(found ? found + (found === 1 ? ' new document' : ' new documents') + ' from email' : 'No new invoices or quotes in email');
     return found;
@@ -96,8 +102,9 @@ async function mailCheck(quiet) {
 async function mailReview() {
   if (!MAIL_ST.wait.length) return toast('Nothing from email is waiting'); if (_mailBusy) return toast('Email is busy, try again in a moment'); _mailBusy = true; let g = null;
   try {
-    g = await mailOpen(); const files = [], took = [], CH = 600000;
-    for (let k = 0; k < MAIL_ST.wait.length; k++) { const w = MAIL_ST.wait[k]; if (typeof job === 'function') job('mail', 'Fetching ' + w.name + ', ' + (k + 1) + ' of ' + MAIL_ST.wait.length);
+    mailPrune(); if (!MAIL_ST.wait.length) { mailSave(); if (typeof render === 'function') render(); return toast('Everything from email is already in the app'); }
+    g = await mailOpen(); const files = [], took = [], CH = 600000, batch = MAIL_ST.wait.slice(-MAIL_BATCH).reverse();   // the newest first, a sitting at a time
+    for (let k = 0; k < batch.length; k++) { const w = batch[k]; if (typeof job === 'function') job('mail', 'Fetching ' + mailLabel(w.name) + ', ' + (k + 1) + ' of ' + batch.length);
       let body = ''; for (let off = 0; off < Math.max(1, w.size); off += CH) { const f = await g.run('UID FETCH ' + w.uid + ' (BODY.PEEK[' + w.section + ']<' + off + '.' + CH + '>)'); let got = null; for (const t of f.data) { const m = imapFetch(t); if (m) for (const key in m) if (key.indexOf('BODY[') === 0) got = m[key]; } if (typeof got !== 'string' || !got.length) break; body += got; if (got.length < CH) break; }
       const bin = w.encoding === 'BASE64' ? b64ToLatin1(body) : w.encoding === 'QUOTED-PRINTABLE' ? qpToLatin1(body) : body;
       if (bin.slice(0, 5) === '%PDF-') { files.push({ name: w.name, buf: latin1Bytes(bin).buffer }); took.push(w); } else took.push(w);   // not a PDF after all: do not offer it again
@@ -114,14 +121,15 @@ function mailRule() { if (MAIL_ST.v !== MAIL_V) { MAIL_ST.v = MAIL_V; MAIL_ST.la
 function mailSave() { const keys = Object.keys(MAIL_ST.seen); if (keys.length > 4000) { const keep = {}; for (const k of keys.slice(-3000)) keep[k] = 1; MAIL_ST.seen = keep; } if (typeof DISK !== 'undefined' && DISK) DISK.kvSet('mailState', MAIL_ST); }
 async function loadMail() {
   try { const m = DISK && await DISK.kvGet('mail'); if (m && typeof m === 'object') MAIL = Object.assign(MAIL, m); const s = DISK && await DISK.kvGet('mailState'); if (s && typeof s === 'object') MAIL_ST = Object.assign(MAIL_ST, s, { wait: Array.isArray(s.wait) ? s.wait : [], seen: s.seen && typeof s.seen === 'object' ? s.seen : {} }); } catch (_) {}
-  mailRule();   // the rule for which attachments count has changed: go back over the last 45 days (what was already reviewed stays reviewed)
+  mailRule(); if (mailPrune()) mailSave();   // the rule for which attachments count has changed: go back over the last 45 days (what was already reviewed stays reviewed)
   if (typeof document === 'undefined') return;
   // looked at when the app opens and every half hour while it stays open; a look only lists what is new
   const tick = () => { if (mailReady() && MAIL.auto !== false && Date.now() - num(MAIL_ST.at) > 25 * 60000) mailCheck(true); };
   setTimeout(tick, 8000); setInterval(tick, 5 * 60000);
 }
 // the line on Today and Invoices when something from email is waiting
-function mailBanner() { const n = MAIL_ST.wait.length; return n ? '<div class="banner"><span class="grow">' + n + (n === 1 ? ' document' : ' documents') + ' from email ' + (n === 1 ? 'is' : 'are') + ' waiting: ' + esc(MAIL_ST.wait.slice(0, 3).map((w) => mailLabel(w.name)).join(', ')) + (n > 3 ? ' and ' + (n - 3) + ' more' : '') + '</span><button class="btn sm" data-a="mail-review">Review</button><button class="btn sm quiet" data-a="mail-skip">Not these</button></div>' : ''; }
+function mailBanner() { const n = MAIL_ST.wait.length; if (!n) return ''; const inv = MAIL_ST.wait.filter((w) => mailKp(w.name)).length, q = n - inv, parts = [inv ? inv + (inv === 1 ? ' invoice' : ' invoices') : '', q ? q + (q === 1 ? ' quote' : ' quotes') : ''].filter(Boolean).join(' and ');
+  return '<div class="banner mailb"><span class="grow">From email: ' + parts + ' not in the app yet' + (n > MAIL_BATCH ? '. Review takes the newest ' + MAIL_BATCH + ' at a time.' : '') + '</span><button class="btn sm" data-a="mail-review">Review</button><button class="btn sm quiet" data-a="mail-skip">Not these</button></div>'; }
 function mailSettings() {
   const can = typeof HOST !== 'undefined' && HOST && HOST.imap;
   if (!can) return '<div class="muted">Email works in the installed phone and PC apps.</div>';
