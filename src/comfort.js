@@ -3,6 +3,7 @@ let LOOK = { size: 1, hc: false, dense: false, zebra: false }, SEEN_BUILD = '';
 const BUILD_NO = '__BUILD__';
 // what changed lately, newest first: shown once after an update
 const WHATS_NEW = [
+  'Sync is sturdier. When the phone and the PC save at the same moment, the one that lost now builds on the other and carries on instead of stopping with a 409 error. Photos go up several at a time. During a long run of lookups, changes are sent every few minutes, not one after another.',
   'The app moves now. Screens slide in from the side of the tab you tapped, totals count up, a form slides back down and its button turns to a tick when it saves, and a filed or deleted row slides away. The tab you are on has a filled icon. Empty screens have a small drawing. Touch is fainter where you tap a lot and firmer on the bottom bar. Movement can be switched off under Settings, Look.',
   'Quieter. The strip at the top no longer shows for syncing or a long run of lookups (the lookups page still shows progress and Stop). Sync no longer rewrites everything again and again.',
   'An invoice that was made from a quote is no longer filed as a quote. A file named for a KP number is always that invoice.',

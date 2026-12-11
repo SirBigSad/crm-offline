@@ -322,13 +322,15 @@ class Sync {
       }
       this.seeded = true;
       // full-size photos: one file each, uploaded once
-      while (this.blobOut.length) { const id = this.blobOut[0], data = await this.kv.blobGet(id); prog('Uploading photos, ' + this.blobOut.length + ' to go'); if (data) await this.t.put('photos/' + id + '.json', { data }); this.blobOut.shift(); await this.save(); }
+      while (this.blobOut.length) { const ids = this.blobOut.slice(0, this.t.putMany ? 6 : 1), group = []; prog('Uploading photos, ' + this.blobOut.length + ' to go'); for (const id of ids) { const data = await this.kv.blobGet(id); if (data) group.push({ path: 'photos/' + id + '.json', data: { data } }); }
+        let together = false; if (group.length > 1) { try { await this.t.putMany(group); together = true; } catch (e) { if (e && (e.status === 401 || e.status === 403)) throw e; } } if (!together) for (const g of group) await this.t.put(g.path, g.data);
+        this.blobOut.splice(0, ids.length); await this.save(); }
       // 3. tidy: fold many small files into one full copy
       // counted from the size of the last full copy: a big set of records takes many files by itself, and that alone must not set this off every time
       if (own.length + chunks.length > (this.fullN || 0) + SYNC_COMPACT_AT) {
         const full = syncChunks(this.store.realSnapshot()); this.fullN = full.length;
         for (const chunk of full) await this.t.put(mine + String(++this.seq).padStart(6, '0') + '.json', { v: 1, dev: this.store.dev, full: true, recs: chunk });
-        for (const f of own) await this.t.del(f);
+        let cleared = false; if (this.t.delMany) { try { await this.t.delMany(own); cleared = true; } catch (e) { if (e && (e.status === 401 || e.status === 403)) throw e; } } if (!cleared) for (const f of own) await this.t.del(f);
       }
       await this.store.flush();
       this.lastOk = Date.now(); this.error = ''; await this.save();
@@ -347,6 +349,7 @@ function plainSyncError(e) {
   if (s === 401) return 'The sync key was not accepted. Check it in Settings.';
   if (s === 403) return 'The sync key is not allowed to write to that storage. It needs read and write access to Contents.';
   if (s === 404) return 'Sync storage not found. Check the name in Settings and that the key can see it.';
+  if (s === 409 || s === 422) return 'Your other device was saving at the same moment. This one will try again by itself in a little while; nothing is lost.';
   if (/Failed to fetch|NetworkError|network|ENOTFOUND|timeout/i.test(m)) return 'No connection. Your changes are saved here and will upload when you are back online.';
   return m;
 }
@@ -388,21 +391,30 @@ class GitHubTransport {
     const shas = new Array(files.length); let next = 0;
     const blob = async () => { while (next < files.length) { const i = next++; shas[i] = (await post('/git/blobs', { content: this.b64(files[i].data), encoding: 'base64' })).sha; } };
     await Promise.all([blob(), blob(), blob(), blob()]);
+    await this.commit(files.map((f, i) => ({ path: f.path, mode: '100644', type: 'blob', sha: shas[i] })), 'sync ' + files.length + ' files');
+  }
+  // One commit that adds or removes files. If the other device moved the branch in between, it is built again on the new tip, waiting a little longer each time.
+  async commit(entries, message) {
+    const post = async (path, body, method) => (await this.api(path, { method: method || 'POST', body: JSON.stringify(body) })).json();
     for (let tries = 0; ; tries++) {
       const parent = (await (await this.api('/git/ref/heads/' + this.branch)).json()).object.sha, base = (await (await this.api('/git/commits/' + parent)).json()).tree.sha;
-      const tree = (await post('/git/trees', { base_tree: base, tree: files.map((f, i) => ({ path: f.path, mode: '100644', type: 'blob', sha: shas[i] })) })).sha;
-      const commit = (await post('/git/commits', { message: 'sync ' + files.length + ' files', tree, parents: [parent] })).sha;
+      const tree = (await post('/git/trees', { base_tree: base, tree: entries })).sha;
+      const commit = (await post('/git/commits', { message, tree, parents: [parent] })).sha;
       try { await post('/git/refs/heads/' + this.branch, { sha: commit }, 'PATCH'); return; }
-      catch (e) { if (e.status === 422 && tries < 3) continue; throw e; }       // the other device committed in between: build on top of it
+      catch (e) { if ((e.status === 422 || e.status === 409) && tries < 7) { if (tries) await new Promise((r) => setTimeout(r, Math.min(4000, 300 * tries) + Math.random() * 300)); continue; } throw e; }
     }
   }
+  // Files that are no longer needed go in one commit, not one commit each.
+  async delMany(files) { if (!files.length) return; if (!this.branch) this.branch = (await (await this.api('')).json()).default_branch || 'main'; for (let i = 0; i < files.length; i += 200) await this.commit(files.slice(i, i + 200).map((f) => ({ path: f.path, mode: '100644', type: 'blob', sha: null })), 'tidy ' + Math.min(200, files.length - i) + ' files'); }
+  // A single file goes the same way as many (a blob, then a commit that is rebuilt if the branch moved), because the simple one-call way fails whenever the other device saves at the same moment. The simple way is kept for a brand-new empty storage, where there is no branch yet to build on.
   async put(path, data) {
+    try { await this.putMany([{ path, data }]); return; } catch (e) { if (e && (e.status === 401 || e.status === 403)) throw e; }
     const body = JSON.stringify({ message: 'sync ' + path, content: this.b64(data) });
     for (let tries = 0; ; tries++) {
       try { await this.api('/contents/' + path, { method: 'PUT', body }); return; }
       catch (e) {
         if (e.status === 422) return;                      // this exact file is already there (a retry after a dropped reply)
-        if (e.status === 409 && tries < 4) { await new Promise((r) => setTimeout(r, 400 * (tries + 1))); continue; }   // the other device committed at the same moment
+        if (e.status === 409 && tries < 7) { await new Promise((r) => setTimeout(r, 500 * (tries + 1) + Math.random() * 400)); continue; }   // the other device committed at the same moment
         throw e;
       }
     }

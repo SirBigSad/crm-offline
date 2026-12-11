@@ -279,6 +279,8 @@ function syncSoon(ms) { if (!SY) return; clearTimeout(_syncT); _syncT = setTimeo
 async function syncNow(loud) {
   if (!SY) { if (loud) { go('settings'); toast('Set up sync to share between phone and PC'); } return; }
   if (typeof navigator !== 'undefined' && navigator.onLine === false) { if (loud) toast('No connection. Changes are saved here and will send later.'); return; }
+  // while a long run of lookups is going, every part it touches is a change: send those in batches a few minutes apart, not one after another
+  if (!loud && typeof RUN !== 'undefined' && RUN.on && RUN.total > 20 && SY.lastOk && Date.now() - SY.lastOk < 5 * 60000 && !SY.error) { clearTimeout(_syncT); _syncT = setTimeout(syncNow, 5 * 60000 - (Date.now() - SY.lastOk) + 1000); return; }
   const p = SY.run((m) => { syncNote = m; paintChip(); }); paintChip();
   const r = await p; syncNote = ''; paintChip(); if (typeof syncRetry === 'function') syncRetry(r, loud);
   if (r.ok && r.got) { tidyDemo(); autoLinkSoon(300); renderSoon(); }
