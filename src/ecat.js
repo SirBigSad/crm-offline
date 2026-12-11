@@ -273,3 +273,64 @@ Object.assign(ACT, {
     if (!/^https:\/\//i.test(u)) return toast('The ' + m.name + ' address in Settings must start with https://');
     copyText(esn, 'Serial ' + esn + ' copied. ' + (/\{serial\}/i.test(String(settings()[m.key] || '')) ? 'Opening ' + m.site + '.' : 'Paste it into ' + m.site + '.')); window.open(u, '_blank', 'noopener'); },
 });
+
+// ---------- Engine parts: the Cummins option list for this engine, kept on the truck ----------
+// On parts.cummins.com an engine serial opens a list of options (BB1922-11 Cylinder Block), and each option opens its parts (Ref No, part number, name).
+// A copied page of either kind is read here. The app does not fetch the site by itself yet.
+const ENG_OPT = /^([A-Z]{2,3}\d{3,6}-\d{2})\b[\s:,|-]*(.*)$/, ENG_PART = /^(?:Ref\s*No\.?\s*:?\s*(\w+)\s+)?(\d{6,8})(?:\s+(.*))?$/i, ENG_REF = /^Ref\s*No\.?\s*:?\s*(\w+)$/i;
+function parseCummins(text) {
+  const lines = String(text || '').split(/\r?\n/).map((l) => l.replace(/\s+/g, ' ').trim()).filter(Boolean), opts = [], parts = [], seenO = new Map(), seenP = new Set(); let cur = '', ref = '';
+  const wordy = (l) => !!l && /[a-z]{3}/i.test(l) && !ENG_OPT.test(l) && !ENG_PART.test(l) && !ENG_REF.test(l) && !/^(option|filter by|ref no|part number|description|qty|quantity)\b/i.test(l);
+  for (let i = 0; i < lines.length; i++) { const l = lines[i]; let m;
+    if ((m = l.match(ENG_OPT))) { let name = m[2].trim(); if (!name && wordy(lines[i + 1])) name = lines[++i]; cur = m[1]; if (!seenO.has(cur)) { const o = { opt: cur, name }; seenO.set(cur, o); opts.push(o); } else if (name && !seenO.get(cur).name) seenO.get(cur).name = name; continue; }
+    if ((m = l.match(ENG_REF))) { ref = m[1]; continue; }
+    if ((m = l.match(ENG_PART))) { let desc = (m[3] || '').trim(); if (!desc && wordy(lines[i + 1])) desc = lines[++i]; const r = m[1] || ref; ref = '';
+      if (!desc) continue;
+      const k = cur + '|' + m[2]; if (seenP.has(k)) continue; seenP.add(k); parts.push({ pn: m[2], desc, ref: r || '', opt: cur }); continue; }
+    ref = '';
+  }
+  return { opts, parts };
+}
+// kept once: an option is known by its number, a part by its number within its option
+function fileEngine(truckId, parsed) {
+  const t = DB.get(truckId); if (!t) return { opts: 0, parts: 0 }; const esn = String(t.f.esn || '').replace(/\D/g, '');
+  const opts = (t.f.engOpts || []).slice(), at = new Map(opts.map((o, i) => [o.opt, i])), parts = (t.f.engParts || []).slice(), have = new Set(parts.map((p) => p.opt + '|' + p.pn)); let no = 0, np = 0;
+  for (const o of parsed.opts) { if (at.has(o.opt)) { const i = at.get(o.opt); if (o.name && !opts[i].name) opts[i] = { opt: o.opt, name: o.name }; } else { at.set(o.opt, opts.length); opts.push({ opt: o.opt, name: o.name || '' }); no++; } }
+  for (const p of parsed.parts) { if (esn && p.pn === esn) continue; const k = p.opt + '|' + p.pn; if (have.has(k)) continue; have.add(k); parts.push({ pn: p.pn, desc: p.desc, ref: p.ref, opt: p.opt }); np++; }
+  if (no || np) DB.put('truck', t.id, { engOpts: opts, engParts: parts, engAt: Date.now() });
+  return { opts: no, parts: np };
+}
+function engineRows(t) {
+  const opts = t.f.engOpts || [], parts = t.f.engParts || [], q = (S.f.eq || '').trim(), words = q.toLowerCase().split(/\s+/).filter(Boolean), alts = words.length ? termAlts(q) : [], used = new Set(), ix = partIndex();
+  const nameOf = new Map(opts.map((o) => [o.opt, o.name])), label = (opt) => (opt ? (nameOf.get(opt) || 'Option') + '  ' + opt : 'Other parts');
+  const hit = (text) => { text = text.toLowerCase(); if (words.every((w) => text.includes(w))) return true; for (const a of alts) if (textHasWords(text, a.words)) { used.add(a); return true; } return false; };
+  const rows = words.length ? parts.filter((p) => hit(p.pn + ' ' + p.desc + ' ' + (nameOf.get(p.opt) || '') + ' ' + p.opt)) : parts;
+  const by = new Map(); for (const p of rows) { if (!by.has(p.opt)) by.set(p.opt, []); by.get(p.opt).push(p); }
+  let out = '', shown = 0; const cap = words.length ? 200 : 400;
+  for (const [opt, list] of [...by].sort((a, b) => label(a[0]).localeCompare(label(b[0])))) { out += '<div class="group"><span>' + esc(label(opt)) + '</span><span>' + list.length + '</span></div>';
+    for (const p of list) { if (shown >= cap) break; shown++; const mine = ix.byPn.get(normPn(p.pn));
+      out += '<button class="row" data-a="eopen" data-id="' + t.id + '" data-pn="' + esc(p.pn) + '" data-opt="' + esc(p.opt) + '"><span class="grow"><div class="t">' + esc(p.pn) + '</div><div class="s">' + esc(p.desc + (p.ref ? '  •  Ref ' + p.ref : '')) + '</div></span>' + (mine ? '<span class="r">' + pill('in my parts', 'steel') + '</span>' : '') + '</button>'; } }
+  if (rows.length > shown) out += '<div class="muted small">' + (rows.length - shown) + ' more. Search to narrow it down.</div>';
+  // options whose parts have not been brought in yet: named, so you can see what the engine has and which to open on the Cummins site
+  const empty = opts.filter((o) => !parts.some((p) => p.opt === o.opt) && (!words.length || hit(o.opt + ' ' + o.name)));
+  if (empty.length) out += '<div class="group"><span>Options with no parts brought in yet</span><span>' + empty.length + '</span></div><div class="muted small">' + empty.slice(0, 80).map((o) => esc((o.name || 'Option') + ' ' + o.opt)).join('  •  ') + (empty.length > 80 ? '  •  and ' + (empty.length - 80) + ' more' : '') + '</div>';
+  if (!out) out = '<div class="muted small">' + (words.length ? 'Nothing on this engine matches that.' : '') + '</div>';
+  return (words.length && typeof altsHint === 'function' ? altsHint([...used]) : '') + out;
+}
+INPUT.eq = (el) => { S.f.eq = el.value; const t = S.sel && DB.get(S.sel.id), box = $('engine-list'); if (t && box) box.innerHTML = engineRows(t); };
+SECTIONS.truck.splice(1, 0, (t) => {
+  const opts = t.f.engOpts || [], parts = t.f.engParts || []; if (!opts.length && !parts.length && !String(t.f.esn || '').trim() && engineMaker(t.f.engine, '') !== 'cummins') return '';
+  return '<section class="col" style="gap:8px"><div class="bar"><h2 class="grow">Engine parts <span class="muted">' + parts.length + '</span></h2><button class="btn sm" data-a="eng-add" data-id="' + t.id + '">' + ic('plus') + 'Add from Cummins</button></div>' +
+    (!opts.length && !parts.length ? '<div class="muted small">Look the engine up on the Cummins parts site by its serial number, copy the page and paste it here. The option list and each option\'s parts are kept on this truck.</div>' :
+      '<input class="inp" data-i="eq" id="eq" value="' + esc(S.f.eq || '') + '" placeholder="Find an engine part, by any name for it" aria-label="Find an engine part" autocomplete="off"><div class="list" id="engine-list">' + engineRows(t) + '</div>' +
+      '<div class="bar"><span class="muted small grow">' + opts.length + ' options, ' + parts.length + ' parts, from the Cummins pages you pasted' + (t.f.engAt ? ', last on ' + niceDate(dstr(new Date(t.f.engAt))) : '') + '.</span><button class="btn sm quiet" data-a="eng-clear" data-id="' + t.id + '">Clear this list</button></div>') + '</section>';
+});
+Object.assign(ACT, {
+  'eng-add': (el) => { const t = DB.get(el.dataset.id); if (!t) return; sheet('Engine parts from Cummins', '<div class="muted">1. Open the Cummins parts site and enter the engine serial number. 2. On the option list, select all and copy. 3. Paste it here. Do the same on any option you open, and its part numbers are added under that option.</div><div class="tiles">' + (String(t.f.esn || '').trim() ? '<button class="tile" data-a="engine-go" data-id="' + t.id + '" data-maker="cummins">' + ic('next') + 'Copy the serial and open Cummins</button>' : '') + '<button class="tile" data-a="eng-paste" data-id="' + t.id + '">' + ic('copy') + 'Paste a copied page</button></div>'); },
+  'eng-paste': (el) => sheet('Paste the page from Cummins', '<label class="field"><span>The copied page</span><textarea name="text" style="min-height:40vh" placeholder="The option list, or one option with its parts"></textarea></label>', { big: true, saveLabel: 'Read it', onSave: (v) => { const p = parseCummins(v.text); if (!p.opts.length && !p.parts.length) return 'No option numbers or part numbers could be read from that'; const r = fileEngine(el.dataset.id, p); closeSheet(); render(); toast(r.opts || r.parts ? [r.opts ? r.opts + (r.opts === 1 ? ' option' : ' options') : '', r.parts ? r.parts + (r.parts === 1 ? ' part' : ' parts') : ''].filter(Boolean).join(' and ') + ' added to this engine' : 'All of that was already on this engine'); } }),
+  'eng-clear': (el) => { const t = DB.get(el.dataset.id); if (!t) return; const o = t.f.engOpts || [], p = t.f.engParts || []; DB.put('truck', t.id, { engOpts: [], engParts: [] }); S.f.eq = ''; render(); toast('Engine parts cleared', () => { DB.put('truck', t.id, { engOpts: o, engParts: p }); render(); }); },
+  // a part on the engine list that is not in your parts yet: opening it puts it there and reads Blaze for it
+  eopen: (el) => { const t = DB.get(el.dataset.id), pn = el.dataset.pn; if (!t || !pn) return; let p = partIndex().byPn.get(normPn(pn));
+    if (!p) { const b = (t.f.engParts || []).find((x) => x.pn === pn && x.opt === (el.dataset.opt || '')) || { pn, desc: '' }, o = (t.f.engOpts || []).find((x) => x.opt === b.opt); p = DB.put('part', null, { pn: b.pn, desc: b.desc, category: (o && o.name) || 'Engine', src: 'Cummins engine list for ' + titleOf(t) }); }
+    openRec('part', p.id); try { if (typeof blazeReady === 'function' && blazeReady() && !p.f.bzId && ACT['blaze-one']) ACT['blaze-one']({ dataset: { id: p.id } }); } catch (_) {} },
+});

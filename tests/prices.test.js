@@ -57,6 +57,15 @@ ok('engine serial: Cummins and CAT told apart, and the link built');
   // a page of your own with an "Also called" line joins in
   D.put('misc', null, { db: 'Industry Knowledge', name: 'Gladhand lock', x: { 'Also called': 'air line lock; thief lock' } }); assert.ok(says('thief lock').includes('gladhand lock')); X.setDB(keepDB); }
 ok('names: a search by one name finds the part under another, and the library is in place');
+// engine parts: a copied Cummins page is read, option list or one option's parts, and kept once on the truck
+{ const parse = X.__eval('parseCummins'), file = X.__eval('fileEngine'), keep = X.__eval('DB'); X.setDB(new X.Store('eng', new X.MemDisk())); const D = X.__eval('DB');
+  const list = parse('Filter by Option number/name\nOption Number\tOption Name\nAP8143-00\tAgency Approval\nBB1922-11\tCylinder Block\nDO10086-04\nCustomer Interface Software\nEC1726-08 Thermostat');
+  assert.deepEqual(list.opts.map((o) => [o.opt, o.name]), [['AP8143-00', 'Agency Approval'], ['BB1922-11', 'Cylinder Block'], ['DO10086-04', 'Customer Interface Software'], ['EC1726-08', 'Thermostat']]); assert.equal(list.parts.length, 0);
+  const one = parse('BB1922-11 Cylinder Block\nRef No : 1\t3093932\nHexagon Flange Head Cap Screw\nRef No : 5 3678555 Main Bearing\n3678610\nThreaded Plug\nRef No : 12\n3680202\nCrankshaft Thrust Bearing\n79412345\n3093932\nHexagon Flange Head Cap Screw');
+  assert.deepEqual(one.parts.map((p) => [p.ref, p.pn, p.desc, p.opt]), [['1', '3093932', 'Hexagon Flange Head Cap Screw', 'BB1922-11'], ['5', '3678555', 'Main Bearing', 'BB1922-11'], ['', '3678610', 'Threaded Plug', 'BB1922-11'], ['12', '3680202', 'Crankshaft Thrust Bearing', 'BB1922-11']]);
+  const tk = D.put('truck', null, { esn: '79412345', engine: 'Cummins X15' }); assert.deepEqual(file(tk.id, list), { opts: 4, parts: 0 }); assert.deepEqual(file(tk.id, one), { opts: 0, parts: 4 }); assert.deepEqual(file(tk.id, one), { opts: 0, parts: 0 });
+  assert.equal(D.get(tk.id).f.engParts.length, 4); assert.equal(D.get(tk.id).f.engOpts.length, 4); assert.deepEqual(parse('KP12345 invoice\nhello'), { opts: [], parts: [] }); X.setDB(keep); }
+ok('engine parts: a copied Cummins option list or option page is read and kept once on the truck');
 // what is wrong: from what the customer said to a short list
 { const SX = X.__eval('SYMPTOMS'), find = X.__eval('symptomFind'), causes = X.__eval('symptomCauses'), names = new Set(X.__eval('LIB').map((e) => e.name));
   assert.ok(SX.length >= 104); assert.equal(new Set(SX.map((s) => s.id)).size, SX.length);
