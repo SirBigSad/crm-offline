@@ -3,6 +3,7 @@ let LOOK = { size: 1, hc: false, dense: false, zebra: false }, SEEN_BUILD = '';
 const BUILD_NO = '__BUILD__';
 // what changed lately, newest first: shown once after an update
 const WHATS_NEW = [
+  'PACCAR lookup can work through many parts: Insights, PACCAR lookup, Look up many parts. Most-sold first, a few seconds apart, with a limit per day, and it stops by itself if sign-in fails.',
   'PACCAR lookup runs by itself on the phone and the PC: save a PACCAR login (Insights, PACCAR lookup) and Look up in PACCAR on a part signs in, types the number, reads the answer and the Exception note, and follows the part to use instead.',
   'PACCAR lookup: on a part, Look up in PACCAR copies the number and opens PACCAR Parts. Bring the page back (paste it, share its text to the app on the phone, or Read this page on the PC) and the part shows its PACCAR status, the part to use instead, and which warehouses have it.',
   'Fresh start from Blaze: in Insights, Blaze stock and prices, the app downloads Blaze\'s whole parts list, shows what would be added, kept and removed, saves a backup, and only then replaces your parts list. After that a refresh downloads the list again instead of asking part by part. Works from the phone.',

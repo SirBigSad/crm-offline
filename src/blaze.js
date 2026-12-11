@@ -45,7 +45,7 @@ async function blazeStock(pn) {
 }
 function blazeSeenSave() { clearTimeout(_bzSaveT); _bzSaveT = setTimeout(() => { DISK.kvSet('blazeSeen', BLAZE_SEEN); }, 3000); }
 // One part inquiry for one Blaze account: the packed line of amounts for that part, or null.
-async function blazeAsk(custId, partId) { const j = await blazeGet('/api/shopkeeper/partinquiry', { customerID: custId, partNum: partId, ppc: BLAZE.ppc, qty: 1, recordLostSaleOnInquiry: false, runMode: 'PIN1' }); return blazeLine(j.dbpip, partId); }
+async function blazeAsk(custId, partId) { const j = await blazeGet('/api/shopkeeper/partinquiry', { customerID: custId, partNum: partId, ppc: BLAZE.ppc, qty: 1, recordLostSaleOnInquiry: false, runMode: 'PIN1' }); const l = blazeLine(j.dbpip, partId); _bzSaid = l ? '' : blazeSaid(j); return l; }
 const bzIsAmount = (v) => /^-?\d+\.\d{2,4}$/.test(String(v == null ? '' : v).trim());
 function blazeTradeOn() { return !!(BLAZE.ppc && BLAZE.tradeAcct); }
 // Reads one part and files what changed. The time of the reading stays on this device so a refresh that finds nothing new syncs nothing.
@@ -115,13 +115,22 @@ async function blazeRun(byHand) {
 // Blaze answers a part inquiry with one packed line for the part. Which slot holds the customer's price is not labelled,
 // so the first time the app shows the amounts on that line and the user points at the one Blaze shows as the price. That slot is remembered.
 let BLAZE_SLOT = null;
-function blazeLine(dbpip, partId) { const want = String(partId) + 'ý'; const l = String(dbpip || '').split('\n').find((x) => x.startsWith(want)); return l ? l.split('ý') : null; }
+// The part's line normally starts with Blaze's own id for it ("division:number"). For some accounts Blaze answers under another
+// division or with the bare number, so failing that the line is found by the number alone.
+function blazeLine(dbpip, partId) {
+  const lines = String(dbpip || '').split('\n'), want = String(partId) + 'ý', bare = normPn(String(partId).replace(/^[^:]*:/, ''));
+  const l = lines.find((x) => x.startsWith(want)) || (bare.length >= 3 ? lines.find((x) => x.includes('ý') && normPn(x.split('ý')[0].replace(/^[^:]*:/, '')) === bare) : null);
+  return l ? l.split('ý') : null;
+}
+// What Blaze said in place of a price: its own message if it sent one, else the first lines of words in the answer.
+let _bzSaid = '';
+function blazeSaid(j) { if (j && typeof j.message === 'string' && j.message) return j.message.slice(0, 160); if (j && typeof j.error === 'string' && j.error) return j.error.slice(0, 160); const words = String((j && j.dbpip) || '').split('\n').map((x) => x.replace(/[ýþü]/g, ' ').replace(/\s+/g, ' ').trim()).filter((x) => /[A-Za-z]{3,} [A-Za-z]{2,}/.test(x) && x.length < 90); return words.slice(0, 2).join(' / ').slice(0, 160); }
 function blazeAmounts(fields) { return (fields || []).map((v, i) => ({ i, v })).filter((x) => /^-?\d+\.\d{2,4}$/.test(String(x.v).trim())); }
 async function blazeInquiry(co, part) {
   if (!BLAZE.ppc) throw new Error('Add your PPC under Change login first.');
   if (!co.f.bzCust) throw new Error('This customer is not matched to a Blaze account yet.');
   if (!part.f.bzId) { const r = await blazeOne(part); if (!r || !r.got) throw new Error('Blaze does not list ' + part.f.pn + '.'); part = DB.get(part.id); }
-  const fields = await blazeAsk(co.f.bzCust, part.f.bzId); if (!fields) throw new Error('Blaze did not answer with a price line for ' + part.f.pn + '.');
+  const fields = await blazeAsk(co.f.bzCust, part.f.bzId); if (!fields) throw new Error('Blaze gave no price for ' + part.f.pn + ' on account ' + co.f.bzCust + (_bzSaid ? '. It said: ' + _bzSaid : '. Check that the account number on this customer is the one Blaze uses.'));
   return { fields, part };
 }
 function blazePriceId(coId, pn) { return 'bzp-' + coId + '-' + normPn(pn); }
@@ -242,7 +251,7 @@ Object.assign(ACT, {
     const p = DB.get(el.dataset.id); if (!p) return;
     const go = async (coId) => { const co = DB.get(coId); if (!co) return; toast('Asking Blaze\u2026'); try { const flat = (x) => String(x || '').replace(/[^a-z0-9]/gi, '').toLowerCase(); if (!co.f.bzCust || (co.f.account && flat(co.f.account) !== flat(co.f.bzCust))) await blazeMatch(co); const v = await blazePriceFor(DB.get(coId), DB.get(p.id)); render(); toast(coName(coId) + ' pays ' + money(v) + ' in Blaze'); } catch (e) { toast('Blaze: ' + String(e && e.message || e)); } };
     if (el.dataset.co) return go(el.dataset.co);
-    sheet('Blaze price for a customer', coField('', 'Customer'), { onSave: (v) => { const name = (v.companyName || '').trim().toLowerCase(), hit = (v.company && DB.get(v.company)) || DB.all('company').find((c) => (c.f.name || '').toLowerCase() === name); if (!hit) return 'Pick one of your customers'; closeSheet(); go(hit.id); } });
+    sheet('Blaze price for a customer', coField('', 'Customer') + '<div style="height:270px"></div>', { saveLabel: 'Get price', onSave: (v) => { const name = (v.companyName || '').trim().toLowerCase(), all = DB.all('company'), some = name ? all.filter((c) => (c.f.name || '').toLowerCase().includes(name)) : [], hit = (v.company && DB.get(v.company)) || all.find((c) => (c.f.name || '').toLowerCase() === name) || (some.length === 1 ? some[0] : null); if (!hit) return some.length > 1 ? 'More than one customer matches. Tap the one you mean in the list.' : 'Pick one of your customers'; closeSheet(); go(hit.id); } });
   },
   'blaze-one': async (el) => { const p = DB.get(el.dataset.id); if (!p) return; toast('Asking Blaze…'); try { let r = await blazeOne(p); if (r && r.got && blazeTradeOn() && BLAZE_SLOT == null) { const fl = await blazeAsk(BLAZE.tradeAcct, r.got.id); if (!fl) throw new Error('Blaze gave no price line for account ' + BLAZE.tradeAcct + '.'); await blazeAskSlot(fl, p.f.pn, 'account ' + BLAZE.tradeAcct); r = await blazeOne(DB.get(p.id)); } render(); toast(r && r.got ? r.got.on + ' on hand' + (r.got.by ? ', trade ' + money(r.got.trade) : '') : 'Blaze does not list this number'); } catch (e) { toast('Blaze: ' + String(e && e.message || e)); } },
 });

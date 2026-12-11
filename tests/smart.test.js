@@ -1,7 +1,7 @@
 // plain questions typed into search
 const assert = require('assert'); const X = require('./load.js')();
 const d = new X.Store('sm', new X.MemDisk()); X.setDB(d);
-const today = new Date().toISOString().slice(0, 10), ago = (n) => { const x = new Date(Date.now() - n * 864e5); return x.toISOString().slice(0, 10); };
+const today = X.today(), ago = (n) => X.shiftDate(today, -n);   // the app's own day, so the test agrees with it whatever the clock's zone
 const a = d.put('company', null, { name: 'Sturgis Tank Lines' }), b = d.put('company', null, { name: 'Angola Aggregates' });
 const drum = d.put('part', null, { pn: '3030Q', desc: 'Brake drum, 16.5x7 balanced', bzId: 'K:3030Q', bzOn: 7, bzBin: 'SR15C', bzNet: 27.33, bzTrade: 38.72 }); d.put('part', null, { pn: 'HDX1228', desc: 'Hub seal, drive axle' });
 const inv = (co, date, lines) => { const i = d.put('invoice', null, { number: 'P' + Math.random(), company: co.id, date, total: lines.reduce((s, l) => s + l[1] * l[2], 0) }); for (const l of lines) d.put('line', null, { invoice: i.id, pn: l[0], qty: l[1], price: l[2] }); };

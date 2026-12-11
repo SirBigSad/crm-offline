@@ -22,3 +22,8 @@ assert.deepEqual([o.desc, o.pc.status, o.pc.use, o.superTo, o.pc.pdc.length], ['
 assert.deepEqual([n.desc, n.pc.pdc.find((e) => e.c === 'LAN').q, n.pc.prices.shown], ['GASKET-AIR JUNCTION/FIREWALL', 2, 49.02]); assert.equal(d.all('part').length, 2);
 X.filePaccar(X.parsePaccar(inquiry1)); assert.equal(d.get(old.id).f.pc.use, 'R42-1053', 'reading the main page again keeps the note');
 console.log('  ok PACCAR pages: status, part to use instead, warehouses with stock, details and prices are read and filed on the part');
+{ const d2 = new X.Store('pq', new X.MemDisk()); X.setDB(d2); const co = d2.put('company', null, { name: 'A' }), inv = d2.put('invoice', null, { number: 'P1', company: co.id, date: '2026-11-01', total: 5 });
+  d2.put('part', null, { pn: 'AAA-111' }); d2.put('part', null, { pn: 'BBB-222', bzId: 'K:BBB-222', bzOn: 0 }); d2.put('part', null, { pn: 'CCC-333' }); d2.put('part', null, { pn: 'DDD-444', pcAt: Date.now(), pc: {} });
+  d2.put('line', null, { invoice: inv.id, pn: 'CCC-333', qty: 4, price: 5 });
+  assert.deepEqual(X.paccarQueue('all'), ['CCC-333', 'BBB-222', 'AAA-111']); assert.deepEqual(X.paccarQueue('sold'), ['CCC-333']); assert.deepEqual(X.paccarQueue('out'), ['BBB-222']);
+  console.log('  ok PACCAR many-part run: sold parts first, then parts with none on hand, and parts read lately are skipped'); }

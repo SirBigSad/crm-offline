@@ -61,6 +61,7 @@ function paccarTake(text) { const r = parsePaccar(text); if (!r) return null; co
 function paccarBlock(p) {
   const f = p.f, pc = f.pc && typeof f.pc === 'object' ? f.pc : null, btns = '<div class="row-btns"><button class="btn sm" data-a="paccar-open" data-pn="' + esc(f.pn || '') + '">Look up in PACCAR</button><button class="btn sm" data-a="paccar-paste">Paste a PACCAR page</button></div>';
   if (!pc) return '';
+  if (pc.miss) return '<section class="col" style="gap:8px"><h2>PACCAR</h2><div class="muted">PACCAR did not show this number' + (f.pcAt ? ' when asked ' + esc(ago(f.pcAt)) : '') + '.</div>' + btns + '</section>';
   const has = (pc.pdc || []).filter((e) => e && e.q > 0), zero = (pc.pdc || []).filter((e) => e && !(e.q > 0)), pr = pc.prices || {}, d = pc.details || {};
   const price = [['list', 'list'], ['resale', 'resale'], ['shown', 'price shown'], ['stdNet', 'std net'], ['bestNet', 'best net'], ['core', 'core']].filter(([k]) => num(pr[k]) > 0).map(([k, l]) => fact(money(pr[k]), l)).join('');
   return '<section class="col" style="gap:8px"><h2>PACCAR</h2>' +
@@ -110,7 +111,7 @@ async function paccarDrive(pn, creds) {
   }
   if (!(await pcIn(PCX.ASK, [pn])).find(Boolean)) return show('The part number box was not found on the PACCAR page.');
   await pcNap(1200); let text = ''; const t1 = Date.now();
-  for (;;) { s = await pcState(); if (!(await pc.info()).loading && s.inquiry && flat(s.text).includes(flat(pn)) && /VMRS|PDC\s+AVAILABILITY/i.test(s.text)) { text = s.text; break; } if (Date.now() - t1 > 25000) return { ok: false, step: 'PACCAR did not show ' + pn + '. It may not know that number.', text: s.text }; await pcNap(500); }
+  for (;;) { s = await pcState(); if (!(await pc.info()).loading && s.inquiry && flat(s.text).includes(flat(pn)) && /VMRS|PDC\s+AVAILABILITY/i.test(s.text)) { text = s.text; break; } if (Date.now() - t1 > 25000 || (Date.now() - t1 > 8000 && s.inquiry && !(await pc.info()).loading)) return { ok: false, step: 'PACCAR did not show ' + pn + '. It may not know that number.', text: s.text }; await pcNap(500); }
   let note = '';
   if ((await pcIn(PCX.CLICK, ['Exception'])).some(Boolean)) {
     const t2 = Date.now(); for (;;) { await pcNap(500); s = await pcState(); if (s.note) { note = s.text; break; } if (Date.now() - t2 > 10000) break; }
@@ -139,7 +140,7 @@ Object.assign(ACT, {
 TOOL.paccar = () => (paccarCanAuto()
   ? '<div class="muted">Look up in PACCAR does the whole thing: it signs in if PACCAR asks, types the number, reads the answer and the Exception note, and when PACCAR says to use another part it looks that one up too. One part at a time, when you ask.</div><div class="row-btns"><button class="btn ink" data-a="paccar-ask">Look up a part number</button><button class="btn" data-a="paccar-login">PACCAR login</button><button class="btn" data-a="paccar-window">Show the PACCAR page</button><button class="btn" data-a="paccar-paste">Paste a PACCAR page</button></div>'
   : '<div class="muted">Look a part up in PACCAR Parts yourself, then hand the page to the app: select the page text and share it to this app, or copy it and use Paste a PACCAR page. The lookup that runs by itself is in the installed phone and PC apps.</div><div class="row-btns"><button class="btn ink" data-a="paccar-window">Open PACCAR</button><button class="btn" data-a="paccar-paste">Paste a PACCAR page</button></div>') +
-  '<div class="muted small">' + DB.all('part').filter((p) => p.f.pcAt).length + ' parts have a PACCAR reading. The app never sweeps PACCAR in the background.</div>';
+  '<div class="muted small">' + DB.all('part').filter((p) => p.f.pcAt).length + ' parts have a PACCAR reading. Nothing is asked of PACCAR unless you start it.</div>';
 { const g = TOOL_GROUPS[2][1], row = ['paccar', 'PACCAR lookup', 'Supersessions and which warehouses have a part, read from a PACCAR page you open', 'part', 'search']; g.push(row); TOOL_BY_ID.paccar = row; }
 // text shared to the app, or read from the PC's PACCAR window: a PACCAR page is filed on its part; anything else stays a note as before
 // (whoever sets the handler, before or after this runs, ends up behind the PACCAR check)
@@ -149,3 +150,49 @@ function loadPaccar() {
   try { Object.defineProperty(window, '__textIn', { configurable: true, get: () => mine, set: (f) => { before = f; } }); } catch (_) { window.__textIn = mine; }
 }
 loadPaccar();
+
+// ---------- looking up many parts ----------
+// Started by hand, one part at a time with a pause between, capped per day, and it stops by itself the moment sign-in fails or
+// the page stops behaving. Parts sold most go first. A part read in the last 30 days is not asked about again.
+const PCRUN = { on: false, done: 0, total: 0, stop: false, err: '', hit: 0, miss: 0, t0: 0, now: '' };
+const PC_FRESH = 30 * 864e5;
+function paccarQueue(scope) {
+  const sold = partIndex().sold, rows = [];
+  for (const p of DB.all('part')) {
+    if (Store.isSample(p.id) || !p.f.pn || normPn(p.f.pn).length < 3 || (p.f.pcAt && Date.now() - num(p.f.pcAt) < PC_FRESH)) continue;
+    const s = sold.get(normPn(p.f.pn)), qty = s ? s.reduce((a, x) => a + (x.qty || 0), 0) : 0, none = !!p.f.bzId && !(num(p.f.bzOn) > 0);
+    if (scope === 'sold' && !s) continue; if (scope === 'out' && !none) continue;
+    rows.push({ pn: p.f.pn, w: qty * 10 + (none ? 5 : 0) });
+  }
+  return rows.sort((a, b) => b.w - a.w || (a.pn < b.pn ? -1 : 1)).map((r) => r.pn);
+}
+async function paccarToday() { const d = (await DISK.kvGet('paccarDay')) || {}; return d.day === today() ? num(d.n) : 0; }
+async function paccarRun(scope, cap) {
+  if (_pcRunning || PCRUN.on) return toast('A PACCAR lookup is already running');
+  const used = await paccarToday(), room = Math.max(0, cap - used), list = paccarQueue(scope).slice(0, room);
+  if (!room) return toast('Today\'s limit of ' + cap + ' PACCAR lookups is used up. It carries on tomorrow.'); if (!list.length) return toast('Every part in that group has a PACCAR reading from the last 30 days');
+  _pcRunning = true; Object.assign(PCRUN, { on: true, done: 0, total: list.length, stop: false, err: '', hit: 0, miss: 0, t0: Date.now(), now: '' }); let bad = 0, n = used;
+  const host = (on) => { try { if (HOST && HOST.background) HOST.background(on, on ? 'PACCAR lookups: ' + PCRUN.done + ' of ' + PCRUN.total : ''); } catch (_) {} }; host(true); renderMain();
+  try {
+    while (list.length && !PCRUN.stop) {
+      const pn = list.shift(); PCRUN.now = pn; let r; try { r = await paccarOne(pn); } catch (e) { r = { err: String(e && e.message || e) }; }
+      n++; DISK.kvSet('paccarDay', { day: today(), n });
+      if (r.err && /did not show/i.test(r.err)) { const p = partIndex().byPn.get(normPn(pn)); if (p) DB.put('part', p.id, { pc: { miss: true }, pcAt: Date.now() }); PCRUN.miss++; bad = 0; }
+      else if (r.err) { PCRUN.err = r.err; if (/sign|login|did not come up|not found on the PACCAR page/i.test(r.err) || ++bad >= 3) break; }
+      else { PCRUN.hit++; bad = 0; PCRUN.err = ''; const use = r.part.f.pc && r.part.f.pc.use, up = use && partIndex().byPn.get(normPn(use)); if (use && !(up && up.f.pcAt) && !list.includes(use)) { list.unshift(use); PCRUN.total++; } }
+      PCRUN.done++; if (PCRUN.done % 5 === 0) host(true); if (S.tool === 'paccar') renderMain();
+      if (list.length && !PCRUN.stop) await pcNap(5000 + Math.random() * 4000);
+    }
+  } finally { PCRUN.on = false; _pcRunning = false; host(false); try { if (HOST && HOST.pc && !PCRUN.err) HOST.pc.show(false); } catch (_) {} renderMain(); toast(PCRUN.err ? 'PACCAR lookups stopped: ' + PCRUN.err : PCRUN.done + ' parts asked: ' + PCRUN.hit + ' read, ' + PCRUN.miss + ' PACCAR did not show'); }
+}
+Object.assign(ACT, {
+  'paccar-many': async () => {
+    const used = await paccarToday(), n = { sold: paccarQueue('sold').length, out: paccarQueue('out').length, all: paccarQueue('all').length }, cap = num(await DISK.kvGet('paccarCap')) || 300;
+    const scopes = { sold: 'Parts I have sold (' + n.sold + ')', out: 'Parts with none on hand in Blaze (' + n.out + ')', all: 'Every part (' + n.all + ')' }, caps = ['100 a day', '300 a day', '600 a day', '1000 a day'];
+    sheet('Look up many parts in PACCAR', '<div class="muted">One part at a time with a few seconds between, most-sold first. Parts read in the last 30 days are skipped, and it stops by itself if sign-in fails. ' + used + ' looked up so far today.</div>' +
+      field({ k: 'scope', label: 'Which parts', type: 'select', options: [scopes.sold, scopes.out, scopes.all] }, scopes.sold) + field({ k: 'cap', label: 'Most in one day', type: 'select', options: caps }, caps.find((c) => parseInt(c, 10) === cap) || caps[1]) +
+      '<div class="muted small">At about 12 seconds a part, 300 takes an hour. Keep the app open while it runs. What is left carries on the next time you start it.</div>', { saveLabel: 'Start', onSave: (v) => { const scope = v.scope === scopes.all ? 'all' : v.scope === scopes.out ? 'out' : 'sold', c = parseInt(v.cap, 10) || 300; DISK.kvSet('paccarCap', c); closeSheet(); paccarRun(scope, c); } });
+  },
+  'paccar-many-stop': () => { PCRUN.stop = true; toast('Stopping after this part'); },
+});
+{ const base = TOOL.paccar; TOOL.paccar = () => (paccarCanAuto() ? (PCRUN.on ? '<div class="banner">Asking PACCAR for ' + esc(PCRUN.now) + ': ' + PCRUN.done + ' of ' + PCRUN.total + ', ' + PCRUN.hit + ' read' + (PCRUN.done > 3 ? ', about ' + Math.max(1, Math.round((PCRUN.total - PCRUN.done) * ((Date.now() - PCRUN.t0) / PCRUN.done) / 60000)) + ' min left' : '') + '.<button class="btn sm" data-a="paccar-many-stop">Stop</button></div>' : '') + (PCRUN.err && !PCRUN.on ? '<div class="banner warn">' + esc(PCRUN.err) + '</div>' : '') : '') + base() + (paccarCanAuto() && !PCRUN.on ? '<div class="row-btns"><button class="btn" data-a="paccar-many">Look up many parts</button></div>' : ''); }

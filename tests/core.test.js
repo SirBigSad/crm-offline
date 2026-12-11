@@ -303,6 +303,6 @@ blockD.then(() => {
   assert.deepEqual([got.on, got.ord, got.bin, got.net, got.trade, got.more, got.id], [12, 3, 'AA12B, ZZ9', 45.67, 51, 1, 'P:K066-4120']);
   assert.equal(X.blazePick(list, 'K066-412'), null); assert.equal(X.blazePick(null, 'X'), null);
   const line = X.blazeLine('1\n\nABC\nK:1\u00fd9\nP:K066-4120\u00fd1\u00fd12\u00fdEACH\u00fd51.00\u00fd45.67\u00fd\u00fdAA12B', 'P:K066-4120');
-  assert.equal(line.length, 8); assert.deepEqual(X.blazeAmounts(line).map((x) => [x.i, x.v]), [[4, '51.00'], [5, '45.67']]); assert.equal(X.blazeLine('x', 'P:1'), null);
+  assert.equal(line.length, 8); assert.deepEqual(X.blazeAmounts(line).map((x) => [x.i, x.v]), [[4, '51.00'], [5, '45.67']]); assert.equal(X.blazeLine('x', 'P:1'), null); assert.equal(X.blazeLine('1\nK:K37-1021\u00fd1\u00fd53.16', 'P:K37-1021')[2], '53.16');
   console.log('  ok Blaze: the row for exactly this part number is picked, with stock, bin and prices');
 }).catch((e) => { console.error(e); process.exit(1); });
