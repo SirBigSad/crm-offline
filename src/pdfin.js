@@ -284,6 +284,6 @@ document.addEventListener('drop', async (e) => { const fs = e.dataTransfer ? [..
 // PDFs shared into the app from another app (phone). They may arrive before the app has finished starting, and several at once.
 const b64buf = (b64) => { const bin = atob(b64), u = new Uint8Array(bin.length); for (let i = 0; i < bin.length; i++) u[i] = bin.charCodeAt(i); return u.buffer; };
 let _pdfIn = [], _pdfInT = 0;
-window.__pdfIn = (name, b64) => { _pdfIn.push({ name: name || 'shared.pdf', buf: b64buf(b64) }); clearTimeout(_pdfInT); const go = () => { if (!DB || !$('main')) { _pdfInT = setTimeout(go, 300); return; } const f = _pdfIn; _pdfIn = []; importPdfs(f); }; _pdfInT = setTimeout(go, 400); };
+window.__pdfIn = (name, b64) => { _pdfIn.push({ name: name || 'shared.pdf', buf: b64buf(b64) }); clearTimeout(_pdfInT); const go = () => { if (!DB || !$('main')) { _pdfInT = setTimeout(go, 300); return; } const f = _pdfIn; _pdfIn = []; (typeof ecatShared === 'function' ? ecatShared(f) : Promise.resolve(f)).then((rest) => { if (rest.length) importPdfs(rest); }, () => importPdfs(f)); }; _pdfInT = setTimeout(go, 400); };
 // used by the Windows build's self-check: read a PDF handed over as base64 and say what it found
 window.__pdfCheck = async (b64) => { const p = parseInvoiceText(await pdfToText(b64buf(b64))); return p.number + '|' + p.customer + '|' + p.lines.length + '|' + p.pleasePay; };

@@ -186,13 +186,15 @@ function searchAll(q, limit) {
   // invoice lines are found by what they say; the result is the invoice they are on
   if (_lRev !== lKey) { _sLines = []; for (const l of DB.all('line')) { const d = String(l.f.desc || '').toLowerCase(); if (d && l.f.invoice) _sLines.push({ r: l, t: 'line', text: d, pn: '', dig: '' }); } _lRev = lKey; _sIdx = null; }
   if (!_sIdx) _sIdx = _sMain.concat(_sLines);
-  const words = q.split(/\s+/), qpn = q.replace(/[^a-z0-9]/g, ''), out = [], qd = /^[\d\s().+-]{7,}$/.test(q) ? q.replace(/\D/g, '').replace(/^1(?=\d{10}$)/, '') : '', often = typeof RECENT !== 'undefined' ? new Set(RECENT.map((x) => x.id)) : new Set(); SEARCH_VIA.clear();
+  const words = q.split(/\s+/), qpn = q.replace(/[^a-z0-9]/g, ''), out = [], qd = /^[\d\s().+-]{7,}$/.test(q) ? q.replace(/\D/g, '').replace(/^1(?=\d{10}$)/, '') : '', often = typeof RECENT !== 'undefined' ? new Set(RECENT.map((x) => x.id)) : new Set(), alts = words.length <= 4 && typeof termAlts === 'function' ? termAlts(q) : []; SEARCH_VIA.clear();
   for (const e of _sIdx) {
     let ok = true; for (const w of words) if (!e.text.includes(w)) { ok = false; break; }
     const pnHit = e.pn && qpn.length >= 3 && e.pn.includes(qpn);
     const telHit = qd.length >= 7 && e.dig && e.dig.includes(qd);
-    if (!ok && !pnHit && !telHit) continue;
-    const score = (often.has(e.r.id) ? -0.4 : 0) + (e.t === 'line' ? 1.2 : 0) + (e.text.startsWith(q) || (e.pn && e.pn.startsWith(qpn)) ? 0 : e.text.includes(' ' + q) ? 1 : 2) + (e.t === 'company' ? 0 : e.t === 'part' ? 0.2 : 0.5);
+    // a part or an invoice line that the list calls by another name for the same thing (a "water filter" is a coolant filter)
+    let aka = false; if (!ok && !pnHit && !telHit && alts.length && (e.t === 'part' || e.t === 'line')) for (const a of alts) if (textHasWords(e.text, a.words)) { aka = true; break; }
+    if (!ok && !pnHit && !telHit && !aka) continue;
+    const score = (aka ? 1.5 : 0) + (String(e.r.id).startsWith('lib-') ? 1.6 : 0) + (often.has(e.r.id) ? -0.4 : 0) + (e.t === 'line' ? 1.2 : 0) + (e.text.startsWith(q) || (e.pn && e.pn.startsWith(qpn)) ? 0 : e.text.includes(' ' + q) ? 1 : 2) + (e.t === 'company' ? 0 : e.t === 'part' ? 0.2 : 0.5);
     out.push({ r: e.r, score });
   }
   const seen = new Set(), res = [];

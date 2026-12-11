@@ -36,7 +36,24 @@ ok('competitor specials: offers, part numbers you sell, prices and end dates');
     assert.equal(mk(e, s), want, 'engine "' + e + '" serial "' + s + '"');
   X.__eval('setSetting')({ cumminsUrl: '', catUrl: 'https://sis2.cat.com/#/search?q={serial}' }); const url = X.__eval('engineUrl');
   assert.equal(url('cummins', '79812345'), 'https://parts.cummins.com/'); assert.equal(url('cat', 'BXS12345'), 'https://sis2.cat.com/#/search?q=BXS12345'); assert.equal(url('', 'x'), ''); }
-ok('engine serial: Cummins and CAT told apart, and the link built'); console.log('all ' + n + ' passed');
+ok('engine serial: Cummins and CAT told apart, and the link built');
+// one thing, many names
+{ const alts = X.__eval('termAlts'), has = X.__eval('textHasWords'), says = (q) => alts(q).map((a) => a.say), LIBN = X.__eval('LIB');
+  assert.ok(LIBN.length >= 160, 'library size ' + LIBN.length); assert.equal(new Set(LIBN.map((e) => e.id)).size, LIBN.length, 'every page has its own id'); for (const e of LIBN) assert.ok(e.sys && e.name && e.what && e.ident !== undefined, 'complete: ' + e.name);
+  assert.ok(says('water filter').includes('coolant filter')); assert.ok(says('maxi').includes('spring brake chamber')); assert.ok(says('slacks').includes('slack adjuster')); assert.ok(says('hub seal').includes('wheel seal')); assert.ok(says('antifreeze').includes('coolant')); assert.ok(says('zerk').includes('grease fitting')); assert.ok(says('carrier bearing').includes('centre bearing'));
+  assert.ok(says('front water filter').some((x) => x === 'coolant filter') && alts('front water filter').find((a) => a.say === 'coolant filter').words.includes('front'), 'the other words typed are kept');
+  assert.deepEqual(says('K37-1021'), []); assert.deepEqual(says(''), []);
+  const any = (q, text) => alts(q).some((a) => has(text.toLowerCase(), a.words));
+  assert.ok(any('water filter', 'K37-1004 FILTER-COOLANT SPIN ON')); assert.ok(any('air bag', 'SPRING-AIR REAR SUSPENSION')); assert.ok(any('u joint', 'JOINT-UNIVERSAL SPL170')); assert.ok(any('brake can', 'CHAMBER-BRAKE 30/30')); assert.ok(!any('water filter', 'FILTER-FUEL SPIN ON'));
+  // the main search finds a part by another name for it, and ranks a direct hit first
+  const keepDB = X.__eval('DB'); X.setDB(new X.Store('k', new X.MemDisk())); const D = X.__eval('DB'); const a1 = D.put('part', null, { pn: 'WF2071', desc: 'Coolant filter, 4 units' }), a2 = D.put('part', null, { pn: 'ZZ1', desc: 'Water filter housing' }), a3 = D.put('part', null, { pn: 'FF5', desc: 'Fuel filter' });
+  const got = X.searchAll('water filter').map((r) => r.id); assert.deepEqual(got, [a2.id, a1.id]); assert.ok(!got.includes(a3.id));
+  // the library becomes Industry Knowledge pages, the same on every device, and your own change to one is kept
+  X.__eval('loadKnowhow')(); const pg = D.get('lib-coolant-filter'); assert.equal(pg.f.db, 'Industry Knowledge'); assert.match(pg.f.x['Also called'], /water filter/); assert.equal(D.pending(), 3, 'library pages are not queued for upload');
+  D.put('misc', 'lib-coolant-filter', { notes: 'my own words' }); X.__eval('loadKnowhow')(); assert.equal(D.get('lib-coolant-filter').f.notes, 'my own words');
+  // a page of your own with an "Also called" line joins in
+  D.put('misc', null, { db: 'Industry Knowledge', name: 'Gladhand lock', x: { 'Also called': 'air line lock; thief lock' } }); assert.ok(says('thief lock').includes('gladhand lock')); X.setDB(keepDB); }
+ok('names: a search by one name finds the part under another, and the library is in place'); console.log('all ' + n + ' passed');
 // ---- flyers and what a truck is due for (appended) ----
 {
   assert.deepEqual(X.flyerLinks('<a href="/media/flyers/december-specials.pdf">December flyer</a><a href="https://cdn.other.example/x.pdf?v=2">Brake sale</a><a href="/about">About</a><a href="http://plain.example/a.pdf">old</a>', 'https://rival.example/parts/specials/'), ['https://rival.example/media/flyers/december-specials.pdf', 'https://cdn.other.example/x.pdf?v=2']);
