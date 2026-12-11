@@ -752,6 +752,6 @@ section.fold > h2, section.fold > .bar > h2 { color: var(--muted); }
 /* Insights and the other tool lists: plain rows, like everything else */
 .tool { background: none; border: 0; border-top: 1px solid var(--line); border-radius: 0; padding: 12px 0; } .tool:hover { background: var(--surface); } .tool b { font-weight: 600; font-size: 15px; } .tool small { font-size: 13px; }
 /* PC Today fills its width */
-@media (min-width: 1200px) { html.desk .today { grid-template-columns: minmax(0, 1.1fr) minmax(0, 1fr); gap: 24px; } } html.desk section:has(> .pace) { max-width: none; } html.desk .pace { height: 140px; }
+@container pane (min-width: 981px) { html.desk .today { grid-template-columns: minmax(0, 1.1fr) minmax(0, 1fr); gap: 24px; } } html.desk section:has(> .pace) { max-width: none; } html.desk .pace { height: 140px; }
 .tab.add span, .tab.add span svg { color: var(--on-go); }
 html.desk #work.keep table.desk { table-layout: auto; } html.desk #work.keep table.desk td { white-space: nowrap; }
