@@ -279,14 +279,19 @@ Object.assign(ACT, {
 // A copied page of either kind is read here. The app does not fetch the site by itself yet.
 const ENG_OPT = /^([A-Z]{2,3}\d{3,6}-\d{2})\b[\s:,|-]*(.*)$/, ENG_PART = /^(?:Ref\s*No\.?\s*:?\s*(\w+)\s+)?(\d{6,8})(?:\s+(.*))?$/i, ENG_REF = /^Ref\s*No\.?\s*:?\s*(\w+)$/i;
 function parseCummins(text) {
-  const lines = String(text || '').split(/\r?\n/).map((l) => l.replace(/\s+/g, ' ').trim()).filter(Boolean), opts = [], parts = [], seenO = new Map(), seenP = new Set(); let cur = '', ref = '';
-  const wordy = (l) => !!l && /[a-z]{3}/i.test(l) && !ENG_OPT.test(l) && !ENG_PART.test(l) && !ENG_REF.test(l) && !/^(option|filter by|ref no|part number|description|qty|quantity)\b/i.test(l);
+  const lines = String(text || '').split(/\r?\n/).map((l) => l.replace(/\s+/g, ' ').trim()).filter(Boolean), opts = [], parts = [], seenO = new Map(), seenP = new Set(); let cur = '', ref = '', wantName = false, lastPart = null;
+  const wordy = (l) => !!l && /[a-z]{3}/i.test(l) && !ENG_OPT.test(l) && !ENG_PART.test(l) && !ENG_REF.test(l) && !/^(option|filter by|ref no|part number|description|qty|quantity|dimensions|group|plant code|date|not available|notification|home|engine parts search)\b/i.test(l);
   for (let i = 0; i < lines.length; i++) { const l = lines[i]; let m;
     if ((m = l.match(ENG_OPT))) { let name = m[2].trim(); if (!name && wordy(lines[i + 1])) name = lines[++i]; cur = m[1]; if (!seenO.has(cur)) { const o = { opt: cur, name }; seenO.set(cur, o); opts.push(o); } else if (name && !seenO.get(cur).name) seenO.get(cur).name = name; continue; }
+    // an option's own page names it as "Option Detail - BB1922-11" and "Option BB1922-11", with its name on a Description line below
+    if ((m = l.match(/^Option(?:\s+Detail)?\s*[-:]?\s*([A-Z]{2,3}\d{3,6}-\d{2})$/i))) { cur = m[1].toUpperCase(); if (!seenO.has(cur)) { const o = { opt: cur, name: '' }; seenO.set(cur, o); opts.push(o); } wantName = true; continue; }
+    if (wantName && (m = l.match(/^Description\s*:?\s*(.*)$/i))) { let name = m[1].trim(); if (!name && wordy(lines[i + 1])) name = lines[++i]; if (name && seenO.get(cur) && !seenO.get(cur).name) seenO.get(cur).name = name; wantName = false; continue; }
+    if (lastPart && (m = l.match(/^Quantity\s*:?\s*(\d+)$/i))) { lastPart.qty = +m[1]; continue; }
+    if (lastPart && !lastPart.dim && (m = l.match(/^Dimensions\s*:?\s*(.+)$/i))) { lastPart.dim = m[1].trim(); continue; }
     if ((m = l.match(ENG_REF))) { ref = m[1]; continue; }
     if ((m = l.match(ENG_PART))) { let desc = (m[3] || '').trim(); if (!desc && wordy(lines[i + 1])) desc = lines[++i]; const r = m[1] || ref; ref = '';
       if (!desc) continue;
-      const k = cur + '|' + m[2]; if (seenP.has(k)) continue; seenP.add(k); parts.push({ pn: m[2], desc, ref: r || '', opt: cur }); continue; }
+      const k = cur + '|' + m[2]; if (seenP.has(k)) continue; seenP.add(k); lastPart = { pn: m[2], desc, ref: r || '', opt: cur }; wantName = false; parts.push(lastPart); continue; }
     ref = '';
   }
   return { opts, parts };
@@ -296,7 +301,7 @@ function fileEngine(truckId, parsed) {
   const t = DB.get(truckId); if (!t) return { opts: 0, parts: 0 }; const esn = String(t.f.esn || '').replace(/\D/g, '');
   const opts = (t.f.engOpts || []).slice(), at = new Map(opts.map((o, i) => [o.opt, i])), parts = (t.f.engParts || []).slice(), have = new Set(parts.map((p) => p.opt + '|' + p.pn)); let no = 0, np = 0;
   for (const o of parsed.opts) { if (at.has(o.opt)) { const i = at.get(o.opt); if (o.name && !opts[i].name) opts[i] = { opt: o.opt, name: o.name }; } else { at.set(o.opt, opts.length); opts.push({ opt: o.opt, name: o.name || '' }); no++; } }
-  for (const p of parsed.parts) { if (esn && p.pn === esn) continue; const k = p.opt + '|' + p.pn; if (have.has(k)) continue; have.add(k); parts.push({ pn: p.pn, desc: p.desc, ref: p.ref, opt: p.opt }); np++; }
+  for (const p of parsed.parts) { if (esn && p.pn === esn) continue; const k = p.opt + '|' + p.pn; if (have.has(k)) continue; have.add(k); parts.push(Object.assign({ pn: p.pn, desc: p.desc, ref: p.ref, opt: p.opt }, p.qty ? { qty: p.qty } : {}, p.dim ? { dim: p.dim } : {})); np++; }
   if (no || np) DB.put('truck', t.id, { engOpts: opts, engParts: parts, engAt: Date.now() });
   return { opts: no, parts: np };
 }
@@ -309,7 +314,7 @@ function engineRows(t) {
   let out = '', shown = 0; const cap = words.length ? 200 : 400;
   for (const [opt, list] of [...by].sort((a, b) => label(a[0]).localeCompare(label(b[0])))) { out += '<div class="group"><span>' + esc(label(opt)) + '</span><span>' + list.length + '</span></div>';
     for (const p of list) { if (shown >= cap) break; shown++; const mine = ix.byPn.get(normPn(p.pn));
-      out += '<button class="row" data-a="eopen" data-id="' + t.id + '" data-pn="' + esc(p.pn) + '" data-opt="' + esc(p.opt) + '"><span class="grow"><div class="t">' + esc(p.pn) + '</div><div class="s">' + esc(p.desc + (p.ref ? '  •  Ref ' + p.ref : '')) + '</div></span>' + (mine ? '<span class="r">' + pill('in my parts', 'steel') + '</span>' : '') + '</button>'; } }
+      out += '<button class="row" data-a="eopen" data-id="' + t.id + '" data-pn="' + esc(p.pn) + '" data-opt="' + esc(p.opt) + '"><span class="grow"><div class="t">' + esc(p.pn) + '</div><div class="s">' + esc(p.desc + (p.dim ? '  •  ' + p.dim : '') + (p.qty ? '  •  Qty ' + p.qty : '') + (p.ref ? '  •  Ref ' + p.ref : '')) + '</div></span>' + (mine ? '<span class="r">' + pill('in my parts', 'steel') + '</span>' : '') + '</button>'; } }
   if (rows.length > shown) out += '<div class="muted small">' + (rows.length - shown) + ' more. Search to narrow it down.</div>';
   // options whose parts have not been brought in yet: named, so you can see what the engine has and which to open on the Cummins site
   const empty = opts.filter((o) => !parts.some((p) => p.opt === o.opt) && (!words.length || hit(o.opt + ' ' + o.name)));
