@@ -493,7 +493,7 @@ say: speedometer not working; speedo dead; gauges dead; gauge reads wrong; cruis
 - Wiring @ Pigtail, Wire and loom @
 `;
 const SYMPTOMS = (() => { const out = []; let cur = null;
-  for (const raw of SYMPTOM_TEXT.split('\n')) { const l = raw.trim(); if (!l) continue;
+  for (const raw of (SYMPTOM_TEXT + '\n' + SYMPTOM_TEXT2 + '\n' + SYMPTOM_TEXT3).split('\n')) { const l = raw.trim(); if (!l) continue;
     if (l.startsWith('# ')) { cur = { title: l.slice(2), id: 'sx-' + l.slice(2).toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, ''), say: [], asks: [], causes: [] }; out.push(cur); }
     else if (!cur) continue;
     else if (l.startsWith('say:')) cur.say = l.slice(4).split(';').map((s) => s.trim()).filter(Boolean);
