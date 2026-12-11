@@ -62,13 +62,13 @@ function paccarBlock(p) {
   const f = p.f, pc = f.pc && typeof f.pc === 'object' ? f.pc : null, btns = '<div class="row-btns"><button class="btn sm" data-a="paccar-open" data-pn="' + esc(f.pn || '') + '">Look up in PACCAR</button><button class="btn sm" data-a="paccar-paste">Paste a PACCAR page</button></div>';
   if (!pc) return '';
   if (pc.miss) return '<section class="col" style="gap:8px"><h2>PACCAR</h2><div class="muted">PACCAR did not show this number' + (f.pcAt ? ' when asked ' + esc(ago(f.pcAt)) : '') + '.</div>' + btns + '</section>';
-  const has = (pc.pdc || []).filter((e) => e && e.q > 0), zero = (pc.pdc || []).filter((e) => e && !(e.q > 0)), pr = pc.prices || {}, d = pc.details || {};
+  const home = (e) => e && e.c === 'LOU', all = (pc.pdc || []).filter(Boolean), has = all.filter(home).concat(all.filter((e) => !home(e) && e.q > 0)), zero = all.filter((e) => !home(e) && !(e.q > 0)), pr = pc.prices || {}, d = pc.details || {};
   const price = [['list', 'list'], ['resale', 'resale'], ['shown', 'price shown'], ['stdNet', 'std net'], ['bestNet', 'best net'], ['core', 'core']].filter(([k]) => num(pr[k]) > 0).map(([k, l]) => fact(money(pr[k]), l)).join('');
   return '<section class="col" style="gap:8px"><h2>PACCAR</h2>' +
     (pc.status ? '<div class="banner' + (/^N/.test(pc.status) ? ' warn' : '') + '">' + 'PACCAR status ' + esc(pc.status) + '</div>' : '') +
     (pc.use ? '<div class="banner">Use <b class="pn">' + esc(pc.use) + '</b> instead.<button class="btn sm" data-a="open-pn" data-pn="' + esc(pc.use) + '">Open it</button></div>' : '') +
     (pc.note ? '<div class="muted">PACCAR note: ' + esc(pc.note) + '</div>' : '') +
-    ((pc.pdc || []).length ? (has.length ? '<div class="stats">' + has.map((e) => fact(String(e.q), 'at ' + e.c + (e.star ? '*' : ''))).join('') + '</div>' : '<div class="muted">No PACCAR warehouse shows stock.</div>') +
+    ((pc.pdc || []).length ? (has.length ? '<div class="stats">' + has.map((e) => fact(e.q > 0 ? String(e.q) : e.nof ? 'none' : '0', 'at ' + e.c + (e.star ? '*' : '') + (e.nof ? ', not carried' : ''), null, home(e) ? 'ok' : '')).join('') + '</div>' : '<div class="muted">No PACCAR warehouse shows stock.</div>') +
       (zero.length ? '<div class="muted small">' + esc(zero.map((e) => e.c + (e.star ? '*' : '') + ' ' + (e.nof ? 'not carried' : e.q === 0 ? '0' : 'no figure')).join('  •  ')) + '</div>' : '') : '') +
     (price ? '<div class="stats">' + price + '</div>' : '') +
     '<div class="muted small">' + esc([d.stocking ? 'stocking ' + d.stocking : '', d.stockClass ? 'class ' + d.stockClass : '', d.pack ? 'pack ' + d.pack : '', d.uom || '', pc.vmrs ? 'VMRS ' + pc.vmrs : '', f.pcAt ? 'read ' + ago(f.pcAt) : ''].filter(Boolean).join('  •  ')) + '</div>' + btns + '</section>';

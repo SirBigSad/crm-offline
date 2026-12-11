@@ -162,7 +162,7 @@ button.row:hover, .row.tap:hover { background: var(--bg); }
 button.fact:hover { background: var(--bg); }
 .fact b { font: 600 28px/1 var(--display); font-variant-numeric: tabular-nums; }
 .fact span { font-size: 14px; color: var(--muted); }
-.fact b.bad { color: var(--bad); }
+.fact b.bad { color: var(--bad); } .fact b.ok { color: var(--ok); } .fact b.ok + span { color: var(--ok); }
 
 /* ---------- record ---------- */
 .rec-head { display: flex; gap: 10px; align-items: flex-start; }
