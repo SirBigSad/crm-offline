@@ -12,6 +12,7 @@ if (typeof window !== 'undefined' && window.Android && !window.CRMHost) {
     http: (url, o) => new Promise((res) => { const id = String(++n); waiting[id] = res; window.Android.http(id, (o && o.method) || 'GET', url, JSON.stringify((o && o.headers) || {}), (o && o.body) || ''); }),
     saveFile: (name, text) => { window.Android.saveFile(name, /\.csv$/.test(name) ? 'text/csv' : 'application/json', text); },
     copy: (text) => { window.Android.copyText(text); return true; },
+    fontScale: window.Android.fontScale ? () => { try { return parseFloat(window.Android.fontScale()) || 1; } catch (_) { return 1; } } : null,
     print: (title) => { window.Android.printPage(title); },
     // read a public web page (price checks, competitor specials); only https, only reading
     web: (url) => new Promise((res) => { const id = String(++n); waiting[id] = res; window.Android.fetchPage(id, url); }),

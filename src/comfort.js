@@ -3,6 +3,7 @@ let LOOK = { size: 1, hc: false, dense: false, zebra: false }, SEEN_BUILD = '';
 const BUILD_NO = '__BUILD__';
 // what changed lately, newest first: shown once after an update
 const WHATS_NEW = [
+  'Easier in the hand. On the phone, text is a size larger and every small button, tick and tab answers to a full-size touch. The text size follows your phone\'s own setting until you pick one here. A low margin or a price under trade now carries a small arrow as well as its colour. Delete has moved to the end of a form, away from Save. There is a second typeface, Inter, to try under Settings, Look.',
   'Photos no longer hold sync up. Pictures the app finds on the web for a part are not uploaded any more (the other device fetches them again when you open one), your own photos go up ten at a time, and Last synced counts from when your records went across. The Sync sheet now keeps itself current while it is open.',
   'A going-over for bugs. Sync: a file the other device tidied away mid-sync no longer fails the whole sync, the full copy is rewritten far less often, and a sync the app starts itself always leaves a gap after the one before, so a failing sync cannot run in a loop. Email: an attachment Gmail failed to hand over stays waiting instead of being dropped. Today is quicker to redraw on a large set of records.',
   'Sync says what it is doing during the long part (saving a full copy, clearing old files) instead of sitting on Uploading, sends that copy several files at a time, and gives up on a request that gets no answer after two minutes so it can try again. When GitHub asks for a pause because of too many saves, it now says so and gives the time it starts again, instead of blaming the key.',
@@ -66,12 +67,15 @@ const WHATS_NEW = [
   'A truck\'s VIN is read by itself when you save it, and a mistyped VIN is flagged.',
   'Cores show their age in days; quotes can be duplicated; expired deals fade.',
 ];
-function applyLook() { const h = document.documentElement; h.style.zoom = LOOK.size && LOOK.size !== 1 ? String(LOOK.size) : ''; h.classList.toggle('hc', !!LOOK.hc); h.classList.toggle('dense', !!LOOK.dense); h.classList.toggle('zebra', !!LOOK.zebra); h.classList.toggle('still', LOOK.motion === false); }
-async function loadComfort() { try { LOOK = Object.assign(LOOK, (await DISK.kvGet('look')) || {}); LOCK = (await DISK.kvGet('lock')) || null; BGLOOK = Object.assign(BGLOOK, (await DISK.kvGet('bulk')) || {}); SEEN_BUILD = (await DISK.kvGet('seenBuild')) || ''; } catch (_) {} if (typeof document !== 'undefined') applyLook(); }
+function applyLook() { const h = document.documentElement; h.style.zoom = LOOK.size && LOOK.size !== 1 ? String(LOOK.size) : ''; h.classList.toggle('hc', !!LOOK.hc); h.classList.toggle('dense', !!LOOK.dense); h.classList.toggle('zebra', !!LOOK.zebra); h.classList.toggle('still', LOOK.motion === false); h.classList.toggle('face-inter', LOOK.face === 'inter'); }
+async function loadComfort() { try { LOOK = Object.assign(LOOK, (await DISK.kvGet('look')) || {}); LOCK = (await DISK.kvGet('lock')) || null; BGLOOK = Object.assign(BGLOOK, (await DISK.kvGet('bulk')) || {}); SEEN_BUILD = (await DISK.kvGet('seenBuild')) || ''; } catch (_) {} 
+  // until a text size is picked here, the phone's own text size setting is followed
+  try { const fs = typeof HOST !== 'undefined' && HOST && HOST.fontScale ? num(HOST.fontScale()) : 0; if (fs && !LOOK.sizeSet) LOOK.size = Math.max(0.85, Math.min(1.4, Math.round(fs * 20) / 20)); } catch (_) {}
+  if (typeof document !== 'undefined') applyLook(); }
 function setLook(patch) { Object.assign(LOOK, patch); LOOK.size = Math.max(0.85, Math.min(1.4, Math.round(num(LOOK.size || 1) * 20) / 20)); applyLook(); DISK.kvSet('look', LOOK); }
 const SIZES = [[0.9, 'Small'], [1, 'Normal'], [1.1, 'Large'], [1.25, 'Larger']];
 function lookHtml() { return '<div class="muted small" style="margin-top:4px">Text size</div><div class="seg" style="max-width:420px">' + SIZES.map(([v, l]) => '<button class="' + (Math.abs(LOOK.size - v) < 0.03 ? 'on' : '') + '" data-a="look-size" data-v="' + v + '">' + l + '</button>').join('') + '</div>' +
-  '<label class="bar" style="margin-top:4px;flex-wrap:nowrap;align-items:flex-start"><input type="checkbox" style="flex:none;margin-top:3px" data-c="look-hc"' + (LOOK.hc ? ' checked' : '') + '><span>Stronger contrast, for sunlight and bright cabs</span></label>' + lookBox('look-dense', LOOK.dense, 'Compact rows: more on each screen') + lookBox('look-zebra', LOOK.zebra, 'Shade every other row in lists and tables') + lookBox('look-motion', LOOK.motion !== false, 'Movement: screens slide in, totals count up, a filed row slides away') + lookBox('look-buzz', LOOK.buzz !== false, 'Feel it on the phone: faint where you tap a lot, firmer on the bottom bar, a double tap for done, a longer one when something is wrong') + lookBox('look-sound', !!LOOK.sound, 'Soft sounds for done and for something wrong'); }
+  '<label class="bar" style="margin-top:4px;flex-wrap:nowrap;align-items:flex-start"><input type="checkbox" style="flex:none;margin-top:3px" data-c="look-hc"' + (LOOK.hc ? ' checked' : '') + '><span>Stronger contrast, for sunlight and bright cabs</span></label>' + lookBox('look-dense', LOOK.dense, 'Compact rows: more on each screen') + '<div class="muted small" style="margin-top:8px">Typeface</div><div class="seg" style="max-width:420px"><button class="' + (LOOK.face !== 'inter' ? 'on' : '') + '" data-a="look-face" data-v="">Jakarta</button><button class="' + (LOOK.face === 'inter' ? 'on' : '') + '" data-a="look-face" data-v="inter">Inter</button></div>' + lookBox('look-zebra', LOOK.zebra, 'Shade every other row in lists and tables') + lookBox('look-motion', LOOK.motion !== false, 'Movement: screens slide in, totals count up, a filed row slides away') + lookBox('look-buzz', LOOK.buzz !== false, 'Feel it on the phone: faint where you tap a lot, firmer on the bottom bar, a double tap for done, a longer one when something is wrong') + lookBox('look-sound', !!LOOK.sound, 'Soft sounds for done and for something wrong'); }
 const lookBox = (c, on, label) => '<label class="bar" style="flex-wrap:nowrap;align-items:flex-start"><input type="checkbox" style="flex:none;margin-top:3px" data-c="' + c + '"' + (on ? ' checked' : '') + '><span>' + label + '</span></label>';
 
 // after every draw: clear buttons on filter boxes, a way out of an empty filter, the top button
@@ -112,7 +116,7 @@ function wireComfort() {
   document.addEventListener('keydown', (e) => { if ((e.ctrlKey || e.metaKey) && !e.altKey && !e.shiftKey && e.key.toLowerCase() === 'k') { e.preventDefault(); e.stopPropagation(); jumpSheet(); } }, true);
   document.addEventListener('contextmenu', (e) => { const dd = e.target.closest && e.target.closest('.kv dd'); if (!dd || e.target.closest('a,button,input,textarea')) return; const t = dd.textContent.trim(); if (!t) return; e.preventDefault(); copyText(t, 'Copied: ' + (t.length > 40 ? t.slice(0, 40) + '…' : t)); });
   document.addEventListener('keydown', (e) => {
-    if ((e.ctrlKey || e.metaKey) && !e.altKey && (e.key === '=' || e.key === '+' || e.key === '-' || e.key === '0')) { e.preventDefault(); setLook({ size: e.key === '0' ? 1 : LOOK.size + (e.key === '-' ? -0.05 : 0.05) }); toast('Text size ' + Math.round(LOOK.size * 100) + '%'); return; }
+    if ((e.ctrlKey || e.metaKey) && !e.altKey && (e.key === '=' || e.key === '+' || e.key === '-' || e.key === '0')) { e.preventDefault(); setLook({ sizeSet: true, size: e.key === '0' ? 1 : LOOK.size + (e.key === '-' ? -0.05 : 0.05) }); toast('Text size ' + Math.round(LOOK.size * 100) + '%'); return; }
     if (e.key === 'Escape' && e.target.matches && e.target.matches('input[data-i="lf"]') && e.target.value) { e.preventDefault(); e.stopPropagation(); ACT['lf-clear'](e.target); }
   }, true);
   // nearing the end of a long list loads the next stretch by itself, so Show more rarely needs a tap
@@ -126,7 +130,8 @@ function wireComfort() {
   document.addEventListener('keydown', (e) => { if ((e.ctrlKey || e.metaKey) && !e.altKey && e.key.toLowerCase() === 'p') { e.preventDefault(); e.stopPropagation(); ACT['print-view'](); } }, true);
 }
 Object.assign(ACT, {
-  'look-size': (el) => { setLook({ size: num(el.dataset.v) }); renderMain(); },
+  'look-size': (el) => { setLook({ size: num(el.dataset.v), sizeSet: true }); renderMain(); },
+  'look-face': (el) => { setLook({ face: el.dataset.v }); renderMain(); },
   'lf-clear': (el) => { const k = el.dataset.k; S.f[k] = ''; S.limit = 120; renderMain(); deskAfter(); comfortAfter(); const inp = document.querySelector('input[data-i="lf"][data-k="' + k + '"]'); if (inp && isWide()) inp.focus(); },
   'to-top': () => { const s = scroller(); if (s) s.scrollTo({ top: 0, behavior: 'smooth' }); },
   'whats-new': () => whatsNew(true),

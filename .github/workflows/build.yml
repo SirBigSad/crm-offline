@@ -43,6 +43,7 @@ jobs:
         run: |
           mkdir -p fonts
           curl -fsSL --retry 3 -o fonts/PlusJakartaSans.ttf "https://raw.githubusercontent.com/google/fonts/main/ofl/plusjakartasans/PlusJakartaSans%5Bwght%5D.ttf" || echo "could not fetch the typeface (the app falls back to the phone's own)"
+          curl -fsSL --retry 3 -o fonts/Inter.ttf "https://raw.githubusercontent.com/google/fonts/main/ofl/inter/Inter%5Bopsz%2Cwght%5D.ttf" || echo "could not fetch the second typeface (that choice falls back to the phone's own)"
           curl -fsSL --retry 3 -o fonts/JetBrainsMono.ttf "https://raw.githubusercontent.com/google/fonts/main/ofl/jetbrainsmono/JetBrainsMono%5Bwght%5D.ttf" || echo "could not fetch the part-number typeface (the app falls back to the phone's own fixed-width face)"
           ls -la fonts
       - uses: actions/upload-artifact@v4
@@ -522,6 +523,9 @@ jobs:
                       }
                   });
                   web.addJavascriptInterface(new Object() {
+                      // the phone's own text size setting, so the app can follow it
+                      @JavascriptInterface
+                      public String fontScale() { try { return String.valueOf(getResources().getConfiguration().fontScale); } catch (Exception e) { return "1"; } }
                       @JavascriptInterface
                       public void copyText(String text) {
                           runOnUiThread(() -> {

@@ -126,8 +126,8 @@ let SHEET = null;
 function sheet(title, body, o) {
   o = o || {}; SHEET = o; let el = $('sheet'); if (!el) { el = document.createElement('div'); el.id = 'sheet'; document.body.appendChild(el); }
   el.hidden = false;
-  el.innerHTML = '<div class="sheet' + (o.big ? ' big' : '') + '" role="dialog" aria-label="' + esc(title) + '"><header><h2>' + esc(title) + '</h2><button class="icon-btn" data-a="sheet-close" aria-label="Close">' + ic('x') + '</button></header><div class="body"><div class="form" id="sheet-body">' + body + '</div></div>' +
-    (o.onSave || o.onDelete ? '<footer>' + (o.onDelete ? '<button class="btn quiet" style="margin-right:auto;color:var(--bad)" data-a="sheet-delete">Delete</button>' : '') + '<button class="btn" data-a="sheet-close">Cancel</button>' + (o.extraBtn || '') + (o.onSave ? '<button class="btn go" data-a="sheet-save">' + esc(o.saveLabel || 'Save') + '</button>' : '') + '</footer>' : '') + '</div>';
+  el.innerHTML = '<div class="sheet' + (o.big ? ' big' : '') + '" role="dialog" aria-label="' + esc(title) + '"><header><h2>' + esc(title) + '</h2><button class="icon-btn" data-a="sheet-close" aria-label="Close">' + ic('x') + '</button></header><div class="body"><div class="form" id="sheet-body">' + body + '</div>' + (o.onDelete ? '<div class="sheet-del"><button class="btn quiet" data-a="sheet-delete">' + ic('trash') + 'Delete this</button></div>' : '') + '</div>' +
+    (o.onSave || o.onDelete ? '<footer><button class="btn" data-a="sheet-close">Cancel</button>' + (o.extraBtn || '') + (o.onSave ? '<button class="btn go" data-a="sheet-save">' + esc(o.saveLabel || 'Save') + '</button>' : '') + '</footer>' : '') + '</div>';
   const first = el.querySelector('[autofocus], .body input:not([type=hidden]), .body textarea'); if (first && isWide()) first.focus();
   if (typeof sheetOpened === 'function') sheetOpened(title);
 }

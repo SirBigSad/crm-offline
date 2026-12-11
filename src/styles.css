@@ -2,7 +2,7 @@
    Look: a trading desk for parts. Blue-black ground, white figures in even columns, one typeface.
    Green means stock or a gain, red means none or a loss, blue is the one thing to press. Dark is the app's own look; Light is a setting. */
 :root {
-  --bg: #0A0D12; --surface: #0F141B; --sunk: #171D26; --ink: #F2F5F8; --muted: #8B97A7; --faint: #6F7C8D; --line: #1E2631;
+  --bg: #0A0D12; --surface: #0F141B; --sunk: #171D26; --ink: #F2F5F8; --muted: #8B97A7; --faint: #7D8A9B; --line: #1E2631;
   --go: #2563EB; --on-go: #FFFFFF; --steel: #6EA8FF; --steel-bg: #16233B; --bar: #24406E;
   --ok: #2FBF8F; --ok-bg: #0F3329; --warn: #E2B04A; --warn-bg: #33290F; --bad: #FF8090; --bad-bg: #3A1820;
   --shadow: 0 1px 2px rgba(0, 0, 0, .5), 0 12px 32px rgba(0, 0, 0, .55); color-scheme: dark;
@@ -789,3 +789,47 @@ svg.art { width: 120px; height: 80px; fill: none; stroke: var(--faint); stroke-w
 .row[data-a]:active { background: var(--sunk); }
 html.still *:not(.spin) { animation: none !important; transition: none !important; }
 @media (prefers-reduced-motion: reduce) { #sheet-ghost { display: none; } }
+
+/* ===== in the hand: text you can read and targets you can hit (phone only; the PC keeps its tighter sizes) ===== */
+/* body text 16, second lines 14; 11 and 12 stay for labels only */
+html:not(.desk) body { font-size: 16px; }
+html:not(.desk) .brand small { font-size: 14px; }
+html:not(.desk) .btn.sm { font-size: 16px; }
+html:not(.desk) .chip { font-size: 16px; }
+html:not(.desk) .group { font-size: 16px; }
+html:not(.desk) .ticket .label { font-size: 16px; }
+html:not(.desk) .kv dt { font-size: 14px; }
+html:not(.desk) .qline .hint { font-size: 14px; }
+html:not(.desk) .kind { font-size: 16px; }
+html:not(.desk) .bars .lab { font-size: 16px; }
+html:not(.desk) .grid-photos .s { font-size: 14px; }
+html:not(.desk) .qline .hint.also .chip { font-size: 14px; }
+html:not(.desk) #offline { font-size: 14px; }
+html:not(.desk) #pull { font-size: 14px; }
+html:not(.desk).dense .row .s { font-size: 14px; }
+html:not(.desk) .crumbs .btn { font-size: 14px; }
+html:not(.desk) #toast small { font-size: 14px; }
+html:not(.desk) .pn { font-size: 16px; }
+html:not(.desk) .row .s { font-size: 14px; }
+html:not(.desk) .row .r .num { font-size: 16px; }
+html:not(.desk) .stop .n { font-size: 16px; }
+html:not(.desk) #set-jump .chip { font-size: 14px; }
+html:not(.desk) .tipline { font-size: 14px; }
+html:not(.desk) .row .t { font-size: 16px; }
+html:not(.desk) .tool b { font-size: 16px; }
+html:not(.desk) .tool small { font-size: 14px; }
+html:not(.desk) .since { font-size: 14px; }
+/* every small control answers to a 48-high touch, though it looks the same size */
+html:not(.desk) :is(.btn.sm, .chip, .sync, .seg button, .check, .icon-btn, .rtabs button, .lnk, [data-a=fold], [data-a=wsort], .banner .btn) { position: relative; }
+html:not(.desk) :is(.btn.sm, .chip, .sync, .seg button, .icon-btn, .rtabs button, [data-a=fold], [data-a=wsort], .banner .btn)::after { content: ''; position: absolute; left: 0; right: 0; top: 50%; height: 48px; transform: translateY(-50%); }
+html:not(.desk) .check::after { content: ''; position: absolute; left: 50%; top: 50%; width: 48px; height: 48px; transform: translate(-50%, -50%); }
+html:not(.desk) .row .lnk::after { content: ''; position: absolute; left: -4px; right: -4px; top: 50%; height: 40px; transform: translateY(-50%); }
+html:not(.desk) .btn:not(.sm) { min-height: 48px; } html:not(.desk) .fact[data-a] { min-height: 48px; } html:not(.desk) .field select, html:not(.desk) select.inp { min-height: 48px; }
+/* a figure that is bad says so with a mark as well as a colour */
+.pill.bad.gp::before, .pill.bad.vs::before { content: '\25BE'; font-size: 11px; margin-right: -2px; } .pill.ok.vs::before { content: '\25B4'; font-size: 11px; margin-right: -2px; }
+/* deleting sits at the end of the form, away from Save and Cancel */
+.sheet-del { margin-top: 24px; padding-top: 12px; border-top: 1px solid var(--line); } .sheet-del .btn { color: var(--bad); }
+/* the other typeface, if chosen under Settings, Look */
+html.face-inter { --display: 'Inter', system-ui, -apple-system, 'Segoe UI', Roboto, sans-serif; --body: 'Inter', system-ui, -apple-system, 'Segoe UI', Roboto, sans-serif; font-feature-settings: 'tnum' 1, 'cv11' 1, 'ss01' 1; letter-spacing: -0.006em; }
+html:not(.desk) .chips.scroll, html:not(.desk) #set-jump { padding-block: 7px; margin-block: -7px; } html:not(.desk) .chips:not(.scroll) { row-gap: 14px; } html:not(.desk) .row-btns { row-gap: 12px; }
+html:not(.desk) :is(.watch-head button, [data-a=stop-brief]) { position: relative; } html:not(.desk) :is(.watch-head button, [data-a=stop-brief])::after { content: ''; position: absolute; left: 0; right: 0; top: 50%; height: 48px; transform: translateY(-50%); }
