@@ -54,6 +54,9 @@ const server = net.createServer((s) => {
   // a new arrival later is found by itself
   msgs.push({ uid: 11, parts: [['KP176160.pdf', wrap(pdf)]] });
   assert.equal(await X.__eval('mailCheck(true)'), 1); assert.deepEqual(X.__eval('MAIL_ST.wait.map((w) => w.name)'), ['KP176160.pdf']);
+  // a device that looked under an older rule goes back over its mail once, and does not offer again what was already reviewed
+  X.__eval('MAIL_ST.v = 2; MAIL_ST.wait = []'); assert.equal(X.__eval('mailRule()'), true); assert.equal(X.__eval('MAIL_ST.last'), 0); assert.equal(X.__eval('mailRule()'), false);
+  assert.equal(await X.__eval('mailCheck(true)'), 1); assert.deepEqual(X.__eval('MAIL_ST.wait.map((w) => w.name)'), ['KP176160.pdf']);
   // names: only those that start with KP or Quote and are PDFs
   for (const [n, want] of [['Parts_Invoice_KP176161.pdf', true], ['Parts_Invoice_QUOTATION.pdf', true], ['parts invoice kp176161.PDF', true], ['KP176150.pdf', true], ['kp176150.PDF', true], ['Quote 1.pdf', true], ['QUOTE-9.pdf', true], ['Re KP176150.pdf', true], ['Statement.pdf', false], ['Backup plan.pdf', false], ['KP176150.xlsx', false], ['kp-notes.pdf', false], ['Skpd88812.pdf', false], ['', false]]) assert.equal(X.__eval('mailWanted(' + JSON.stringify(n) + ')'), want, n);
   server.close(); X.__eval('HOST.imap.close()');
