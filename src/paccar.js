@@ -68,14 +68,14 @@ function paccarBlock(p) {
     (pc.status ? '<div class="banner' + (/^N/.test(pc.status) ? ' warn' : '') + '">' + 'PACCAR status ' + esc(pc.status) + '</div>' : '') +
     (pc.use ? '<div class="banner">Use <b class="pn">' + esc(pc.use) + '</b> instead.<button class="btn sm" data-a="open-pn" data-pn="' + esc(pc.use) + '">Open it</button></div>' : '') +
     (pc.note ? '<div class="muted">PACCAR note: ' + esc(pc.note) + '</div>' : '') +
-    ((pc.pdc || []).length ? (has.length ? '<div class="stats">' + has.map((e) => fact(e.q > 0 ? String(e.q) : e.nof ? 'none' : '0', 'at ' + e.c + (e.star ? '*' : '') + (e.nof ? ', not carried' : ''), null, home(e) ? 'ok' : '')).join('') + '</div>' : '<div class="muted">No PACCAR warehouse shows stock.</div>') +
+    ((pc.pdc || []).length ? (has.length ? whBars(has, home) : '<div class="muted">No PACCAR warehouse shows stock.</div>') +
       (zero.length ? '<div class="muted small">' + esc(zero.map((e) => e.c + (e.star ? '*' : '') + ' ' + (e.nof ? 'not carried' : e.q === 0 ? '0' : 'no figure')).join('  •  ')) + '</div>' : '') : '') +
     (price ? '<div class="stats">' + price + '</div>' : '') +
     '<div class="muted small">' + esc([d.stocking ? 'stocking ' + d.stocking : '', d.stockClass ? 'class ' + d.stockClass : '', d.pack ? 'pack ' + d.pack : '', d.uom || '', pc.vmrs ? 'VMRS ' + pc.vmrs : '', f.pcAt ? 'read ' + ago(f.pcAt) : ''].filter(Boolean).join('  •  ')) + '</div>' + btns + '</section>';
 }
 if (typeof DETAIL !== 'undefined') {
   const prev = DETAIL.part;
-  DETAIL.part = (p) => { const html = prev(p), block = paccarBlock(p) || '<section class="col" style="gap:8px"><h2>PACCAR</h2><div class="muted">Nothing read from PACCAR for this part yet.</div><div class="row-btns"><button class="btn sm" data-a="paccar-open" data-pn="' + esc(p.f.pn || '') + '">Look up in PACCAR</button><button class="btn sm" data-a="paccar-paste">Paste a PACCAR page</button></div></section>', mark = '<section class="col" style="gap:8px"><h2>Who buys it</h2>', i = html.indexOf(mark); return i < 0 ? html + block : html.slice(0, i) + block + html.slice(i); };
+  DETAIL.part = (p) => { const html = prev(p), block = paccarBlock(p) || '<section class="col" style="gap:8px"><h2>PACCAR</h2><div class="muted">Nothing read from PACCAR for this part yet.</div><div class="row-btns"><button class="btn sm" data-a="paccar-open" data-pn="' + esc(p.f.pn || '') + '">Look up in PACCAR</button><button class="btn sm" data-a="paccar-paste">Paste a PACCAR page</button></div></section>', m = html.indexOf('<!--stock-->'), i = m < 0 ? afterActions(html) : m; return html.slice(0, i) + block + html.slice(i); };
 }
 // On the PC the whole lookup runs by itself in the PACCAR window: sign in if asked, type the number, read the answer and the
 // Exception note. When PACCAR names a part to use instead, that part is looked up too, so the answer says where the replacement is.

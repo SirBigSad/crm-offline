@@ -77,7 +77,7 @@ function render() {
   const navBtn = ([id, label, icon]) => '<button class="nav ' + ((KIND[TAB_KIND[id]] || [''])[0]) + (S.tab === id && !S.q ? ' on' : '') + '" data-a="go" data-tab="' + id + '">' + ic(icon) + '<span>' + label + '</span>' + (c[id] ? '<span class="count">' + c[id] + '</span>' : '') + '</button>';
   const s = settings();
   $('app').innerHTML =
-    '<nav id="rail"><div class="brand"><i></i><div>CRM OFFLINE<small>' + esc(s.shop) + '</small></div></div>' + TABS.slice(0, -1).map(navBtn).join('') + '<div class="rail-gap"></div>' + navBtn(TABS[TABS.length - 1]) + '</nav>' +
+    '<nav id="rail"><div class="brand"><div>CRM Offline<small>' + esc(s.shop) + '</small></div></div>' + TABS.slice(0, -1).map(navBtn).join('') + '<div class="rail-gap"></div>' + navBtn(TABS[TABS.length - 1]) + '</nav>' +
     '<header id="top" class="' + (S.searching ? 'searching' : '') + (S.sel ? ' in-rec' : '') + '">' +
       (S.sel && !isWide() ? '<button class="icon-btn back" data-a="back" aria-label="Back">' + ic('back') + '</button>' : '') +
       '<h1 class="narrow-only grow">' + esc(S.sel && !isWide() ? TYPE_LABEL[S.sel.t] || '' : titleFor()) + '</h1>' +

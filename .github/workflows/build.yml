@@ -41,9 +41,7 @@ jobs:
       - name: Fetch the typefaces so the app looks right with no signal
         run: |
           mkdir -p fonts
-          for f in barlow/Barlow-Regular barlow/Barlow-Medium barlow/Barlow-SemiBold barlow/Barlow-Bold barlowcondensed/BarlowCondensed-Medium barlowcondensed/BarlowCondensed-SemiBold barlowcondensed/BarlowCondensed-Bold; do
-            curl -fsSL --retry 3 -o "fonts/$(basename $f).ttf" "https://raw.githubusercontent.com/google/fonts/main/ofl/$f.ttf" || echo "could not fetch $f (the app falls back to the phone's own typeface)"
-          done
+          curl -fsSL --retry 3 -o fonts/PlusJakartaSans.ttf "https://raw.githubusercontent.com/google/fonts/main/ofl/plusjakartasans/PlusJakartaSans%5Bwght%5D.ttf" || echo "could not fetch the typeface (the app falls back to the phone's own)"
           ls -la fonts
       - uses: actions/upload-artifact@v4
         with:
@@ -342,12 +340,11 @@ jobs:
               protected void onCreate(Bundle state) {
                   super.onCreate(state);
                   boolean night = (getResources().getConfiguration().uiMode & Configuration.UI_MODE_NIGHT_MASK) == Configuration.UI_MODE_NIGHT_YES;
-                  int bar = night ? 0xFF1B2125 : 0xFFFFFFFF;
+                  int bar = 0xFF0A0D12;
                   getWindow().setStatusBarColor(bar);
                   getWindow().setNavigationBarColor(bar);
-                  if (!night) getWindow().getDecorView().setSystemUiVisibility(View.SYSTEM_UI_FLAG_LIGHT_STATUS_BAR | View.SYSTEM_UI_FLAG_LIGHT_NAVIGATION_BAR);
                   web = new WebView(this);
-                  web.setBackgroundColor(night ? 0xFF121618 : 0xFFECEFED);
+                  web.setBackgroundColor(0xFF0A0D12);
                   WebSettings s = web.getSettings();
                   s.setJavaScriptEnabled(true);
                   s.setDomStorageEnabled(true);

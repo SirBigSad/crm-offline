@@ -205,18 +205,18 @@ function blazeBlock(p) {
   if (!blazeReady() && f.bzId == null) return '';
   const head = '<section class="col" style="gap:8px"><h2>Blaze</h2>';
   if (!f.bzId) return head + '<div class="muted">' + (at < 0 ? 'Blaze does not list this number. Checked ' + esc(ago(-at)) + '.' : blazeReady() ? 'Not read from Blaze yet.' : '') + '</div>' + (blazeReady() ? '<div class="row-btns"><button class="btn sm" data-a="blaze-one" data-id="' + p.id + '">Read from Blaze</button></div>' : '') + '</section>';
-  return head + '<div class="stats">' + fact(String(num(f.bzOn)), 'on hand') + (num(f.bzOrd) ? fact(String(num(f.bzOrd)), 'on order') : '') + (num(f.bzNet) ? fact(money(f.bzNet), 'net') : '') + (num(f.bzTrade) ? fact(money(f.bzTrade), f.bzBy ? 'trade, ' + f.bzBy : 'trade') : '') + (blazeGp(f) ? fact(Math.round(blazeGp(f) * 1000) / 10 + '%', 'GP, ' + money(num(f.bzTrade) - num(f.bzNet))) : '') + '</div>' +
-    '<div class="muted small">' + esc([f.bzBin ? 'Bin ' + f.bzBin : '', at > 0 ? 'read ' + ago(at) : 'read on another device'].filter(Boolean).join('  •  ')) + '</div>' +
+  return head + '<div class="stats">' + fact(String(num(f.bzOn)), 'on hand', null, num(f.bzOn) > 0 ? 'ok' : 'bad') + (f.bzBin ? fact(String(f.bzBin), 'bin') : '') + fact(String(num(f.bzOrd)), 'on order') + (num(f.bzNet) ? fact(money(f.bzNet), 'net') : '') + '</div>' +
+    '<div class="muted small">' + esc([at > 0 ? 'read ' + ago(at) : 'read on another device'].filter(Boolean).join('  •  ')) + '</div>' +
     (blazeReady() ? '<div class="row-btns"><button class="btn sm" data-a="blaze-one" data-id="' + p.id + '">Read again</button><button class="btn sm" data-a="blaze-price" data-id="' + p.id + '">Price for a customer</button></div>' : '') +
-    ((rows) => rows.length ? listOf(rows, '') : '')(blazePricesOf(f.pn).slice(0, 30).map((r) => '<div class="row"><span class="grow"><div class="t">' + esc(coName(r.f.company)) + '</div><div class="s">' + esc(r.f.acct ? 'Blaze account ' + r.f.acct + ', read ' : 'Blaze price, read ') + esc(ago(r.f.at)) + '</div></span><span class="r num">' + money(r.f.price) + '</span>' + (Array.isArray(r.f.am) && r.f.am.length > 1 ? '<button class="btn sm" data-a="blaze-amounts" data-id="' + esc(r.id) + '">Amounts</button>' : '') + (blazeReady() ? '<button class="btn sm" data-a="blaze-price" data-id="' + p.id + '" data-co="' + esc(r.f.company) + '">Again</button>' : '') + '</div>')) + '</section>';
+    ((rows) => rows.length ? listOf(rows, '') : '')(blazePricesOf(f.pn).slice(0, 30).map((r) => '<div class="row"><span class="grow"><div class="t">' + esc(coName(r.f.company)) + '</div><div class="s">' + esc(r.f.acct ? 'Blaze account ' + r.f.acct + ', read ' : 'Blaze price, read ') + esc(ago(r.f.at)) + '</div></span><span class="r num">' + money(r.f.price) + '</span>' + vsPill(r.f.price, f.bzTrade) + (Array.isArray(r.f.am) && r.f.am.length > 1 ? '<button class="btn sm" data-a="blaze-amounts" data-id="' + esc(r.id) + '">Amounts</button>' : '') + (blazeReady() ? '<button class="btn sm" data-a="blaze-price" data-id="' + p.id + '" data-co="' + esc(r.f.company) + '">Again</button>' : '') + '</div>')) + '</section>';
 }
 if (typeof DETAIL !== 'undefined') {
   const basePart = DETAIL.part;
   DETAIL.part = (p) => {
     // opening a part whose reading is over ten minutes old reads it again, quietly
     const k = normPn(p.f.pn); if (blazeReady() && !BZ.on && !_bzBusy.has(k) && blazeAge(p.f.pn) > 10 * 60000) { _bzBusy.add(k); blazeOne(p).then((r) => { if (r && (r.changed || !p.f.bzId)) render(); }).catch(() => {}).then(() => setTimeout(() => _bzBusy.delete(k), 60000)); }
-    const html = basePart(p), mark = '<section class="col" style="gap:8px"><h2>Who buys it</h2>', i = html.indexOf(mark);
-    return i < 0 ? html + blazeBlock(p) : html.slice(0, i) + blazeBlock(p) + html.slice(i);
+    const html = basePart(p), at = afterActions(html);
+    return html.slice(0, at) + blazeBlock(p) + '<!--stock-->' + html.slice(at);
   };
 }
 
