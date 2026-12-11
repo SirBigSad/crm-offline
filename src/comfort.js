@@ -3,6 +3,7 @@ let LOOK = { size: 1, hc: false, dense: false, zebra: false }, SEEN_BUILD = '';
 const BUILD_NO = '__BUILD__';
 // what changed lately, newest first: shown once after an update
 const WHATS_NEW = [
+  'On a truck, the engine serial number is now a link. The app works out whether it is a Cummins or a CAT, copies the serial and opens the Cummins parts catalogue or CAT SIS in your browser. The two addresses can be changed under Settings.',
   'A new typeface, Barlow: drawn from highway signs and licence plates, a little narrower, so more fits on a line. The one before (Jakarta) and Inter are still there under Settings, Look, Typeface.',
   'Easier in the hand. On the phone, text is a size larger and every small button, tick and tab answers to a full-size touch. The text size follows your phone\'s own setting until you pick one here. A low margin or a price under trade now carries a small arrow as well as its colour. Delete has moved to the end of a form, away from Save. There is a second typeface, Inter, to try under Settings, Look. Sync saves a full copy of everything far less often, and on the phone only on Wi-Fi.',
   'Photos no longer hold sync up. Pictures the app finds on the web for a part are not uploaded any more (the other device fetches them again when you open one), your own photos go up ten at a time, and Last synced counts from when your records went across. The Sync sheet now keeps itself current while it is open.',

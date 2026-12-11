@@ -29,7 +29,14 @@ assert.equal(X.looksBlocked(403, ''), true); assert.equal(X.looksBlocked(200, '<
 // 7 a competitor's specials page
 const deals = X.findDeals('<div><h3>Brake Drums 3030Q</h3><p>Only $119.00 each</p><p>Offer valid through 12/31/2026</p></div><div><h3>All filters</h3><p>Save 15% this month</p></div><p>Come visit our new store</p><li>Wiper blades WW-22-HD $11.99 ea</li>', 'FleetPride', 'https://fp.example/promos');
 assert.equal(deals.length, 3); assert.deepEqual([deals[0].pn, deals[0].price, deals[0].ends, deals[0].mine], ['3030Q', 119, '2026-12-31', true]); assert.equal(deals[1].price, ''); assert.match(deals[1].offer, /Save 15%/); assert.equal(deals[2].pn, 'WW-22-HD'); assert.equal(deals[2].mine, true);
-ok('competitor specials: offers, part numbers you sell, prices and end dates'); console.log('all ' + n + ' passed');
+ok('competitor specials: offers, part numbers you sell, prices and end dates');
+// the engine serial link: the maker comes from the Engine line, and failing that from the shape of the serial
+{ const mk = X.__eval('engineMaker');
+  for (const [e, s, want] of [['Cummins X15', '80012345', 'cummins'], ['ISX15', '', 'cummins'], ['X15 565hp', '79812345', 'cummins'], ['', '79812345', 'cummins'], ['CAT C15', 'BXS12345', 'cat'], ['Caterpillar 3406E', '', 'cat'], ['C-15 ACERT', 'MXS54321', 'cat'], ['', '6NZ12345', 'cat'], ['', 'BXS 12345', 'cat'], ['PACCAR MX-13', '12345678', ''], ['Detroit DD15', '47212345', ''], ['', '123', ''], ['', 'ABCDEFGH', ''], ['Catalytic heater', '', '']])
+    assert.equal(mk(e, s), want, 'engine "' + e + '" serial "' + s + '"');
+  X.__eval('setSetting')({ cumminsUrl: '', catUrl: 'https://sis2.cat.com/#/search?q={serial}' }); const url = X.__eval('engineUrl');
+  assert.equal(url('cummins', '79812345'), 'https://parts.cummins.com/'); assert.equal(url('cat', 'BXS12345'), 'https://sis2.cat.com/#/search?q=BXS12345'); assert.equal(url('', 'x'), ''); }
+ok('engine serial: Cummins and CAT told apart, and the link built'); console.log('all ' + n + ' passed');
 // ---- flyers and what a truck is due for (appended) ----
 {
   assert.deepEqual(X.flyerLinks('<a href="/media/flyers/december-specials.pdf">December flyer</a><a href="https://cdn.other.example/x.pdf?v=2">Brake sale</a><a href="/about">About</a><a href="http://plain.example/a.pdf">old</a>', 'https://rival.example/parts/specials/'), ['https://rival.example/media/flyers/december-specials.pdf', 'https://cdn.other.example/x.pdf?v=2']);

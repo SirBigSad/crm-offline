@@ -206,3 +206,28 @@ Object.assign(ACT, {
   'ecat-clear': (el) => { const t = DB.get(el.dataset.id); if (!t) return; const before = t.f.build || []; DB.rawPut('truck', t.id, { build: [] }); S.f.bq = ''; render(); toast('List cleared. Add it again from ECAT when you are ready.', () => { DB.rawPut('truck', t.id, { build: before }); render(); }); },
   'ecat-unadd': () => { const ps = ecatAdded(); sheet('Take ECAT parts out of your parts list', '<div>' + ps.length + ' parts were added to your parts list from ECAT lists and have never been on an invoice. Taking them out leaves them on their trucks, where each has its own Add button.</div><div class="muted small">Parts you have sold, and parts you added yourself, are not touched.</div>', { saveLabel: 'Take out ' + ps.length, onSave: () => { const ids = ps.map((p) => p.id); for (const id of ids) DB.rawDel(id); closeSheet(); render(); toast(ids.length + ' taken out of your parts', () => { for (const id of ids) DB.restore(id); render(); }); } }); },
 });
+
+// ---------- the engine maker's own catalogue, from the engine serial number ----------
+// Which maker it is comes from what the Engine line says, and failing that from the shape of the serial itself (Cummins: eight digits; CAT: a three-character prefix then five digits).
+// The serial is copied and the maker's site opens in your browser with your own sign-in; nothing here signs in or reads those sites.
+const ENGINE_SITES = { cummins: { name: 'Cummins', site: 'Cummins parts catalogue', key: 'cumminsUrl', url: 'https://parts.cummins.com/' }, cat: { name: 'CAT', site: 'CAT SIS', key: 'catUrl', url: 'https://sis2.cat.com/' } };
+function engineMaker(engine, esn) {
+  const e = String(engine || '').toUpperCase(), s = String(esn || '').toUpperCase().replace(/[\s-]/g, '');
+  if (/CUMMINS|\bIS[XBCLM]\b|\bISX\s?\d\d|\bX1[25]\b|\bN14\b|\bL9\b|\bB6\.7\b|\bQS[XBCLM]\b|\bM11\b|\bL10\b|SIGNATURE\s?600/.test(e)) return 'cummins';
+  if (/CATERPILLAR|\bCAT\b|\bC-?(7|9|10|11|12|13|15|16|18)\b|\b3406[A-E]?\b|\b31[12]6[A-E]?\b|\b3176\b|ACERT/.test(e)) return 'cat';
+  if (/PACCAR|\bMX-?1[13]\b|DETROIT|\bDD1[356]\b|SERIES\s?60|VOLVO|MACK|NAVISTAR|MAXXFORCE|\bPX-?[79]\b/.test(e)) return '';   // a maker named, and it is neither of these two
+  if (/^\d{8}$/.test(s)) return 'cummins'; if (/^[A-Z0-9]{3}\d{5}$/.test(s) && /[A-Z]/.test(s.slice(0, 3))) return 'cat';
+  return '';
+}
+const engineUrl = (maker, esn) => { const m = ENGINE_SITES[maker]; if (!m) return ''; const u = String(settings()[m.key] || '').trim() || m.url; return /\{serial\}/i.test(u) ? u.replace(/\{serial\}/ig, encodeURIComponent(esn)) : u; };
+// the Engine line of a truck: the serial is the link
+function engineLine(t) {
+  const f = t.f, esn = String(f.esn || '').trim(), maker = engineMaker(f.engine, esn), m = ENGINE_SITES[maker]; if (!esn) return esc(f.engine || '');
+  const link = (mk, label) => '<button class="lnk" data-a="engine-go" data-id="' + t.id + '" data-maker="' + mk + '" title="Copies the serial and opens ' + esc(ENGINE_SITES[mk].site) + '">' + label + '</button>';
+  return (f.engine ? esc(f.engine) + '  •  ' : '') + (m ? link(maker, 'ESN ' + esc(esn)) + ' <span class="muted small">opens ' + esc(m.site) + '</span>' : 'ESN ' + esc(esn) + ' <span class="muted small">look it up at</span> ' + link('cummins', 'Cummins') + ' <span class="muted small">or</span> ' + link('cat', 'CAT'));
+}
+Object.assign(ACT, {
+  'engine-go': (el) => { const t = DB.get(el.dataset.id), mk = el.dataset.maker, m = ENGINE_SITES[mk]; if (!t || !m || !t.f.esn) return; const esn = String(t.f.esn).trim(), u = engineUrl(mk, esn);
+    if (!/^https:\/\//i.test(u)) return toast('The ' + m.name + ' address in Settings must start with https://');
+    copyText(esn, 'Serial ' + esn + ' copied. ' + (/\{serial\}/i.test(String(settings()[m.key] || '')) ? 'Opening ' + m.site + '.' : 'Paste it into ' + m.site + '.')); window.open(u, '_blank', 'noopener'); },
+});

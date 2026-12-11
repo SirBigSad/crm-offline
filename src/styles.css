@@ -285,6 +285,7 @@ img.thumb { width: 44px; height: 44px; border-radius: 6px; object-fit: cover; fl
 .grid-photos .s { font-size: 13px; color: var(--muted); }
 
 /* ---------- smart links, selection, printing ---------- */
+button.lnk { font: inherit; font-weight: 600; color: var(--ink); background: none; border: 0; padding: 0; text-decoration: underline; text-decoration-color: color-mix(in srgb, var(--ink) 35%, transparent); text-underline-offset: 2px; cursor: pointer; }
 a.lnk { color: var(--k, var(--steel)); font-weight: 600; text-decoration: underline; text-decoration-color: color-mix(in srgb, var(--k, var(--steel)) 40%, transparent); text-underline-offset: 2px; cursor: pointer; overflow-wrap: anywhere; }
 .tap { cursor: pointer; min-width: 0; }
 .row.picked { background: var(--steel-bg); box-shadow: inset 5px 0 0 var(--steel); }
