@@ -211,8 +211,8 @@ async function lookupPart(pn, deep, onStep, bulk) {
   if (part && alt && !DB.get(part.id).f.brand) DB.put('part', part.id, { brand: alt.brand, webFilled: (DB.get(part.id).f.webFilled || []).concat(['brand']) });
   // 4. a picture, if the part has none
   if (part && HOST.webBytes && !part.f.noAutoPhoto && !photosOf(part.id).length) { // up to three shops' pictures are looked at and the largest clean one is kept
-    let best = null; for (const img of [...new Set(infos.filter((i) => i.image && i.sure !== false).map((i) => i.image))].slice(0, 3)) { try { const r = await HOST.webBytes(img); if (!(r && r.status === 200 && r.text && r.text.length > 1000)) continue; const im = await loadImage('data:image/jpeg;base64,' + r.text), side = Math.min(im.naturalWidth, im.naturalHeight), shape = Math.max(im.naturalWidth, im.naturalHeight) / Math.max(1, side); if (side >= 120 && shape <= 4 && (!best || side > best.side)) best = { im, img, side }; if (best && best.side >= 600) break; } catch (_) {} }
-    if (best && !photosOf(part.id).length) { try { const ph = await addPhoto('part', part.id, best.im, { local: true }); DB.put('photo', ph.id, { auto: true, src: best.img, from: siteName(best.img) }); } catch (_) {} } }
+    let best = null; for (const img of [...new Set(infos.filter((i) => i.image && i.sure !== false && !STOCK_URL.test(i.image) && !PHOTO_BLOCK.has('u:' + i.image)).map((i) => i.image))].slice(0, 3)) { try { const r = await HOST.webBytes(img); if (!(r && r.status === 200 && r.text && r.text.length > 1000)) continue; const im = await loadImage('data:image/jpeg;base64,' + r.text), side = Math.min(im.naturalWidth, im.naturalHeight), shape = Math.max(im.naturalWidth, im.naturalHeight) / Math.max(1, side); if (side >= 120 && shape <= 4 && (!best || side > best.side)) best = { im, img, side }; if (best && best.side >= 600) break; } catch (_) {} }
+    if (best && !photosOf(part.id).length) { try { const ph = await addPhoto('part', part.id, best.im, { local: true }); DB.put('photo', ph.id, { auto: true, src: best.img, from: siteName(best.img) }); dropStockPhotos(); } catch (_) {} } }
   sum.refused = refused;
   return sum;
 }

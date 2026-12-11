@@ -24,7 +24,7 @@ Object.assign(ACT, {
   'web-keep': (el) => { webKeep(el.dataset.id); renderMain(); toast('Kept'); },
   'web-clear': (el) => { webClear(el.dataset.id); render(); toast('Cleared'); },
   'web-keep-all': () => { const rows = webFilledParts(); for (const p of rows) webKeep(p.id); renderMain(); toast('Kept ' + rows.length); },
-  'photo-wrong': (el) => { const ph = DB.get(el.dataset.id); if (!ph) return; DB.put('part', ph.f.owner || ph.f.ownerId || el.dataset.owner, { noAutoPhoto: true }); DB.del(ph.id); try { DISK.blobDel(ph.id); } catch (_) {} closeSheet(); render(); toast('Picture removed. Lookups will not add one to this part again.'); },
+  'photo-wrong': (el) => { const ph = DB.get(el.dataset.id); if (!ph) return; DB.put('part', ph.f.owner || ph.f.ownerId || el.dataset.owner, { noAutoPhoto: true }); const n = ph.f.auto ? dropStockPhotos([ph]) : 0; if (!n) { DB.del(ph.id); try { DISK.blobDel(ph.id); } catch (_) {} } closeSheet(); render(); toast(n > 1 ? 'Picture removed from ' + n + ' parts. It will not be used again.' : 'Picture removed. Lookups will not add one to this part again.'); },
   'photo-zoom': (el) => { const box = el.closest('.zoom'); if (!box) return; const on = box.classList.toggle('in'); if (on) { box.scrollLeft = (box.scrollWidth - box.clientWidth) / 2; box.scrollTop = (box.scrollHeight - box.clientHeight) / 2; } },
 });
 

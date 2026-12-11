@@ -387,6 +387,7 @@ async function boot() {
   let dev = await DISK.kvGet('device'); if (!dev) { dev = (isWide() ? 'pc' : 'phone') + '-' + uid().slice(0, 6); await DISK.kvSet('device', dev); }
   const t0 = performance.now(); DB = new Store(dev, DISK); await DB.load(); journal(DB); await loadUi(); await loadClear(); await loadPolish(); await loadDesk(); await loadNotion(); await loadComfort(); await loadBlaze(); loadPaccar(); loadFinish(); loadMail(); loadFeel(); loadMotion(); await loadEcatHits(); window.__boot = { load: Math.round(performance.now() - t0), recs: DB.recs.size, loose: DISK.loose };
   if (!DB.recs.size && !(await DISK.kvGet('started'))) { loadDemo(); await DISK.kvSet('started', 1); }
+  { const gone = await loadPhotoBlock(); if (gone) setTimeout(() => toast(gone + (gone === 1 ? ' stand-in picture' : ' stand-in pictures') + ' removed from your parts'), 1500); }
   loadKnowhow();   // after the line above: the library's pages must not make a brand-new app look as if it already holds records
   tidyDemo(); datelessLogs();
   DB.onChange = (r, local) => { if (local) syncSoon(); else if (typeof noteFresh === 'function') noteFresh(r); if (r.t === 'activity' || r.t === 'note' || r.t === 'invoice' || r.t === 'company' || r.t === 'truck' || r.t === 'line' || (r.t === 'quote' && local)) autoLinkSoon(); if (r.t === 'part') autoLookupSoon(); };

@@ -278,6 +278,20 @@ const secondBlock = (async () => {
     assert.equal(by('K129-231-0204').desc, '90° Male Fitting, J844 (1/8- 27 NPTF x 7/16-24 NF)'); assert.equal(by('K129-231-0204').qty, 6);
     assert.equal(by('10-30').sys, 'TRANSMISSIONS'); assert.equal(by('19220-02M').sys, 'OTHER SECTIONS'); }
   ok('ECAT: a printed or pasted parts list is read, kept once on the truck, and found by searching the truck model');
+  // stock pictures and the cross-reference tool
+  { const keep = X.__eval('DB'); X.setDB(new X.Store('xr', new X.MemDisk())); const D = X.__eval('DB'), stock = X.__eval('stockPhotos'), drop = X.__eval('dropStockPhotos'), near = X.__eval('xrefsNear');
+    const parts = [1, 2, 3, 4, 5].map((i) => D.put('part', null, { pn: 'PH-' + i })), ph = (o, src, thumb, extra) => D.put('photo', null, Object.assign({ owner: o.id, ownerType: 'part', thumb, auto: true, src }, extra || {}));
+    const a = ph(parts[0], 'https://shop.example/img/box.jpg', 'AAAA'), b = ph(parts[1], 'https://shop.example/img/box.jpg', 'AAAA'), c = ph(parts[2], 'https://cdn.example/other/box.jpg', 'AAAA'), real = ph(parts[3], 'https://shop.example/img/real.jpg', 'BBBB'), named = ph(parts[4], 'https://x.example/photo-coming-soon.png', 'CCCC'), own = D.put('photo', null, { owner: parts[3].id, ownerType: 'part', thumb: 'AAAA' });
+    assert.deepEqual(stock().map((p) => p.id).sort(), [a.id, b.id, c.id, named.id].sort(), 'the same picture on three parts, and one whose address says so');
+    assert.equal(drop(), 4); assert.ok(D.get(real.id) && D.get(own.id), 'a real web picture and your own photo stay'); assert.equal(stock().length, 0);
+    const again = ph(parts[0], 'https://shop.example/img/box.jpg', 'ZZZZ'); assert.deepEqual(stock().map((p) => p.id), [again.id], 'once removed, that picture is known'); drop();
+    const one = ph(parts[1], 'https://shop.example/img/solo.jpg', 'DDDD'); assert.equal(drop([one]), 1, 'called wrong by hand'); assert.equal(D.get(one.id), null);
+    assert.deepEqual(near('Our LF9080 oil filter. Cross Reference: Baldwin BD7309, Donaldson: P559000, Wix 57620XP, Fleetguard LF9080. Ships in 2 days. Model year 2019.', 'LF9080'), [{ pn: 'BD7309', brand: 'Baldwin' }, { pn: 'P559000', brand: 'Donaldson' }, { pn: '57620XP', brand: 'Wix' }]);
+    assert.deepEqual(near('Baldwin BD7309 is a filter', 'LF9080'), [], 'only on a page that names the number asked about');
+    X.setHost({ web: async (u) => /duckduckgo|bing\.com/.test(u) ? { status: 200, text: '<a class="result__a" href="https://crossit.example/LF9080">LF9080 cross reference</a>' + ' '.repeat(2000) } : /crossit/.test(u) ? { status: 200, text: '<h1>LF9080</h1><p>Fleetguard LF9080 replaces Baldwin BD7309 and Donaldson P559000.</p><table><tr><td>Wix</td><td>57620XP</td></tr></table>' + ' '.repeat(2000) } : { status: 404, text: '' } });
+    const r = await X.__eval('crossRef')('LF9080'); assert.deepEqual(r.rows.map((x) => x.pn).sort(), ['57620XP', 'BD7309', 'P559000']); assert.equal(r.rows.find((x) => x.pn === '57620XP').brand, 'Wix'); assert.ok(r.rows[0].sites.includes('crossit.example'));
+    X.setHost(null); X.setDB(keep); }
+  ok('stock pictures are removed everywhere and not used again; cross reference lists the other numbers pages give for a part');
 })().catch((e) => { console.error(e); process.exit(1); });
 { assert.equal(X.pnFamily('k066-4120'), 'K999-9999'); assert.equal(X.pnFamily('LF14000NN'), 'LF99999NN'); assert.equal(X.famDead('K066-4120'), false);
   for (let i = 0; i < 10; i++) X.famNote('K066-41' + i + '0', false); assert.equal(X.famDead('K111-2222'), true); X.famNote('K066-0000', true); assert.equal(X.famDead('K111-2222'), false);

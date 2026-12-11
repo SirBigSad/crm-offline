@@ -332,3 +332,76 @@ function modelSearchHtml(q) {
       : '<div class="list"><div class="empty">Nothing is on file for the ' + esc(a.model) + (a.words.length ? ' matching “' + esc(a.words.join(' ')) + '”' : '') + ' yet. Parts show here once they are invoiced for one of these trucks, a lookup finds they fit, or the common-parts list for the model has been looked up.<div class="row-btns"><button class="btn ink" data-a="model-open" data-model="' + esc(a.model) + '">Look up its common parts</button></div></div></div>') + '</section>';
 }
 ACT['model-open'] = (el) => { const m = el.dataset.model, make = (allModels().find((x) => x[1].includes(m)) || [''])[0]; S.q = ''; S.searching = false; S.tab = 'insights'; S.tool = 'modelcat'; S.sel = null; S.stack = []; S.f.mmake = make === allModels()[0][0] ? '' : make; S.f.mmodel = m; pushHist(); render(); };
+
+// ---------- stock pictures ("photo coming soon") are never kept ----------
+// A shop's stand-in picture is the same file on every part that has no real photo. A web picture that is on three or more different parts, one whose address says what it is, or one you called wrong, is removed everywhere and not used again.
+const STOCK_URL = /coming[-_+ ]*soon|no[-_+ ]?(image|photo|pic|img)\b|noimage|nophoto|placeholder|image[-_+ ]?not|not[-_+ ]?avail|unavailable|awaiting|default[-_.+ ]?(image|img|product|photo)|missing[-_.+ ]?(image|img)|blank\.(png|jpe?g|gif|webp)/i;
+let PHOTO_BLOCK = new Set();
+const photoHash = (s) => { s = String(s || ''); let h = 5381; for (let i = 0; i < s.length; i++) h = ((h << 5) + h + s.charCodeAt(i)) | 0; return s.length + ':' + (h >>> 0).toString(36); };
+const photoKeys = (f) => [f.src ? 'u:' + f.src : '', f.thumb ? 't:' + photoHash(f.thumb) : ''].filter(Boolean);
+function stockPhotos() {
+  const autos = DB.all('photo').filter((p) => p.f.auto && !p.f.kept), owners = new Map();
+  for (const p of autos) for (const k of photoKeys(p.f)) { if (!owners.has(k)) owners.set(k, new Set()); owners.get(k).add(p.f.owner); }
+  return autos.filter((p) => STOCK_URL.test(p.f.src || '') || photoKeys(p.f).some((k) => PHOTO_BLOCK.has(k) || owners.get(k).size >= 3));
+}
+function dropStockPhotos(extra) {
+  const bad = stockPhotos().concat(extra || []), seen = new Set(); let n = 0;
+  for (const p of bad) for (const k of photoKeys(p.f)) PHOTO_BLOCK.add(k);
+  // blocking one can make others stock too (the same file under a second address)
+  for (const p of bad.concat(stockPhotos())) { if (seen.has(p.id)) continue; seen.add(p.id); DB.del(p.id); try { DISK.blobDel(p.id); } catch (_) {} n++; }
+  if (n) { try { DISK.kvSet('photoBlock', [...PHOTO_BLOCK].slice(-400)); } catch (_) {} }
+  return n;
+}
+async function loadPhotoBlock() { try { PHOTO_BLOCK = new Set((await DISK.kvGet('photoBlock')) || []); } catch (_) {} try { return dropStockPhotos(); } catch (_) { return 0; } }
+
+// ---------- Cross reference: type a number, and the web is asked for every other number it is sold as ----------
+const XREF_BRANDS = 'Fleetguard|Baldwin|Donaldson|Wix|Luber-?finer|Fram|Napa|Carquest|Racor|Mann|Hastings|Purolator|AC ?Delco|Motorcraft|Bendix|Meritor|Haldex|Wabco|Sealco|Midland|Stemco|National|Timken|SKF|Chicago Rawhide|CR|Federal Mogul|Gates|Dayco|Goodyear|Continental|Firestone|Hendrickson|Dana|Spicer|Eaton|Fuller|Delco Remy|Leece-?Neville|Prestolite|Grote|Truck-?Lite|Peterson|Phillips|Tectran|Velvac|Horton|Kysor|Borg ?Warner|Holset|Garrett|Cummins|Detroit|Caterpillar|CAT|Paccar|Kenworth|Peterbilt|Freightliner|International|Navistar|Volvo|Mack|TRP|Fleetrite|Alliance|Road Choice|Automann|Dorman|Dayton|Euclid|Gunite|Webb|ConMet|Accuride|Alcoa|Sachs|Gabriel|Monroe|Triangle|Power Products|World American|PAI|FP Diesel|Interstate-?McBee|OEM?';
+const XREF_BRAND_RE = new RegExp('\\b(' + XREF_BRANDS + ')\\b\\s*(?:part)?\\s*(?:#|no\\.?|number)?\\s*[:#-]?\\s*([A-Z0-9][A-Z0-9\\-\\/]{3,17})\\b', 'gi');
+// numbers named beside a maker's name, close to where the page names the number asked about
+function xrefsNear(text, pn) {
+  text = String(text || ''); const own = normPn(pn), re = pnRegex(pn, 'gi'), out = [], seen = new Set([own]); let m, hits = 0;
+  while ((m = re.exec(text)) && hits++ < 6) { const from = Math.max(0, m.index - 500), win = text.slice(from, m.index + 700); let b; XREF_BRAND_RE.lastIndex = 0;
+    while ((b = XREF_BRAND_RE.exec(win)) && out.length < 30) { const tok = b[2].toUpperCase(), k = normPn(tok); if (seen.has(k) || !/\d/.test(tok) || k.length < 4 || (/^\d+$/.test(k) && k.length < 5) || /^(19|20)\d\d$/.test(k)) continue; seen.add(k); out.push({ pn: tok, brand: b[1].replace(/\s+/g, ' ') }); } }
+  return out;
+}
+const XR = { pn: '', on: false, step: '', rows: [], note: '', bz: {} };
+async function crossRef(pn, onStep) {
+  const tally = new Map(), own = normPn(pn), say = (s) => { if (onStep) onStep(s); };
+  const add = (x, site, brand) => { const k = normPn(x); if (!k || k === own) return; const d = dealerBase(x); if (d && normPn(d.base) === own) return; if (!tally.has(k)) tally.set(k, { pn: String(x).toUpperCase(), brand: '', sites: new Set() }); const r = tally.get(k); r.sites.add(site); if (brand && !r.brand && !/^oem?$/i.test(brand)) r.brand = brand; };
+  // 1. the shops that sell it: what their own pages say it replaces
+  say('Asking the shops that sell it'); let refused = 0;
+  try { const s = await lookupPart(pn, true); refused += s && s.refused ? 1 : 0; } catch (_) {}
+  { const r = priceRec(pn), w = r && r.f.web; for (const x of (w && w.xrefs) || []) add(x, 'shops that list it'); const p = partIndex().byPn.get(own); for (const x of String((p && p.f.xref) || '').split(/[,;]\s*/).filter(Boolean)) add(x, 'already on the part'); }
+  // 2. pages that are about crossing the number
+  const tried = new Set();
+  for (const q of ['"' + pn + '" cross reference', '"' + pn + '" interchange replaces']) { say('Searching: ' + q.replace(/"/g, ''));
+    let srch = { links: [], refused: 0 }; try { srch = await webSearch(q, pn); } catch (_) {} refused += srch.refused ? 1 : 0;
+    for (const u of srch.links.filter((u) => !tried.has(new URL(u).host)).slice(0, 4)) { tried.add(new URL(u).host); say('Reading ' + siteName(u)); let r = { status: 0, text: '' }; try { r = await politeGet(u); } catch (_) {}
+      if (!r.status || r.status >= 400 || looksBlocked(r.status, r.text)) continue; const text = htmlToText(r.text); if (!pnRegex(pn).test(text)) continue;
+      for (const x of xrefsOf(text, pn)) add(x, siteName(u)); for (const x of xrefsNear(text, pn)) add(x.pn, siteName(u), x.brand); } }
+  const rows = [...tally.values()].map((r) => ({ pn: r.pn, brand: r.brand, sites: [...r.sites] })).sort((a, b) => b.sites.length - a.sites.length || a.pn.localeCompare(b.pn)).slice(0, 40);
+  return { rows, refused };
+}
+TOOL.xref = () => {
+  const ix = partIndex(), can = canFetch();
+  return '<div class="muted">Type a part number. The app asks the shops that sell it and searches for cross-reference pages, then lists every other number those pages give for it.</div>' +
+    '<div class="bar"><input class="inp grow" id="xr-pn" data-i="xrpn" value="' + esc(XR.pn) + '" placeholder="Part number" aria-label="Part number" autocomplete="off" autocapitalize="characters"><button class="btn go" data-a="xr-go"' + (XR.on || !can ? ' disabled' : '') + '>' + ic('search') + 'Look online</button></div>' +
+    (!can ? '<div class="banner">Looking online works in the installed phone and PC apps.</div>' : '') +
+    (XR.on ? '<div class="banner">' + esc(XR.step || 'Looking') + '…</div>' : '') + (XR.note ? '<div class="muted small">' + esc(XR.note) + '</div>' : '') +
+    (XR.rows.length ? '<div class="group"><span>Other numbers for ' + esc(XR.done || '') + '</span><span>' + XR.rows.length + '</span></div><div class="list">' + XR.rows.map((r) => { const p = ix.byPn.get(normPn(r.pn)), bz = XR.bz[r.pn], stock = bz ? (bz.on > 0 ? bz.on + ' on hand' : 'none on hand') : p && p.f.bzId ? (num(p.f.bzOn) > 0 ? num(p.f.bzOn) + ' on hand' : 'none on hand') : '';
+      return '<button class="row" data-a="open-pn" data-pn="' + esc(r.pn) + '"><span class="grow"><div class="t">' + esc(r.pn) + (r.brand ? '  <span class="muted">' + esc(r.brand) + '</span>' : '') + '</div><div class="s">' + esc((r.sites.length > 1 ? 'Named by ' + r.sites.length + ' sources: ' : 'Named by ') + r.sites.slice(0, 4).join(', ')) + '</div></span><span class="r">' + (stock ? pill(stock, /^\d/.test(stock) ? 'ok' : '') : p ? pill('in my parts', 'steel') : '') + '</span></button>'; }).join('') + '</div>' +
+      '<div class="row-btns">' + (typeof blazeReady === 'function' && blazeReady() ? '<button class="btn" data-a="xr-blaze"' + (XR.on ? ' disabled' : '') + '>Check Blaze for these</button>' : '') + (ix.byPn.get(normPn(XR.done || '')) ? '<button class="btn" data-a="xr-save">Save these on the part</button>' : '') + '<button class="btn" data-a="xr-copy">Copy the list</button></div>' +
+      '<div class="muted small">These come from what web pages say, so check a number before you rely on it. One named by several sources is more likely right.</div>' : '');
+};
+INPUT.xrpn = (el) => { XR.pn = el.value; };
+Object.assign(ACT, {
+  'xr-go': async () => { const pn = String(XR.pn || '').trim().toUpperCase(); if (normPn(pn).length < 4) return toast('Type a part number first'); if (XR.on) return; Object.assign(XR, { pn, on: true, step: '', rows: [], note: '', bz: {}, done: pn }); render();
+    try { const r = await crossRef(pn, (s) => { XR.step = s; if (S.tool === 'xref') render(); }); XR.rows = r.rows; XR.note = r.rows.length ? '' : r.refused ? 'The search engines turned the app away just now, so this is not a full answer. Try again in a few minutes.' : 'No page that names ' + pn + ' gave another number for it.'; } catch (e) { XR.note = 'That did not work: ' + String((e && e.message) || e).slice(0, 120); }
+    XR.on = false; if (S.tool === 'xref') render(); toast(XR.rows.length ? XR.rows.length + ' other numbers found for ' + pn : 'No other numbers found for ' + pn); },
+  // one number at a time, the way every Blaze read goes
+  'xr-blaze': async () => { if (XR.on || !XR.rows.length) return; XR.on = true; let n = 0; for (const r of XR.rows.slice(0, 25)) { XR.step = 'Asking Blaze about ' + r.pn; if (S.tool === 'xref') render(); try { const b = await blazeStock(r.pn); XR.bz[r.pn] = b || { on: 0, none: true }; if (b && b.on > 0) n++; } catch (e) { XR.note = 'Blaze did not answer: ' + String((e && e.message) || e).slice(0, 100); break; } }
+    XR.on = false; XR.rows.sort((a, b) => ((XR.bz[b.pn] || {}).on || 0) - ((XR.bz[a.pn] || {}).on || 0)); if (S.tool === 'xref') render(); toast(n ? n + ' of these are on hand' : 'None of these are on hand'); },
+  'xr-save': () => { const p = partIndex().byPn.get(normPn(XR.done || '')); if (!p) return; const cur = String(p.f.xref || '').split(/[,;]\s*/).filter(Boolean), all = [...new Map(cur.concat(XR.rows.map((r) => r.pn)).map((x) => [normPn(x), x])).values()]; DB.put('part', p.id, { xref: all.join(', ') }); render(); toast('Saved on ' + p.f.pn); },
+  'xr-copy': () => { const text = XR.rows.map((r) => r.pn + (r.brand ? ' (' + r.brand + ')' : '')).join('\n'); try { navigator.clipboard.writeText(text); toast('Copied'); } catch (_) { toast('Could not copy on this device'); } },
+});
+{ const row = ['xref', 'Cross reference a part number', 'Type a number and find every other number it is sold as, from the web', 'part', 'search']; TOOL_GROUPS[2][1].splice(1, 0, row); TOOL_BY_ID.xref = row; }
