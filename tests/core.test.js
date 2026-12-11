@@ -49,9 +49,13 @@ const tick = () => new Promise((r) => setTimeout(r, 2));
   ok('25 random three-device runs all end identical');
   // 7 many syncs fold into a full copy; a brand-new device still gets everything
   files = new Map(); A = await dev('pc', files);
-  for (let i = 0; i < 40; i++) { A.s.put('part', null, { pn: 'PN' + i }); await A.y.run(); }
+  for (let i = 0; i < 160; i++) { A.s.put('part', null, { pn: 'PN' + i }); await A.y.run(); }
   assert.ok(files.size < 15, 'folded, files=' + files.size);
-  const N = await dev('newphone', files); await N.y.run(); assert.equal(N.s.all('part').length, 40);
+  // and it does not fold again straight after: the next changes are small files on top of the full copy
+  { const after = files.size; for (let i = 160; i < 180; i++) { A.s.put('part', null, { pn: 'PN' + i }); await A.y.run(); } assert.equal(files.size, after + 20, 'no second fold'); }
+  const N = await dev('newphone', files); await N.y.run(); assert.equal(N.s.all('part').length, 180);
+  // a file the other device folded away between the list and the read is skipped, not a failed sync
+  { const f2 = new Map(files), L = await dev('racer', f2), realGet = L.y.t.get.bind(L.y.t); let dropped = 0; L.y.t.get = async (p) => { if (!dropped) { dropped = 1; const e = new Error('GitHub 404: Not Found'); e.status = 404; throw e; } return realGet(p); }; const r = await L.y.run(); assert.equal(r.ok, true, 'a vanished file does not fail the sync: ' + r.error); assert.equal(dropped, 1); }
   B = await dev('late', files); await B.y.run(); assert.equal(view(B.s), view(N.s)); ok('tidy-up keeps everything for a new device');
   // 8 import from the old app, twice, with a local edit in between
   const s = new Store('pc', new MemDisk()); X.setDB(s);

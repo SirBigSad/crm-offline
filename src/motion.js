@@ -55,7 +55,8 @@ function countUps() {
 // 3. a row that has just been filed, finished or deleted slides away and the list closes over it
 const rowKey = (el) => { if (el.dataset.id) return el.dataset.id; const k = el.querySelector('[data-id]'); return k ? k.dataset.id : ''; };
 const rowsIn = (m) => [...m.querySelectorAll('.list > .row')].filter((el) => !el.classList.contains('gone') && rowKey(el));
-function rowsNow() { if (still() || isWide()) return null; const m = $('main'); if (!m) return null; const rows = rowsIn(m); if (!rows.length || rows.length > 300) return null; return { key: S.tab + '|' + S.q, rows: rows.map((el) => ({ el, id: rowKey(el), h: el.offsetHeight })) }; }
+let _tapAt = 0;   // rows are only measured on a redraw that follows a tap, which is when one can have been filed or removed; typing and background redraws skip it
+function rowsNow() { if (still() || isWide() || Date.now() - _tapAt > 1500) return null; const m = $('main'); if (!m) return null; const rows = rowsIn(m); if (!rows.length || rows.length > 300) return null; return { key: S.tab + '|' + S.q, rows: rows.map((el) => ({ el, id: rowKey(el), h: el.offsetHeight })) }; }
 function rowsGone(b) {
   const m = $('main'); if (!m || b.key !== S.tab + '|' + S.q) return; const now = new Map(); rowsIn(m).forEach((el) => now.set(rowKey(el), el));
   const gone = b.rows.filter((r) => !now.has(r.id)); if (!gone.length || gone.length > 3 || now.size !== b.rows.length - gone.length) return;
@@ -73,6 +74,6 @@ function loadMotion() {
   const go0 = go; go = function (tab) { const from = tabPos(S.tab), was = S.tab; go0(tab); try { if (was !== S.tab && !still() && !isWide()) slideIn(tabPos(S.tab) >= from ? 1 : -1); } catch (_) {} };
   const render0 = render; render = function () { let b = null; try { b = rowsNow(); } catch (_) {} const r = render0.apply(this, arguments); try { if (b) rowsGone(b); } catch (_) {} try { countUps(); } catch (_) {} artEmpty(); return r; };
   const close0 = closeSheet; closeSheet = function () { let g = null; try { g = sheetGhost(); } catch (_) {} const r = close0.apply(this, arguments); try { if (g && !SHEET) ghostOut(g); } catch (_) {} return r; };
-  document.addEventListener('click', (e) => { if (e.target.closest && e.target.closest('[data-a=sheet-save]')) _saveAt = Date.now(); }, true);
+  document.addEventListener('click', (e) => { _tapAt = Date.now(); if (e.target.closest && e.target.closest('[data-a=sheet-save]')) _saveAt = Date.now(); }, true);
   try { countUps(); artEmpty(); } catch (_) {}
 }

@@ -270,7 +270,7 @@ class IdbDisk {
 // device's files and merging per field always ends in the same result on
 // every device, whatever order the files arrive in. Nothing "needs a
 // decision" and a half-finished sync is safe to simply run again.
-const SYNC_CHUNK = 1500, SYNC_BYTES = 700000, SYNC_COMPACT_AT = 30;
+const SYNC_CHUNK = 1500, SYNC_BYTES = 700000, SYNC_COMPACT_AT = 150;   // small files cost the other device nothing once read; a full copy costs it the whole set again, so that is done rarely
 function syncChunks(recs) { const out = []; let cur = [], size = 0; for (const r of recs) { const n = JSON.stringify(r).length; if (cur.length && (cur.length >= SYNC_CHUNK || size + n > SYNC_BYTES)) { out.push(cur); cur = []; size = 0; } cur.push(r); size += n; } if (cur.length) out.push(cur); return out; }
 class Sync {
   constructor(store, transport, kv) {
@@ -297,7 +297,9 @@ class Sync {
       const line = todo.slice(); let since = 0, saving = null;
       const fetchNext = async () => {
         while (line.length) {
-          const f = line.shift(), data = await this.t.get(f.path);
+          const f = line.shift(); let data = null;
+          // the other device may have folded this file into its full copy since the list was read: it is gone, and the full copy carries what it held
+          try { data = await this.t.get(f.path); } catch (e) { if (!e || e.status !== 404) throw e; prog('Downloading ' + (++n) + ' of ' + todo.length); continue; }
           for (const r of (data && data.recs) || []) if (this.store.merge(r)) got++;
           this.seen.add(f.path); prog('Downloading ' + (++n) + ' of ' + todo.length);
           if (++since >= 12 && !saving) { since = 0; saving = (async () => { await this.store.flush(); await this.save(); })(); try { await saving; } finally { saving = null; } }
@@ -329,13 +331,14 @@ class Sync {
       // 3. tidy: fold many small files into one full copy
       // counted from the size of the last full copy: a big set of records takes many files by itself, and that alone must not set this off every time
       if (own.length + chunks.length > (this.fullN || 0) + SYNC_COMPACT_AT) {
-        const full = syncChunks(this.store.realSnapshot()); this.fullN = full.length;
+        const full = syncChunks(this.store.realSnapshot());
         // several files to a save, and it says how far along it is: this is the long part of a sync on a large set of records
         for (let i = 0; i < full.length;) { const group = full.slice(i, i + (this.t.putMany ? 8 : 1)).map((chunk) => ({ path: mine + String(++this.seq).padStart(6, '0') + '.json', data: { v: 1, dev: this.store.dev, full: true, recs: chunk } }));
           prog('Saving a full copy, ' + Math.min(i + group.length, full.length) + ' of ' + full.length); let together = false;
           if (group.length > 1) { try { await this.t.putMany(group); together = true; } catch (e) { if (e && (e.status === 401 || e.status === 403 || e.status === 429)) throw e; } } if (!together) for (const g of group) await this.t.put(g.path, g.data); i += group.length; }
         prog('Clearing ' + own.length + ' old files');
         let cleared = false; if (this.t.delMany) { try { await this.t.delMany(own); cleared = true; } catch (e) { if (e && (e.status === 401 || e.status === 403 || e.status === 429)) throw e; } } if (!cleared) for (const f of own) await this.t.del(f);
+        this.fullN = full.length;
       }
       prog('Finishing'); await this.store.flush();
       this.lastOk = Date.now(); this.error = ''; await this.save();

@@ -274,13 +274,16 @@ async function setupSync() {
   SYNC_CFG = (await DISK.kvGet('syncCfg')) || null; SY = null;
   if (SYNC_CFG && SYNC_CFG.repo && SYNC_CFG.token) { SY = new Sync(DB, new GitHubTransport(SYNC_CFG.repo, SYNC_CFG.token), DISK); await SY.init(); await flushBlobWait(); }
 }
-let _syncT = 0;
+let _syncT = 0, _syncTried = 0;
+const longRun = () => { try { return (typeof RUN !== 'undefined' && RUN.on && RUN.total > 20) || (typeof PCRUN !== 'undefined' && PCRUN.on && PCRUN.total > 20); } catch (_) { return false; } };
 function syncSoon(ms) { if (!SY) return; clearTimeout(_syncT); _syncT = setTimeout(syncNow, ms == null ? 3000 : ms); }
 async function syncNow(loud) {
   if (!SY) { if (loud) { go('settings'); toast('Set up sync to share between phone and PC'); } return; }
   if (typeof navigator !== 'undefined' && navigator.onLine === false) { if (loud) toast('No connection. Changes are saved here and will send later.'); return; }
   // while a long run of lookups is going, every part it touches is a change: send those in batches a few minutes apart, not one after another
-  if (!loud && typeof RUN !== 'undefined' && RUN.on && RUN.total > 20 && SY.lastOk && Date.now() - SY.lastOk < 5 * 60000 && !SY.error) { clearTimeout(_syncT); _syncT = setTimeout(syncNow, 5 * 60000 - (Date.now() - SY.lastOk) + 1000); return; }
+  // Any sync the app starts by itself keeps a short distance from the one before, whether that one worked or not, so a failing sync is never tried over and over in a tight loop.
+  if (!loud) { const gap = longRun() ? 5 * 60000 : 20000, since = Date.now() - _syncTried; if (since < gap) { clearTimeout(_syncT); _syncT = setTimeout(syncNow, gap - since + 500); return; } }
+  _syncTried = Date.now();
   const p = SY.run((m) => { syncNote = m; paintChip(); }); paintChip();
   const r = await p; syncNote = ''; paintChip(); if (typeof syncRetry === 'function') syncRetry(r, loud);
   if (r.ok && r.got) { tidyDemo(); autoLinkSoon(300); renderSoon(); }

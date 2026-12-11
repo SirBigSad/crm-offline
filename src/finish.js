@@ -164,7 +164,12 @@ function wireFeel() { if (typeof document === 'undefined') return; document.addE
 let SINCE = 0;
 const stampMs = (s) => parseInt(String(s || '').slice(0, 9), 36) || 0;
 const madeAt = (r) => { let t = Infinity; for (const k in r.m) { const v = stampMs(r.m[k]); if (v && v < t) t = v; } return t === Infinity ? 0 : t; };
-function sinceHtml() {
+// both lines are worked out once per change to the records, not on every redraw of Today
+let _sinceMemo = ['', ''], _worthMemo = ['', ''];
+const freshKey = () => { try { return DB.revOf('invoice', 'quote', 'company', 'part', 'activity') + today() + SINCE; } catch (_) { return String(Math.random()); } };
+function sinceHtml() { const k = freshKey(); if (_sinceMemo[0] !== k) _sinceMemo = [k, sinceHtml0()]; return _sinceMemo[1]; }
+function worthHtml() { const k = freshKey(); if (_worthMemo[0] !== k) _worthMemo = [k, worthHtml0()]; return _worthMemo[1]; }
+function sinceHtml0() {
   if (!SINCE || Date.now() - SINCE < 3 * 3600000) return '';
   const inv = DB.all('invoice').filter((i) => madeAt(i) > SINCE), q = DB.all('quote').filter((x) => madeAt(x) > SINCE), won = DB.all('quote').filter((x) => x.f.status === 'Won' && stampMs(x.m.status) > SINCE && madeAt(x) <= SINCE), due = followUps().filter((x) => x.late >= 0).length;
   const bits = [inv.length ? inv.length + (inv.length === 1 ? ' new invoice' : ' new invoices') + ', ' + cash0(inv.reduce((s, i) => s + num(i.f.total), 0)) : '', q.length ? q.length + (q.length === 1 ? ' new quote' : ' new quotes') : '', won.length ? won.length + (won.length === 1 ? ' quote won' : ' quotes won') : '', due ? due + (due === 1 ? ' follow-up due' : ' follow-ups due') : ''].filter(Boolean);
@@ -173,7 +178,7 @@ function sinceHtml() {
 }
 const isoOf = (d) => d.getFullYear() + '-' + String(d.getMonth() + 1).padStart(2, '0') + '-' + String(d.getDate()).padStart(2, '0');
 // one observation from your own records, a different one each day
-function worthHtml() {
+function worthHtml0() {
   const out = [], A = agg(), t0 = today();
   try {
     const prev = prevYearSpend(); let up = null; for (const c of DB.all('company')) { const e = A.co.get(c.id), was = prev.get(c.id) || 0; if (!e || was < 2000 || !e.spend12) continue; const d = (e.spend12 - was) / was; if (d > 0.15 && (!up || d > up.d)) up = { c, d, e }; }

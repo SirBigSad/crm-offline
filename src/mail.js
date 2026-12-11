@@ -93,7 +93,7 @@ async function mailCheck(quiet, back) {   // back: go over this many days again 
         for (const p of mailParts(m.BODYSTRUCTURE)) { if (!mailWanted(p.name) || p.size > 20 * 1024 * 1024) continue; const w = { uid, id, section: p.section, name: p.name, encoding: p.encoding, size: p.size, date: String(m.INTERNALDATE || '') }; tally.docs++; if (MAIL_ST.wait.some((x) => mailKey(x) === mailKey(w))) continue; if (have.has(mailKp(w.name))) { tally.have++; continue; } if (MAIL_ST.seen[mailKey(w)]) { tally.passed++; continue; } if (mailOld(w)) { tally.old++; continue; } MAIL_ST.wait.push(w); found++; } }
     }
     if (uids.length) MAIL_ST.last = Math.max(MAIL_ST.last, uids[uids.length - 1]); mailPrune();
-    MAIL_ST.at = Date.now(); MAIL_ST.err = ''; mailSave(); if (typeof render === 'function') render();
+    MAIL_ST.at = Date.now(); MAIL_ST.err = '';
     MAIL_ST.wait.sort((a, b) => a.uid - b.uid); mailSave(); if (typeof render === 'function') render();
     // when nothing turns up, say what was looked at, so it is plain why
     const why = [tally.have ? tally.have + ' already in the app' : '', tally.passed ? tally.passed + ' filed or passed on before' : '', tally.old ? tally.old + (tally.old === 1 ? ' quote' : ' quotes') + ' over two weeks old' : ''].filter(Boolean).join(', ');
@@ -111,11 +111,11 @@ async function mailReview() {
     for (let k = 0; k < batch.length; k++) { const w = batch[k]; if (typeof job === 'function') job('mail', 'Fetching ' + mailLabel(w.name) + ', ' + (k + 1) + ' of ' + batch.length);
       let body = ''; for (let off = 0; off < Math.max(1, w.size); off += CH) { const f = await g.run('UID FETCH ' + w.uid + ' (BODY.PEEK[' + w.section + ']<' + off + '.' + CH + '>)'); let got = null; for (const t of f.data) { const m = imapFetch(t); if (m) for (const key in m) if (key.indexOf('BODY[') === 0) got = m[key]; } if (typeof got !== 'string' || !got.length) break; body += got; if (got.length < CH) break; }
       const bin = w.encoding === 'BASE64' ? b64ToLatin1(body) : w.encoding === 'QUOTED-PRINTABLE' ? qpToLatin1(body) : body;
-      if (bin.slice(0, 5) === '%PDF-') { files.push({ name: w.name, buf: latin1Bytes(bin).buffer, mail: mailKey(w) }); w.tried = num(w.tried) + 1; } else notPdf.push(w);   // not a PDF after all: do not offer it again
+      if (bin.slice(0, 5) === '%PDF-') { files.push({ name: w.name, buf: latin1Bytes(bin).buffer, mail: mailKey(w) }); w.tried = num(w.tried) + 1; } else if (body.length > 20) notPdf.push(w); else w.tried = num(w.tried) + 1;   // nothing came back at all: that is a failed fetch, so it stays waiting for another try   // not a PDF after all: do not offer it again
     }
     for (const w of notPdf) MAIL_ST.seen[mailKey(w)] = 1; MAIL_ST.wait = MAIL_ST.wait.filter((w) => !notPdf.includes(w)); mailSave();   // a document only leaves the list once it is filed, is found already in the app, or you say Not these
     if (typeof job === 'function') job('mail'); if (typeof render === 'function') render();
-    if (!files.length) return toast('Those attachments were not PDFs');
+    if (!files.length) return toast(notPdf.length ? 'Those attachments were not PDFs' : 'Gmail did not hand those over this time. Try Review again.');
     await importPdfs(files);
   } catch (e) { toast('Email: ' + String(e && e.message || e)); }
   finally { if (g) g.close(); _mailBusy = false; if (typeof job === 'function') job('mail'); }
