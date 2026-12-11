@@ -79,7 +79,7 @@ function wireDesk() {
   // drag the line between the list and the record; the width is remembered
   document.addEventListener('pointerdown', (e) => {
     if (!e.target.closest || !e.target.closest('#split')) return; e.preventDefault(); const w = $('work'), left = w.getBoundingClientRect().left;
-    const move = (ev) => { DESK_SPLIT = Math.max(260, Math.min(ev.clientX - left, w.clientWidth - 420)); w.style.gridTemplateColumns = DESK_SPLIT + 'px 6px minmax(0, 1fr)'; };
+    const move = (ev) => { DESK_SPLIT = Math.max(260, Math.min(ev.clientX - left, w.clientWidth - 320)); w.style.gridTemplateColumns = DESK_SPLIT + 'px 6px minmax(0, 1fr)'; };
     const up = () => { document.removeEventListener('pointermove', move); document.removeEventListener('pointerup', up); document.body.classList.remove('dragging'); if (DISK) DISK.kvSet('split', DESK_SPLIT); };
     document.body.classList.add('dragging'); document.addEventListener('pointermove', move); document.addEventListener('pointerup', up);
   });
