@@ -3,6 +3,7 @@ let LOOK = { size: 1, hc: false, dense: false, zebra: false }, SEEN_BUILD = '';
 const BUILD_NO = '__BUILD__';
 // what changed lately, newest first: shown once after an update
 const WHATS_NEW = [
+  'Parts on the truck: a list read by an earlier version of the ECAT reader no longer shows note lines as headings ("18 NPTF)", thread sizes, "17.3 DEG TIE ROD ARM ANGLE", lines marked *1*); their parts sit under the heading before them, and banner headings lose their stars. Adding the same ECAT PDF again now offers Replace this truck\'s list, which sorts it by system as ECAT does.',
   'Blaze and CAT numbers: a CAT number written 249-0709 is now asked for in Blaze as 2490709, the way Blaze keeps it, so stock and prices are found. The number still shows with its dash in the app.',
   'Engine parts now fold like the parts on the truck: each Cummins option or CAT group is one line with its count, closed to start. Tap one to open it, or Open all. A search still shows every match.',
   'CAT engines in one press: Get from SIS on a truck with a CAT engine serial opens that engine in CAT SIS, in a window of the app\'s own, and reads every group on the engine into Engine parts, with each part\'s number, name, size and quantity. The first time, sign in to CAT in that window; after that it carries on by itself. It reads one group at a time with a pause, so a whole engine takes a few minutes, and Stop keeps what was read so far.',
