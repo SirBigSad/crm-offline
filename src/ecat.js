@@ -139,13 +139,18 @@ Object.assign(ACT, {
   'ecat-vin': (el) => { const t = DB.get(el.dataset.id); if (!t) return; if (!t.f.vin) return toast('This truck has no VIN yet. Add it with Edit.'); ecatGo(vin8(t.f.vin), 'Serial'); },
   'ecat-pn': (el) => ecatGo(el.dataset.pn, 'Part number'),
   'ecat-setup': () => ecatSetup('', ''),
-  'ecat-add': (el) => sheet('Add parts from ECAT', '<div class="muted">In ECAT, open the parts list you want for this truck and use Print, then choose Save as PDF. Bring that file in here. Or copy the list in ECAT and paste it.</div><div class="tiles">' + (HOST && HOST.pc && DB.get(el.dataset.id) && ecatSerial(DB.get(el.dataset.id)) ? '<button class="tile" data-a="ecat-get" data-id="' + el.dataset.id + '">' + ic('sync') + 'Get it from ECAT now</button>' : '') + '<button class="tile" data-a="ecat-file" data-id="' + el.dataset.id + '">' + ic('invoice') + 'Choose the saved PDF</button><button class="tile" data-a="ecat-paste" data-id="' + el.dataset.id + '">' + ic('copy') + 'Paste a copied list</button><button class="tile" data-a="ecat-vin" data-id="' + el.dataset.id + '">' + ic('next') + 'Open ECAT</button></div>'),
-  'ecat-get': async (el) => { const t = DB.get(el.dataset.id); if (!t || ECAT_BUSY) return; closeSheet();
+  'ecat-add': (el) => sheet('Add parts from ECAT', '<div class="muted">In ECAT, open the parts list you want for this truck and use Print, then choose Save as PDF. Bring that file in here. Or copy the list in ECAT and paste it.</div><div class="tiles">' + (HOST && HOST.pc && DB.get(el.dataset.id) ? '<button class="tile" data-a="ecat-get" data-id="' + el.dataset.id + '">' + ic('sync') + 'Get it from ECAT now</button>' : '') + '<button class="tile" data-a="ecat-file" data-id="' + el.dataset.id + '">' + ic('invoice') + 'Choose the saved PDF</button><button class="tile" data-a="ecat-paste" data-id="' + el.dataset.id + '">' + ic('copy') + 'Paste a copied list</button><button class="tile" data-a="ecat-vin" data-id="' + el.dataset.id + '">' + ic('next') + 'Open ECAT</button></div>'),
+  'ecat-get': async (el) => { const t = DB.get(el.dataset.id); if (!t) return; closeSheet();
+    if (ECAT_BUSY) return toast(ECAT_BUSY === t.id ? 'ECAT is already reading this truck' : 'ECAT is reading another truck. Try again when it finishes, or press Stop on that truck.');
     if (typeof _pcRunning !== 'undefined' && (_pcRunning || (typeof PCRUN !== 'undefined' && PCRUN.on))) return toast('A PACCAR lookup is using the PACCAR window. Try again when it finishes.');
-    ECAT_BUSY = t.id; ECAT_STEP = ''; render(); toast('Asking ECAT for ' + ecatSerial(t) + '…');
+    // no VIN the app can take ECAT's serial from: ask for it, and keep it on the truck when it has no VIN
+    const serial = el.dataset.serial || ecatSerial(t);
+    if (!serial) return sheet('ECAT serial for this truck', '<div class="muted">ECAT looks a truck up by the last 8 of its VIN, like 7J173210. Type them here, or the full VIN.</div>' + field({ k: 'serial', label: 'Last 8 of the VIN', ph: '7J173210' }, vin8(t.f.vin)), { saveLabel: 'Get from ECAT', onSave: (v) => { const s = normPn(v.serial), ok = s.length === 17 ? s.slice(-8) : /^[A-Z0-9]{2}\d{6}$/.test(s) ? s : ''; if (!ok) return 'Type the last 8 of the VIN, like 7J173210'; if (!normPn(t.f.vin)) DB.put('truck', t.id, { vin: s }); closeSheet(); ACT['ecat-get']({ dataset: { id: t.id, serial: ok } }); } });
+    ECAT_BUSY = t.id; ECAT_STEP = ''; render(); toast('Asking ECAT for ' + serial + '…');
     const say = (m) => { ECAT_STEP = m; const e = $('ecat-step'); if (e) e.textContent = m; };
-    try { const got = await ecatFetch(t, say); ECAT_BUSY = ''; render(); ecatReview(t.id, parseEcat(got.text), 'ECAT, serial ' + got.serial); }
-    catch (e) { ECAT_BUSY = ''; render(); toast(String((e && e.message) || e)); } },
+    try { const got = await ecatFetch(t, say, serial); ECAT_BUSY = ''; ECAT_STEP = ''; render(); ecatReview(t.id, parseEcat(got.text), 'ECAT, serial ' + got.serial); }
+    catch (e) { ECAT_BUSY = ''; ECAT_STEP = ''; render(); toast(String((e && e.message) || e)); } },
+  'ecat-stop': () => { ECAT_STOP = true; toast('Stopping the ECAT read'); },
   'ecat-file': (el) => { closeSheet(); pickFiles('ecat', { truck: el.dataset.id }); },
   'ecat-paste': (el) => sheet('Paste the list from ECAT', '<label class="field"><span>The copied list</span><textarea name="text" style="min-height:40vh" placeholder="Part number, description, quantity on each line"></textarea></label>', { big: true, saveLabel: 'Read it', onSave: (v) => { if (!v.text.trim()) return 'Paste the list first'; ecatReview(el.dataset.id, parseEcat(v.text), 'what you pasted'); } }),
   'ecat-drop': (el) => { const t = DB.get(el.dataset.id); if (!t) return; DB.put('truck', t.id, { build: (t.f.build || []).filter((b) => normPn(b.pn) !== normPn(el.dataset.pn)) }); render(); toast('Taken off this truck\'s list'); },
@@ -196,16 +201,20 @@ const ECAT_HOME_DEF = 'https://ecat.lob.paccar.net/webecat/kw/webecat.cfm?Browse
 const ecatHome = () => { const u = ecatUrl(); return /^https:\/\/ecat\.lob\.paccar\.net\/webecat\/[a-z]+\/webecat\.cfm/i.test(u) ? u.replace(/#.*$/, '') : ECAT_HOME_DEF; };
 // ECAT's serial for a truck: the last eight of its VIN ("7J173210")
 const ecatSerial = (t) => { const v = normPn(t.f.vin); return v.length === 17 ? v.slice(-8) : /^[A-Z0-9]{2}\d{6}$/.test(v) ? v : ''; };
-async function pcEvalTop(js) { const r = await HOST.pc.eval(js); const a = (Array.isArray(r) ? r : [r]).filter((x) => x != null); return a.length ? a[0] : null; }
-async function ecatFetch(t, say) {
+const pcWithin = (pr, ms) => Promise.race([pr, new Promise((res) => setTimeout(() => res(null), ms))]);
+let ECAT_STOP = false;
+async function pcEvalTop(js) { const r = await pcWithin(HOST.pc.eval(js), 20000); const a = (Array.isArray(r) ? r : [r]).filter((x) => x != null); return a.length ? a[0] : null; }
+async function ecatFetch(t, say, asked) {
   const pc = HOST && HOST.pc; if (!pc) throw new Error('Getting the list straight from ECAT works in the installed phone and PC apps. Here, save the Chassis Print as a PDF and add that.');
-  const serial = ecatSerial(t); if (!serial) throw new Error('This truck needs its full VIN before ECAT can be asked.');
+  const serial = normPn(asked || '') || ecatSerial(t); if (!serial) throw new Error('This truck needs its VIN, or the last 8 of it, before ECAT can be asked.');
+  ECAT_STOP = false;
   const nap = (ms) => new Promise((r) => setTimeout(r, ms)), t0 = Date.now(); let shown = false, started = false, onEcat = 0, p = null;
   await pc.load(ecatHome());
   try {
     while (!started) {
       if (Date.now() - t0 > 6 * 60000) throw new Error(shown ? 'ECAT was not signed in within a few minutes. Press Get from ECAT again when you are ready.' : 'ECAT did not open. Check the connection.');
-      await nap(1500); const info = await pc.info(); if (info.loading) continue;
+      if (ECAT_STOP) throw new Error('Stopped.');
+      await nap(1500); const info = (await pcWithin(pc.info(), 15000)) || { loading: true, url: '' }; if (info.loading) continue;
       const host = (() => { try { return new URL(info.url).hostname.toLowerCase(); } catch (_) { return ''; } })();
       const st = host === 'ecat.lob.paccar.net' ? await pcEvalTop("(function(){if(window!==window.top)return null;try{var d=window.frames.data&&window.frames.data.document;if(d&&d.querySelector('[name=serial0]'))return 'search';}catch(e){}return 'wait';})()") : 'away';
       if (st === 'search') { const r = await pcEvalTop('(' + ecatReader.toString() + ')(' + JSON.stringify(serial) + ')'); if (r === 'started' || r === 'busy') { started = true; if (shown) { pc.show(false); shown = false; } } continue; }
@@ -213,6 +222,7 @@ async function ecatFetch(t, say) {
       if (!shown && Date.now() - onEcat > (st === 'away' ? 4000 : 20000)) { pc.show(true); shown = true; say('Sign in to PACCAR in the window that opened. The app carries on by itself once ECAT is open.'); }
     }
     while (true) {
+      if (ECAT_STOP) throw new Error('Stopped.');
       await nap(1500); say(p && p.step === 'print' ? 'Reading the Chassis Print' : 'Opening ' + serial + ' in ECAT');
       const j = await pcEvalTop('(function(){if(window!==window.top)return null;var R=window.__ecatRun;return R?JSON.stringify({on:R.on,step:R.step,err:R.err,said:R.said,n:R.n,len:R.text.length}):""})()');
       try { p = JSON.parse(j || 'null'); } catch (_) { p = null; }
@@ -340,7 +350,7 @@ function ecatJunk(t) { const sold = partIndex().sold, vin = normPn(t.f.vin); ret
 SECTIONS.truck.unshift((t) => {
   const build = t.f.build || [], added = build.length ? ecatAdded().length : 0, junk = build.length ? ecatJunk(t).length : 0;
   const others = !build.length && (truckPeers(t).length || (truckHistory().get(t.id) || new Map()).size);
-  return '<section class="col" style="gap:8px"><div class="bar"><h2 class="grow">Parts on this truck <span class="muted">' + build.length + '</span></h2>' + (ECAT_BUSY === t.id ? '<span class="muted small" id="ecat-step">' + esc(ECAT_STEP || 'Asking ECAT…') + '</span>' : (HOST && HOST.pc && ecatSerial(t) ? '<button class="btn sm go" data-a="ecat-get" data-id="' + t.id + '">' + ic('sync') + 'Get from ECAT</button>' : '') + '<button class="btn sm" data-a="ecat-add" data-id="' + t.id + '">' + ic('plus') + 'Add from ECAT</button>') + '</div>' +
+  return '<section class="col" style="gap:8px"><div class="bar"><h2 class="grow">Parts on this truck <span class="muted">' + build.length + '</span></h2>' + (ECAT_BUSY === t.id ? '<span class="muted small" id="ecat-step">' + esc(ECAT_STEP || 'Asking ECAT…') + '</span><button class="btn sm quiet" data-a="ecat-stop">Stop</button>' : (HOST && HOST.pc ? '<button class="btn sm go" data-a="ecat-get" data-id="' + t.id + '">' + ic('sync') + (build.length ? 'Get again from ECAT' : 'Get from ECAT') + '</button>' : '') + '<button class="btn sm" data-a="ecat-add" data-id="' + t.id + '">' + ic('plus') + 'Add from ECAT</button>') + '</div>' +
     (others ? '<div class="muted small">This truck has no ECAT list yet. Until it does, a search here looks through what you have sold for it and the lists of your other ' + esc([t.f.make, t.f.model].filter(Boolean).join(' ') || 'trucks of this model') + ' trucks.</div><input class="inp" data-i="bq" id="bq" value="' + esc(S.f.bq || '') + '" placeholder="Find a part for this truck, such as water filter" aria-label="Find a part for this truck" autocomplete="off"><div class="list" id="build-list">' + buildRows(t) + '</div>' : !build.length ? '<div class="muted small">Look this truck up in ECAT, print its parts list to a PDF and add it here. The app then knows what this truck takes, and search by truck finds it.</div>' :
       (ecatOld(t) ? '<div class="banner"><span class="grow">An earlier version of the reader made this list and took some notes for headings. They are tidied up below. For the list sorted by system, as in ECAT, add the same ECAT PDF again and tick Replace.</span><button class="btn sm" data-a="ecat-file" data-id="' + t.id + '">Add it again</button></div>' : '') +
       (added ? '<div class="banner"><span class="grow">' + added + (added === 1 ? ' part from an ECAT list is' : ' parts from ECAT lists are') + ' in your parts list and ' + (added === 1 ? 'has' : 'have') + ' never been sold.</span><button class="btn sm" data-a="ecat-unadd">Take them out of my parts</button></div>' : '') +
