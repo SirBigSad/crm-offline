@@ -3,6 +3,7 @@ let LOOK = { size: 1, hc: false, dense: false, zebra: false }, SEEN_BUILD = '';
 const BUILD_NO = '__BUILD__';
 // what changed lately, newest first: shown once after an update
 const WHATS_NEW = [
+  'Get from ECAT signs in to PACCAR by itself: when PACCAR asks, it types in the username and password saved under PACCAR PORTAL on the Logins page (or the PACCAR login saved on this device), once per run, so a wrong password cannot lock the account. Look up in PACCAR uses the same login when none is saved on the device.',
   'Get from ECAT stays on the truck: run it again any time (Get again from ECAT), and if ECAT is slow, Stop ends the read. A truck whose VIN the app cannot use asks for the last 8 instead of hiding the button.',
   'ECAT lists now read the engine serial number (ENGINE S/N) too, from the PDF or from Get from ECAT. When the truck has none, it is put on the truck as you save, ready for Engine parts; when it has a different one, you can tick to replace it.',
   'Trucks show only the last 8 of the VIN (7J173210) everywhere: on the truck, in lists, search results and when editing. The full VIN is still kept behind it, so reading the VIN, recalls and matching invoices and photos to the truck keep working. Typing a new full VIN still works too.',

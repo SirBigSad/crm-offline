@@ -208,7 +208,8 @@ async function ecatFetch(t, say, asked) {
   const pc = HOST && HOST.pc; if (!pc) throw new Error('Getting the list straight from ECAT works in the installed phone and PC apps. Here, save the Chassis Print as a PDF and add that.');
   const serial = normPn(asked || '') || ecatSerial(t); if (!serial) throw new Error('This truck needs its VIN, or the last 8 of it, before ECAT can be asked.');
   ECAT_STOP = false;
-  const nap = (ms) => new Promise((r) => setTimeout(r, ms)), t0 = Date.now(); let shown = false, started = false, onEcat = 0, p = null;
+  const nap = (ms) => new Promise((r) => setTimeout(r, ms)), t0 = Date.now(), creds = await paccarCreds(); let shown = false, started = false, onEcat = 0, p = null, loginAt = 0;
+  if (creds && pc.creds) pc.creds(creds.user, creds.pass);
   await pc.load(ecatHome());
   try {
     while (!started) {
@@ -219,7 +220,13 @@ async function ecatFetch(t, say, asked) {
       const st = host === 'ecat.lob.paccar.net' ? await pcEvalTop("(function(){if(window!==window.top)return null;try{var d=window.frames.data&&window.frames.data.document;if(d&&d.querySelector('[name=serial0]'))return 'search';}catch(e){}return 'wait';})()") : 'away';
       if (st === 'search') { const r = await pcEvalTop('(' + ecatReader.toString() + ')(' + JSON.stringify(serial) + ')'); if (r === 'started' || r === 'busy') { started = true; if (shown) { pc.show(false); shown = false; } } continue; }
       if (!onEcat) onEcat = Date.now();
-      if (!shown && Date.now() - onEcat > (st === 'away' ? 4000 : 20000)) { pc.show(true); shown = true; say('Sign in to PACCAR in the window that opened. The app carries on by itself once ECAT is open.'); }
+      // PACCAR's sign-in page: typed in once with the PACCAR PORTAL login from the Logins page, never again in the same run, so a wrong password cannot lock the account
+      if (!shown) { const login = (await pcIn(PCX.STATE)).some((x) => x && x.login);
+        if (login && creds && !loginAt) { say('Signing in to PACCAR with ' + (creds.from ? 'the ' + creds.from + ' login' : 'the saved login')); await pcIn(PCX.LOGIN, [creds.user, creds.pass]); loginAt = Date.now(); onEcat = Date.now(); continue; }
+        if (login && loginAt && Date.now() - loginAt > 15000) { pc.show(true); shown = true; say('PACCAR did not take the ' + (creds.from || 'saved') + ' login. Sign in in the window that opened, and check the login on the Logins page. The app carries on by itself once ECAT is open.'); continue; }
+        if (login && !creds) { pc.show(true); shown = true; say('Sign in to PACCAR in the window that opened. A login named PACCAR PORTAL on the Logins page lets the app sign in by itself.'); continue; }
+        if (loginAt && Date.now() - loginAt < 20000) continue; }
+      if (!shown && Date.now() - onEcat > (st === 'away' ? 8000 : 20000)) { pc.show(true); shown = true; say('Sign in to PACCAR in the window that opened. The app carries on by itself once ECAT is open.'); }
     }
     while (true) {
       if (ECAT_STOP) throw new Error('Stopped.');
