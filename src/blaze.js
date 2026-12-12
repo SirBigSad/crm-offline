@@ -62,9 +62,11 @@ let BLAZE_TSEEN = {};
 // the division letter Blaze puts in front of a number ("P:99A9595"): the one most of your read parts carry
 function blazeDiv() { const n = new Map(); for (const p of DB.all('part')) { const m = /^([^:]{1,4}):/.exec(String(p.f.bzId || '')); if (m) n.set(m[1], (n.get(m[1]) || 0) + 1); } return [...n].sort((a, b) => b[1] - a[1]).map((x) => x[0]); }
 async function blazeCatalog(pn) {
-  const tries = [...new Set(blazeDiv().slice(0, 2).map((d) => d + ':' + pn).concat(['P:' + pn, pn]))];
+  const div = blazeDiv()[0] || 'P', tries = [div + ':' + pn, pn];
   for (const id of tries) { const fl = await blazeAsk(BLAZE.tradeAcct, id); if (!fl) continue;
     const realId = /:/.test(fl[0] || '') ? fl[0] : id, words = fl.slice(1).find((v) => /[A-Za-z]{3}/.test(String(v)) && !/^[A-Z]:/.test(String(v)) && String(v).length < 80) || '';
+    // an answer with no description is not taken as a real part: Blaze can echo back a number it has never heard of
+    if (!words) continue;
     return { on: 0, ord: 0, bin: '', net: 0, trade: BLAZE_SLOT != null && bzIsAmount(fl[BLAZE_SLOT]) ? num(fl[BLAZE_SLOT]) : 0, by: BLAZE_SLOT != null && bzIsAmount(fl[BLAZE_SLOT]) ? BLAZE.tradeAcct : '', desc: String(words).trim(), id: realId, more: 0, cat: true }; }
   return null;
 }
@@ -73,7 +75,7 @@ async function blazeOne(part, given, lazyTrade) {
   const f = cur.f;
   // The stock list only holds what this branch keeps a record of. A number it does not have can still be in Blaze's catalogue, where Part Entry finds it:
   // when a part is read by hand, the part inquiry is asked before the app says Blaze does not list it.
-  if (!got && given === undefined && blazeTradeOn()) { try { got = await blazeCatalog(part.f.pn); } catch (_) {} }
+  if (!got && given === undefined && !lazyTrade && blazeTradeOn()) { try { got = await blazeCatalog(part.f.pn); } catch (_) {} }
   if (got && got.cat) { /* its price came with the inquiry that found it */ } else if (got) { got.by = ''; if (blazeTradeOn() && BLAZE_SLOT != null) {
     const keep = lazyTrade && f.bzBy === BLAZE.tradeAcct && num(f.bzTrade) > 0 && num(f.bzNet) === got.net && Date.now() - num(BLAZE_TSEEN[k]) < 7 * 864e5;
     if (keep) { got.trade = num(f.bzTrade); got.by = f.bzBy; }

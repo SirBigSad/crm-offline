@@ -51,7 +51,7 @@ X.__eval('(f) => { window.CRMHost = { http: async (url, o) => f(url, o) }; }')(a
     const part = dc.put('part', null, { pn: '99A9595' }), r = await X.__eval('blazeOne')(part), f = dc.get(part.id).f;
     assert.ok(r.got && r.got.cat); assert.equal(f.bzId, 'P:99A9595'); assert.equal(f.bzCat, 1); assert.equal(f.bzOn, 0); assert.equal(f.bzTrade, 3726.57); assert.equal(f.desc, 'CLUTCH-FAN'); assert.deepEqual(asked, ['P:99A9595']);
     const none = dc.put('part', null, { pn: 'NOPE-1' }), r2 = await X.__eval('blazeOne')(none); assert.equal(r2.got, null); assert.equal(dc.get(none.id).f.bzId, undefined);
-    asked.length = 0; await X.__eval('blazeOne')(dc.put('part', null, { pn: 'BULK-1' }), null); assert.deepEqual(asked, [], 'a many-part run does not ask the inquiry for every miss');
+    asked.length = 0; await X.__eval('blazeOne')(dc.put('part', null, { pn: 'BULK-1' }), undefined, true); assert.deepEqual(asked, [], 'a many-part run does not ask the inquiry for every miss');
     X.__eval("BLAZE.ppc = ''; BLAZE.tradeAcct = ''; BLAZE_SLOT = null;"); X.__eval('(f) => { window.CRMHost = { http: async (url, o) => f(url, o) }; }')(answer);
     console.log('  ok a number missing from the stock list is found through the part inquiry when read by hand'); }
 })().catch((e) => { console.error(e); process.exit(1); });
