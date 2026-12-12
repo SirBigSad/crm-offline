@@ -76,9 +76,11 @@ function parseEcat(text) {
   for (const r of rows) {
     const line = r.raw.trim(); if (!line) continue; const c = cand(r);
     if (columnar) {
-      const h = HEAD.exec(r.raw); if (h && gapAfter(r, r.toks[0]) < 2) { group = h[2].replace(/\s+/g, ' ').trim(); sys = sysOf(h[1]); where = ''; prevRow = null; continue; }
+      const h = HEAD.exec(r.raw); if (h && gapAfter(r, r.toks[0]) < 2) { group = /^0000-/.test(h[1]) ? 'CHASSIS INFORMATION' : h[2].replace(/\s+/g, ' ').trim(); sys = /^0000-/.test(h[1]) ? 'CHASSIS INFORMATION' : sysOf(h[1]); where = ''; prevRow = null; continue; }
       // In the Chassis Print the layout decides: a number at the left, a wide gap, a description and a quantity is a part, however short or plain the number (CD50, 4023, 10-30 and 75W90 are all real).
-      const first = r.toks[0], lastTok = r.toks[r.toks.length - 1], byLayout = chassis && first && r.toks.length >= 3 && first.at <= 10 && gapAfter(r, first) >= 2 && /^\d{1,3}$/.test(lastTok.s) && /^[A-Z0-9][A-Z0-9\-./]*$/i.test(first.s) && /\d/.test(first.s) && first.s.length >= 2 && first.s.length <= 24 && first.s.toUpperCase() !== vin && /[A-Za-z]{3}/.test(r.toks.slice(1, -1).map((t) => t.s).join(' '));
+      // newer prints put one-letter marks after the quantity ("2  S E V"): the number before them is the quantity, and the marks are kept apart
+      let toks = r.toks, marks = ''; { let e = toks.length; while (e > 2 && /^[A-Z]$/.test(toks[e - 1].s)) e--; if (e < toks.length && /^\d{1,4}$/.test(toks[e - 1].s)) { marks = toks.slice(e).map((t) => t.s).join(' '); toks = toks.slice(0, e); } }
+      const first = toks[0], lastTok = toks[toks.length - 1], byLayout = chassis && first && r.toks.length >= 3 && first.at <= 10 && gapAfter(r, first) >= 2 && /^\d{1,3}$/.test(lastTok.s) && /^[A-Z0-9][A-Z0-9\-./]*$/i.test(first.s) && /\d/.test(first.s) && first.s.length >= 2 && first.s.length <= 24 && first.s.toUpperCase() !== vin && /[A-Za-z]{3}/.test(toks.slice(1, -1).map((t) => t.s).join(' '));
       const isPart = first && (byLayout || (c[0] === first && gapAfter(r, first) >= 2));
       // a description too long for its box runs onto the next line ("45° Elbow Fitting (1/2-14" then "NPTF)"): it belongs to the part above, and is never a heading
       // In the saved PDF the rest of a long description sits on the next line, set in under the description column; notes start at the left edge. That indent is the surest sign, and several such lines may follow.
@@ -86,13 +88,13 @@ function parseEcat(text) {
       if (!isPart && prevRow && line.length <= 60 && !/:$/.test(line) && (open(prevRow.desc) || (/\)$/.test(line) && !/\(/.test(line)))) { prevRow.desc = (prevRow.desc + ' ' + line.replace(/\s+/g, ' ')).trim().slice(0, 140); prevRow = null; continue; }
       if (!isPart) prevRow = null;
       if (!isPart) { if (/:$/.test(line) && line.length <= 60) where = line.replace(/:$/, '').replace(/\s+/g, ' '); else if (!chassis && !c.length && !ECAT_SKIP.test(line) && /[A-Za-z]{3}/.test(line) && line.length <= 70 && line === line.toUpperCase() && !/^[\d*#(]/.test(line) && !/\)$/.test(line)) { group = line.replace(/[:\-–*]+$/, '').trim(); where = ''; } continue; }
-      const rest = r.toks.slice(1), lastT = rest[rest.length - 1], prev = rest[rest.length - 2], qt = lastT && /^\d{1,4}$/.test(lastT.s) && (!prev || lastT.at - prev.end >= 2 || (qtyLast && lastT.s.length <= 3 && rest.length >= 2)) ? lastT : null;
+      const rest = toks.slice(1), lastT = rest[rest.length - 1], prev = rest[rest.length - 2], qt = lastT && /^\d{1,4}$/.test(lastT.s) && (!prev || lastT.at - prev.end >= 2 || (qtyLast && lastT.s.length <= 3 && rest.length >= 2)) ? lastT : null;
       const pn = first.s.toUpperCase().replace(/^[^A-Z0-9]+|[^A-Z0-9]+$/g, ''), desc = rest.filter((t) => t !== qt).map((t) => t.w).join(' ').replace(/\s+/g, ' ').trim().slice(0, 140), k = normPn(pn);
       if (/^PRMTR\b/i.test(desc)) { prevRow = null; continue; }      // a software setting for the truck's computer, not a part
       descCol = rest[0] ? rest[0].at : -1;
       const why = sold.has(k) ? '' : !/[A-Za-z]{3}/.test(desc) ? 'no description beside it' : chassis ? (qt ? '' : 'no quantity beside it') : ecatDoubt(pn, desc, false), qty = qt ? +qt.s || 1 : 1, had = seen.get(k);
       if (had) { had.qty += qty; if (where && had.where && !had.where.split(', ').includes(where)) had.where += ', ' + where; prevRow = had.desc.length < desc.length + 2 ? had : { desc }; continue; }
-      const row = { pn, desc, qty, group, where, sys, sure: !why, why }; seen.set(k, row); out.push(row); prevRow = row; continue;
+      const row = { pn, desc, qty, group, where, sys, sure: !why, why }; if (marks) row.marks = marks; seen.set(k, row); out.push(row); prevRow = row; continue;
     }
     // 2. the part number: from its column when there is one; otherwise one of the first words on the line
     const pick = pnCol >= 0 ? c.find(inCol) : c.find((t) => r.toks.indexOf(t) <= 2);
@@ -126,7 +128,7 @@ function ecatReview(truckId, parsed, from) {
   sheet('Parts from ECAT for ' + titleOf(t), (!parsed.lines.length ? '<div class="banner">No part numbers could be read from ' + esc(from) + '. If this is a scanned picture rather than text, try copying the list in ECAT and using Paste instead.</div>' : '<div class="muted">' + (parsed.lines.length - unsure) + ' part numbers read from ' + esc(from) + '.' + (unsure ? ' ' + unsure + ' more ' + (unsure === 1 ? 'is' : 'are') + ' left unticked because the app is not sure ' + (unsure === 1 ? 'it is a part number' : 'they are part numbers') + '. Tick any that are.' : ' Untick anything that is not a part on this truck.') + '</div><div class="muted small">Saving keeps these on the truck only. Nothing is added to your parts list; each part has its own Add button on the truck.</div>') +
     (other ? '<div class="banner">This list names VIN ' + esc(vin8(parsed.vin)) + ', but this truck is ' + esc(vin8(t.f.vin)) + '. Check it is the right truck before saving.</div>' : parsed.vin && mine.length !== 17 ? '<div class="muted small">The list names VIN ' + esc(vin8(parsed.vin)) + '. It will be saved on the truck, which has none yet.</div>' : '') +
     (parsed.esn && normPn(parsed.esn) !== normPn(t.f.esn) ? '<label class="row" style="cursor:pointer"><input type="checkbox" name="esn"' + (!String(t.f.esn || '').trim() ? ' checked' : '') + ' style="width:20px;height:20px;flex:none"><span class="grow"><div class="t">Put engine serial ' + esc(parsed.esn) + ' on this truck</div><div class="s">' + (String(t.f.esn || '').trim() ? 'It has ' + esc(t.f.esn) + ' now.' : 'Read from the list. The engine parts can then be looked up by it.') + '</div></span></label>' : '') +
-    ((t.f.build || []).length && parsed.lines.length ? '<label class="row" style="cursor:pointer"><input type="checkbox" name="replace"' + (ecatOld(t) ? ' checked' : '') + ' style="width:20px;height:20px;flex:none"><span class="grow"><div class="t">Replace this truck\'s list with this one</div><div class="s">' + (ecatOld(t) ? 'Its list was read by an earlier version of the reader, which took some notes for headings. Replacing it sorts the parts by system.' : 'Leave unticked to add these to the ' + (t.f.build || []).length + ' parts already on it.') + '</div></span></label>' : '') +
+    ((t.f.build || []).length && parsed.lines.length ? '<label class="row" style="cursor:pointer"><input type="checkbox" name="replace"' + (ecatOld(t) || ecatMarked(t) ? ' checked' : '') + ' style="width:20px;height:20px;flex:none"><span class="grow"><div class="t">Replace this truck\'s list with this one</div><div class="s">' + (ecatOld(t) ? 'Its list was read by an earlier version of the reader, which took some notes for headings. Replacing it sorts the parts by system.' : ecatMarked(t) ? 'Its list was read before the app knew the S, E and V marks after the quantity, so some quantities are wrong and some descriptions end in them. Replacing it fixes that.' : 'Leave unticked to add these to the ' + (t.f.build || []).length + ' parts already on it.') + '</div></span></label>' : '') +
     '<div class="list">' + ECAT_PLAN.lines.map((l, i) => { const g = l.group !== last ? '<div class="group"><span>' + esc((last = l.group) || 'Parts') + '</span></div>' : '', p = ix.byPn.get(normPn(l.pn)); return g + '<label class="row" style="cursor:pointer"><input type="checkbox" data-c="ecat-line" data-ix="' + i + '"' + (l.sure !== false ? ' checked' : '') + ' style="width:20px;height:20px;flex:none"><span class="grow"><div class="t pn">' + esc(l.pn) + '</div><div class="s two">' + esc(l.desc + (l.where ? '  (' + l.where.toLowerCase() + ')' : '')) + '</div></span><span class="r">' + (l.qty > 1 ? '<div class="num">×' + l.qty + '</div>' : '') + (l.sure === false ? pill(l.why || 'not sure', 'warn') : have.has(normPn(l.pn)) ? pill('already on it') : p ? pill('in your parts', 'ok') : '') + '</span></label>'; }).join('') + '</div>', { big: true, saveLabel: parsed.lines.length ? 'Save on this truck' : 'Close', onSave: (v) => {
       const lines = ECAT_PLAN.lines.filter((l) => l.on); if (!lines.length) { closeSheet(); return; }
       const replace = !!v.replace && v.replace !== 'off', n = fileEcat(truckId, lines, replace); if (parsed.vin && mine.length !== 17) DB.put('truck', truckId, { vin: parsed.vin }); if (v.esn === true && parsed.esn) DB.put('truck', truckId, { esn: parsed.esn });
@@ -182,7 +184,7 @@ function ecatReader(serial) {
   // the print as the saved PDF lays it out: headings and notes at the left, a part as its number, a wide gap, the description and the quantity
   const lay = (doc) => { const out = []; let n = 0; for (const k of Array.from(doc.body ? doc.body.children : [])) { const c = String(k.className || '');
       if (c === 'BOM' || c === 'Remark') { const t = txt(k); if (t) out.push('     ' + t); }
-      else if (c === 'row') { const q = Array.from(k.children).map(txt); if (q[0]) { out.push('     ' + q[0] + ' '.repeat(Math.max(2, 24 - q[0].length)) + (q[1] || '') + (q[2] ? '  ' + q[2] : '')); n++; } } }
+      else if (c === 'row') { const q = Array.from(k.children).map(txt); if (q[0]) { const more = q.slice(2).filter(Boolean).join('  '); out.push('     ' + q[0] + ' '.repeat(Math.max(2, 24 - q[0].length)) + (q[1] || '') + (more ? '  ' + more : '')); n++; } } }
     return { text: out.join('\n'), n, bom: doc.querySelectorAll('div.BOM').length }; };
   (async () => {
     try {
@@ -207,8 +209,13 @@ function ecatReader(serial) {
       let r, html = '';
       try {
         r = await bt.fetch(url, ac ? { credentials: 'include', signal: ac.signal } : { credentials: 'include' }); note('ECAT answered ' + r.status + ' for the print');
-        if (r.body && r.body.getReader) { const rd = r.body.getReader(), dec = new TextDecoder(); let kb = 0; for (;;) { const c = await rd.read(); if (c.done) break; kb += c.value.length; html += dec.decode(c.value, { stream: true }); R.st = 'ECAT has sent ' + Math.round(kb / 1024) + ' KB of the Chassis Print'; } html += dec.decode(); }
-        else html = await r.text();
+        const parts = []; let kb = 0;
+        if (r.body && r.body.getReader) { const rd = r.body.getReader(); for (;;) { const c = await rd.read(); if (c.done) break; kb += c.value.length; parts.push(c.value); R.st = 'ECAT has sent ' + Math.round(kb / 1024) + ' KB of the Chassis Print'; } }
+        else { const b = new Uint8Array(await r.arrayBuffer()); parts.push(b); kb = b.length; }
+        const all = new Uint8Array(kb); let at = 0; for (const c of parts) { all.set(c, at); at += c.length; }
+        const named = (/charset=["']?([\w-]+)/i.exec(r.headers.get('content-type') || '') || /<meta[^>]+charset=["']?([\w-]+)/i.exec(new TextDecoder('windows-1252').decode(all.subarray(0, 4096))) || [])[1];
+        try { html = new TextDecoder(named || 'utf-8', { fatal: !named }).decode(all); } catch (e) { html = new TextDecoder('windows-1252').decode(all); }
+        note('the print came as ' + (named || (/\uFFFD/.test(html) ? 'utf-8 with bad characters' : 'plain text')) + ', ' + Math.round(kb / 1024) + ' KB');
       } catch (e) { if (late) { R.err = 'slow'; note('ECAT did not finish sending the print in 3 minutes' + (html ? ' (' + Math.round(html.length / 1024) + ' KB came)' : '')); return; } throw e; } finally { clearTimeout(tm); }
       R.st = 'Reading the Chassis Print (' + Math.round(html.length / 1024) + ' KB)';
       const doc = new DOMParser().parseFromString(html, 'text/html'); let got = lay(doc);
@@ -247,10 +254,10 @@ function ecatReader(serial) {
         const out = []; let n = 0, bom = 0; const re = /(function\s+)?PrintDetail\s*\(/g; let mm;
         while ((mm = re.exec(html))) { if (mm[1]) continue; const a = args(html, re.lastIndex); if (!a || !a.length) continue; const t = plain(a[0].str).trim(); if (!t) continue;
           if (yes(a[1])) { out.push('     ' + t); bom++; }
-          else if (yes(a[2])) { let pn, desc, qty = ''; const seg = t.split(/\s{2,}|\s*[|\t~]\s*/).filter(Boolean);
-            if (seg.length >= 2) { pn = seg[0]; if (seg.length >= 3 && /^\d{1,4}$/.test(seg[seg.length - 1])) qty = seg.pop(); desc = seg.slice(1).join(' '); }
-            else { const w = t.split(/\s+/); pn = w.shift(); if (w.length >= 2 && /^\d{1,4}$/.test(w[w.length - 1])) qty = w.pop(); desc = w.join(' '); }
-            out.push('     ' + pn + ' '.repeat(Math.max(2, 24 - pn.length)) + desc + (qty ? '  ' + qty : '')); n++; }
+          else if (yes(a[2])) { let pn, desc, qty = '', marks = ''; const seg = t.split(/\s{2,}|\s*[|\t~]\s*/).filter(Boolean), mk = (w) => { while (w.length > 2 && /^[A-Z]$/.test(w[w.length - 1])) marks = w.pop() + (marks ? ' ' + marks : ''); };
+            if (seg.length >= 2) { pn = seg[0]; const w = seg.slice(1).join(' ').split(/\s+/); mk(w); if (w.length >= 2 && /^\d{1,4}$/.test(w[w.length - 1])) qty = w.pop(); else if (marks) { w.push(...marks.split(' ')); marks = ''; } desc = w.join(' '); }
+            else { const w = t.split(/\s+/); pn = w.shift(); mk(w); if (w.length >= 2 && /^\d{1,4}$/.test(w[w.length - 1])) qty = w.pop(); else if (marks) { w.push(...marks.split(' ')); marks = ''; } desc = w.join(' '); }
+            out.push('     ' + pn + ' '.repeat(Math.max(2, 24 - pn.length)) + desc + (qty ? '  ' + qty : '') + (marks ? '  ' + marks : '')); n++; }
           else out.push('     ' + t); }
         note('read straight from its script: ' + bom + ' sections, ' + n + ' parts');
         if (n) got = { text: out.join('\n'), n, bom };
@@ -358,6 +365,8 @@ function ecatJunkHead(g) {
   if (/^(COMPATIBLE|THIS ORDER IS\b|SALES CHANGE ORDER\b|NOTE\b|SEE\b|REF\b)/i.test(s)) return true;
   return false;
 }
+// a list read before the app knew ECAT's marks after the quantity ("Hex Bolt (M6 x 1.00 x 20mm) 2 S V"), or with a broken character from the wrong character set
+const ecatMarked = (t) => (t.f.build || []).filter((b) => /\s\d{1,4}(\s[A-Z])+$/.test(b.desc || '') || /\uFFFD/.test(b.desc || '')).length >= 3;
 const ecatHead = (g) => String(g || '').replace(/^[\s*]+|[\s*]+$/g, '').replace(/\s+/g, ' ');
 // the heading each part is shown under; only for lists without systems (a list read from a real Chassis Print has systems and is left as it is)
 function ecatGroups(build) {
