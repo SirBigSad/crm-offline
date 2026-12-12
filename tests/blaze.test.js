@@ -44,6 +44,16 @@ X.__eval('(f) => { window.CRMHost = { http: async (url, o) => f(url, o) }; }')(a
   const pruned = await X.__eval('(c) => blazePruneCheck(c)')(cand);
   assert.ok(pruned.some((p) => p.id === fake.id), 'a part Blaze does not list is offered for removal'); assert.ok(!pruned.some((p) => p.id === real.id), 'a part Blaze lists is kept'); assert.ok(!cand.some((p) => p.id === own.id), 'a part added by hand after the fresh start is not asked about'); assert.ok(d.get(real.id).f.bzId, 'and gets its Blaze reading');
   console.log('  ok fresh start keeps what you added to matching parts, removes the rest, and later refreshes never touch your own parts');
+  // a number the stock list does not hold, but the part inquiry does (Part Entry finds it): read by hand, it is found there
+  { const dc = new X.Store('cat', new X.MemDisk()); X.setDB(dc); const asked = [];
+    X.__eval('(f) => { window.CRMHost = { http: async (url, o) => f(url, o) }; }')((url, o) => { if (url.endsWith('/auth/login')) return { status: 200, json: { token: 'T' } }; if (url.includes('/partinquiry')) { const b = JSON.parse(o.body); asked.push(b.partNum); return { status: 200, json: { dbpip: b.partNum === 'P:99A9595' ? 'hdr\nP:99A9595ýCLUTCH-FANý1ý3726.57ýz' : 'hdr\nNo such part on file' } }; } return { status: 200, json: { list: [], count: '0', resultCount: '0' } }; });
+    X.__eval("BLAZE.ppc = '7'; BLAZE.tradeAcct = '100'; BLAZE_SLOT = 3;");
+    const part = dc.put('part', null, { pn: '99A9595' }), r = await X.__eval('blazeOne')(part), f = dc.get(part.id).f;
+    assert.ok(r.got && r.got.cat); assert.equal(f.bzId, 'P:99A9595'); assert.equal(f.bzCat, 1); assert.equal(f.bzOn, 0); assert.equal(f.bzTrade, 3726.57); assert.equal(f.desc, 'CLUTCH-FAN'); assert.deepEqual(asked, ['P:99A9595']);
+    const none = dc.put('part', null, { pn: 'NOPE-1' }), r2 = await X.__eval('blazeOne')(none); assert.equal(r2.got, null); assert.equal(dc.get(none.id).f.bzId, undefined);
+    asked.length = 0; await X.__eval('blazeOne')(dc.put('part', null, { pn: 'BULK-1' }), null); assert.deepEqual(asked, [], 'a many-part run does not ask the inquiry for every miss');
+    X.__eval("BLAZE.ppc = ''; BLAZE.tradeAcct = ''; BLAZE_SLOT = null;"); X.__eval('(f) => { window.CRMHost = { http: async (url, o) => f(url, o) }; }')(answer);
+    console.log('  ok a number missing from the stock list is found through the part inquiry when read by hand'); }
 })().catch((e) => { console.error(e); process.exit(1); });
 function ok1() { console.log('  ok the whole Blaze list is downloaded whichever way Blaze pages it'); }
 { const d3 = new X.Store('lq', new X.MemDisk()); X.setDB(d3); d3.put('part', null, { pn: 'BZ-ONLY-1', src: 'blaze', bzOn: 0 }); d3.put('part', null, { pn: 'BZ-SHELF-2', src: 'blaze', bzOn: 3 });

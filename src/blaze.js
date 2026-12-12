@@ -59,16 +59,28 @@ function blazeTradeOn() { return !!(BLAZE.ppc && BLAZE.tradeAcct); }
 // Trade from the chosen account costs a second request, and prices move far less often than stock: it is asked again only when
 // the part has no such trade yet, net has changed, or the last one is over a week old. Reading one part by hand always asks.
 let BLAZE_TSEEN = {};
+// the division letter Blaze puts in front of a number ("P:99A9595"): the one most of your read parts carry
+function blazeDiv() { const n = new Map(); for (const p of DB.all('part')) { const m = /^([^:]{1,4}):/.exec(String(p.f.bzId || '')); if (m) n.set(m[1], (n.get(m[1]) || 0) + 1); } return [...n].sort((a, b) => b[1] - a[1]).map((x) => x[0]); }
+async function blazeCatalog(pn) {
+  const tries = [...new Set(blazeDiv().slice(0, 2).map((d) => d + ':' + pn).concat(['P:' + pn, pn]))];
+  for (const id of tries) { const fl = await blazeAsk(BLAZE.tradeAcct, id); if (!fl) continue;
+    const realId = /:/.test(fl[0] || '') ? fl[0] : id, words = fl.slice(1).find((v) => /[A-Za-z]{3}/.test(String(v)) && !/^[A-Z]:/.test(String(v)) && String(v).length < 80) || '';
+    return { on: 0, ord: 0, bin: '', net: 0, trade: BLAZE_SLOT != null && bzIsAmount(fl[BLAZE_SLOT]) ? num(fl[BLAZE_SLOT]) : 0, by: BLAZE_SLOT != null && bzIsAmount(fl[BLAZE_SLOT]) ? BLAZE.tradeAcct : '', desc: String(words).trim(), id: realId, more: 0, cat: true }; }
+  return null;
+}
 async function blazeOne(part, given, lazyTrade) {
-  const k = normPn(part.f.pn), got = given !== undefined ? given : await blazeStock(part.f.pn), cur = DB.get(part.id); if (!cur) return null;
+  const k = normPn(part.f.pn); let got = given !== undefined ? given : await blazeStock(part.f.pn); const cur = DB.get(part.id); if (!cur) return null;
   const f = cur.f;
-  if (got) { got.by = ''; if (blazeTradeOn() && BLAZE_SLOT != null) {
+  // The stock list only holds what this branch keeps a record of. A number it does not have can still be in Blaze's catalogue, where Part Entry finds it:
+  // when a part is read by hand, the part inquiry is asked before the app says Blaze does not list it.
+  if (!got && given === undefined && blazeTradeOn()) { try { got = await blazeCatalog(part.f.pn); } catch (_) {} }
+  if (got && got.cat) { /* its price came with the inquiry that found it */ } else if (got) { got.by = ''; if (blazeTradeOn() && BLAZE_SLOT != null) {
     const keep = lazyTrade && f.bzBy === BLAZE.tradeAcct && num(f.bzTrade) > 0 && num(f.bzNet) === got.net && Date.now() - num(BLAZE_TSEEN[k]) < 7 * 864e5;
     if (keep) { got.trade = num(f.bzTrade); got.by = f.bzBy; }
     else { try { const fl = await blazeAsk(BLAZE.tradeAcct, got.id); if (fl && bzIsAmount(fl[BLAZE_SLOT])) { got.trade = num(fl[BLAZE_SLOT]); got.by = BLAZE.tradeAcct; BLAZE_TSEEN[k] = Date.now(); } } catch (_) {} }
   } }
   BLAZE_SEEN[k] = got ? Date.now() : -Date.now(); blazeSeenSave();
-  const want = got ? { bzOn: got.on, bzOrd: got.ord, bzBin: got.bin, bzNet: got.net, bzTrade: got.trade, bzBy: got.by, bzId: got.id } : (f.bzId ? { bzOn: '', bzOrd: '', bzBin: '', bzNet: '', bzTrade: '', bzBy: '', bzId: '' } : {});
+  const want = got ? { bzOn: got.on, bzOrd: got.ord, bzBin: got.bin, bzNet: got.net, bzTrade: got.trade, bzBy: got.by, bzId: got.id, bzCat: got.cat ? 1 : '' } : (f.bzId ? { bzCat: '', bzOn: '', bzOrd: '', bzBin: '', bzNet: '', bzTrade: '', bzBy: '', bzId: '' } : {});
   const patch = {}; for (const key in want) if (String(f[key] == null ? '' : f[key]) !== String(want[key])) patch[key] = want[key];
   if (got && !f.desc && got.desc) patch.desc = got.desc;
   if (Object.keys(patch).length) DB.put('part', part.id, patch);
@@ -210,10 +222,10 @@ function blazeBlock(p, part) {
   if (part === 'prices') return prices();
   const bad = BZ_ERR.get(normPn(f.pn)), head = '<section class="col bz-figs" style="gap:8px">' + (bad && !busy ? errLine('Blaze did not answer: ' + bad, '<button class="btn sm" data-a="blaze-one" data-id="' + p.id + '">Try again</button>') : '');
   let figs;
-  if (!f.bzId) figs = busy ? head + skelFacts(['on hand', 'bin', 'on order', 'net']) + '<div class="muted small" id="bz-step">' + esc(BZ_STEP || 'Reading from Blaze') + '</div></section>' : head + '<div class="muted">' + (at < 0 ? 'Blaze does not list this number. Checked ' + esc(ago(-at)) + '.' : blazeReady() ? 'Not read from Blaze yet.' : '') + '</div>' + (blazeReady() ? '<div class="row-btns"><button class="btn sm" data-a="blaze-one" data-id="' + p.id + '">Read from Blaze</button></div>' : '') + '</section>';
+  if (!f.bzId) figs = busy ? head + skelFacts(['on hand', 'bin', 'on order', 'net']) + '<div class="muted small" id="bz-step">' + esc(BZ_STEP || 'Reading from Blaze') + '</div></section>' : head + '<div class="muted">' + (at < 0 ? 'Blaze does not have this number, in the stock list or by part inquiry. Checked ' + esc(ago(-at)) + '.' : blazeReady() ? 'Not read from Blaze yet.' : '') + '</div>' + (blazeReady() ? '<div class="row-btns"><button class="btn sm" data-a="blaze-one" data-id="' + p.id + '">Read from Blaze</button></div>' : '') + '</section>';
   else { const old = at > 0 && Date.now() - at > STALE_MS;
     figs = head + '<div class="stats' + (busy ? ' loading' : old ? ' stale' : '') + '">' + fact(String(num(f.bzOn)), 'on hand', null, num(f.bzOn) > 0 ? 'ok' : 'bad') + (f.bzBin ? fact(String(f.bzBin), 'bin') : '') + fact(String(num(f.bzOrd)), 'on order') + (num(f.bzNet) ? fact(money(f.bzNet), 'net') : '') + '</div>' +
-      '<div class="bar"><span class="small grow ' + (old ? 'warn-text' : 'muted') + '">' + (busy ? '<span id="bz-step">' + esc(BZ_STEP || 'Reading from Blaze') + '</span>' : '') + esc(busy ? '' : at > 0 ? 'Blaze, read ' + ago(at) + (old ? '. May be out of date.' : '') : 'Blaze, read on another device') + '</span>' + (blazeReady() ? '<button class="btn sm quiet" data-a="blaze-one" data-id="' + p.id + '">Read again</button>' : '') + '</div></section>'; }
+      '<div class="bar"><span class="small grow ' + (old ? 'warn-text' : 'muted') + '">' + (busy ? '<span id="bz-step">' + esc(BZ_STEP || 'Reading from Blaze') + '</span>' : '') + esc(busy ? '' : f.bzCat ? 'In Blaze\'s catalogue, not in this branch\'s stock list' + (at > 0 ? ', read ' + ago(at) : '') : at > 0 ? 'Blaze, read ' + ago(at) + (old ? '. May be out of date.' : '') : 'Blaze, read on another device') + '</span>' + (blazeReady() ? '<button class="btn sm quiet" data-a="blaze-one" data-id="' + p.id + '">Read again</button>' : '') + '</div></section>'; }
   return part === 'figs' ? figs : figs + prices();
 }
 if (typeof DETAIL !== 'undefined') {
