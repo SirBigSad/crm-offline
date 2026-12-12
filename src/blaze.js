@@ -45,13 +45,19 @@ function blazePick(list, pn) {
   const x = hits[0];
   return { on: n(x['On Hand']), ord: n(x['On Order']), bin: [x.Bin, x['2nd Bins']].filter(Boolean).join(', '), net: n(x.Net), trade: n(x.Trade), desc: String(x.Description || ''), id: String(x.itemid || ''), more: hits.length - 1 };
 }
+// What Blaze answered for a number, kept in memory so a wrong "does not have it" can be looked into. No login details are in it.
+const BZ_TRACE = new Map(); let _bzSaidText = '';
+function bzTrace(pn, line) { const k = normPn(pn); if (!BZ_TRACE.has(k)) BZ_TRACE.set(k, []); const a = BZ_TRACE.get(k); a.push(line); if (a.length > 14) a.shift(); if (BZ_TRACE.size > 40) BZ_TRACE.delete(BZ_TRACE.keys().next().value); }
+const bzShow = (s) => String(s == null ? '' : s).replace(/ý/g, ' | ').replace(/[þü]/g, ' ~ ');
 async function blazeStock(pn) {
   const j = await blazeGet('/api/list/PIV1?limit=100&q=' + encodeURIComponent(pn) + '&skipAttachments=true&skipNotes=true&skipOnHandBoost=false&skipPageMeta=true&cs=1');
-  return blazePick(j.list, pn);
+  const got = blazePick(j.list, pn), list = (j && j.list) || [];
+  bzTrace(pn, 'Stock list, searched "' + pn + '": ' + list.length + ' rows' + (list.length ? ' (' + list.slice(0, 6).map((x) => String((x && x.itemid) || '?')).join(', ') + (list.length > 6 ? ', …' : '') + ')' : '') + (got ? '. Matched ' + got.id : '. None is this number') + (j && !Array.isArray(j.list) ? '. Answer had no list; it had: ' + Object.keys(j || {}).slice(0, 8).join(', ') : ''));
+  return got;
 }
 function blazeSeenSave() { clearTimeout(_bzSaveT); _bzSaveT = setTimeout(() => { DISK.kvSet('blazeSeen', BLAZE_SEEN); }, 3000); }
 // One part inquiry for one Blaze account: the packed line of amounts for that part, or null.
-async function blazeAsk(custId, partId) { const j = await blazeGet('/api/shopkeeper/partinquiry', { customerID: custId, partNum: partId, ppc: BLAZE.ppc, qty: 1, recordLostSaleOnInquiry: false, runMode: 'PIN1' }); const l = blazeLine(j.dbpip, partId); _bzSaid = l ? '' : blazeSaid(j); return l; }
+async function blazeAsk(custId, partId) { const j = await blazeGet('/api/shopkeeper/partinquiry', { customerID: custId, partNum: partId, ppc: BLAZE.ppc, qty: 1, recordLostSaleOnInquiry: false, runMode: 'PIN1' }); const l = blazeLine(j.dbpip, partId); _bzSaid = l ? '' : blazeSaid(j); bzTrace(String(partId).replace(/^[^:]*:/, ''), 'Part inquiry for "' + partId + '" on account ' + (custId ? 'set' : 'MISSING') + ', PPC ' + (BLAZE.ppc ? 'set' : 'MISSING') + ': ' + (l ? 'a line came back: ' + bzShow(l.join('ý')).slice(0, 400) : 'no line for it. Blaze sent: ' + (bzShow(String((j && j.dbpip) || '')).replace(/\n/g, ' // ').slice(0, 500) || '(nothing)') + (j && (j.message || j.error) ? ' Message: ' + String(j.message || j.error).slice(0, 200) : ''))); return l; }
 const bzIsAmount = (v) => /^-?\d+\.\d{2,4}$/.test(String(v == null ? '' : v).trim());
 function blazeTradeOn() { return !!(BLAZE.ppc && BLAZE.tradeAcct); }
 // Reads one part and files what changed. The time of the reading stays on this device so a refresh that finds nothing new syncs nothing.
@@ -61,13 +67,15 @@ function blazeTradeOn() { return !!(BLAZE.ppc && BLAZE.tradeAcct); }
 let BLAZE_TSEEN = {};
 // the division letter Blaze puts in front of a number ("P:99A9595"): the one most of your read parts carry
 function blazeDiv() { const n = new Map(); for (const p of DB.all('part')) { const m = /^([^:]{1,4}):/.exec(String(p.f.bzId || '')); if (m) n.set(m[1], (n.get(m[1]) || 0) + 1); } return [...n].sort((a, b) => b[1] - a[1]).map((x) => x[0]); }
-async function blazeCatalog(pn) {
+function blazeAnyAcct() { if (BLAZE.tradeAcct) return BLAZE.tradeAcct; const c = DB.all('company').find((x) => x.f.bzCust); return c ? c.f.bzCust : ''; }
+async function blazeCatalog(pn, acct) {
+  acct = acct || blazeAnyAcct(); const isTrade = acct === BLAZE.tradeAcct;
   const div = blazeDiv()[0] || 'P', tries = [div + ':' + pn, pn];
-  for (const id of tries) { const fl = await blazeAsk(BLAZE.tradeAcct, id); if (!fl) continue;
+  for (const id of tries) { const fl = await blazeAsk(acct, id); if (!fl) continue;
     const realId = /:/.test(fl[0] || '') ? fl[0] : id, words = fl.slice(1).find((v) => /[A-Za-z]{3}/.test(String(v)) && !/^[A-Z]:/.test(String(v)) && String(v).length < 80) || '';
     // an answer with no description is not taken as a real part: Blaze can echo back a number it has never heard of
-    if (!words) continue;
-    return { on: 0, ord: 0, bin: '', net: 0, trade: BLAZE_SLOT != null && bzIsAmount(fl[BLAZE_SLOT]) ? num(fl[BLAZE_SLOT]) : 0, by: BLAZE_SLOT != null && bzIsAmount(fl[BLAZE_SLOT]) ? BLAZE.tradeAcct : '', desc: String(words).trim(), id: realId, more: 0, cat: true }; }
+    if (!words) { bzTrace(pn, 'That line has no description in it, so it was not taken as a real part.'); continue; }
+    return { on: 0, ord: 0, bin: '', net: 0, trade: isTrade && BLAZE_SLOT != null && bzIsAmount(fl[BLAZE_SLOT]) ? num(fl[BLAZE_SLOT]) : 0, by: isTrade && BLAZE_SLOT != null && bzIsAmount(fl[BLAZE_SLOT]) ? BLAZE.tradeAcct : '', desc: String(words).trim(), id: realId, more: 0, cat: true }; }
   return null;
 }
 async function blazeOne(part, given, lazyTrade) {
@@ -75,7 +83,7 @@ async function blazeOne(part, given, lazyTrade) {
   const f = cur.f;
   // The stock list only holds what this branch keeps a record of. A number it does not have can still be in Blaze's catalogue, where Part Entry finds it:
   // when a part is read by hand, the part inquiry is asked before the app says Blaze does not list it.
-  if (!got && given === undefined && !lazyTrade && blazeTradeOn()) { try { got = await blazeCatalog(part.f.pn); } catch (_) {} }
+  if (!got && given === undefined && !lazyTrade) { const acct = blazeAnyAcct(); if (!acct) bzTrace(part.f.pn, 'Part inquiry not tried: no trade account is set and no customer is matched to a Blaze account, and the inquiry needs one.'); else { try { got = await blazeCatalog(part.f.pn, acct); } catch (e) { bzTrace(part.f.pn, 'Part inquiry failed: ' + String((e && e.message) || e).slice(0, 200)); } } }
   if (got && got.cat) { /* its price came with the inquiry that found it */ } else if (got) { got.by = ''; if (blazeTradeOn() && BLAZE_SLOT != null) {
     const keep = lazyTrade && f.bzBy === BLAZE.tradeAcct && num(f.bzTrade) > 0 && num(f.bzNet) === got.net && Date.now() - num(BLAZE_TSEEN[k]) < 7 * 864e5;
     if (keep) { got.trade = num(f.bzTrade); got.by = f.bzBy; }
@@ -224,7 +232,7 @@ function blazeBlock(p, part) {
   if (part === 'prices') return prices();
   const bad = BZ_ERR.get(normPn(f.pn)), head = '<section class="col bz-figs" style="gap:8px">' + (bad && !busy ? errLine('Blaze did not answer: ' + bad, '<button class="btn sm" data-a="blaze-one" data-id="' + p.id + '">Try again</button>') : '');
   let figs;
-  if (!f.bzId) figs = busy ? head + skelFacts(['on hand', 'bin', 'on order', 'net']) + '<div class="muted small" id="bz-step">' + esc(BZ_STEP || 'Reading from Blaze') + '</div></section>' : head + '<div class="muted">' + (at < 0 ? 'Blaze does not have this number, in the stock list or by part inquiry. Checked ' + esc(ago(-at)) + '.' : blazeReady() ? 'Not read from Blaze yet.' : '') + '</div>' + (blazeReady() ? '<div class="row-btns"><button class="btn sm" data-a="blaze-one" data-id="' + p.id + '">Read from Blaze</button></div>' : '') + '</section>';
+  if (!f.bzId) figs = busy ? head + skelFacts(['on hand', 'bin', 'on order', 'net']) + '<div class="muted small" id="bz-step">' + esc(BZ_STEP || 'Reading from Blaze') + '</div></section>' : head + '<div class="muted">' + (at < 0 ? 'Blaze does not have this number, in the stock list or by part inquiry. Checked ' + esc(ago(-at)) + '.' : blazeReady() ? 'Not read from Blaze yet.' : '') + '</div>' + (blazeReady() ? '<div class="row-btns"><button class="btn sm" data-a="blaze-one" data-id="' + p.id + '">Read from Blaze</button>' + (at < 0 && BZ_TRACE.has(normPn(f.pn)) ? '<button class="btn sm quiet" data-a="blaze-said" data-id="' + p.id + '">What Blaze answered</button>' : '') + '</div>' : '') + '</section>';
   else { const old = at > 0 && Date.now() - at > STALE_MS;
     figs = head + '<div class="stats' + (busy ? ' loading' : old ? ' stale' : '') + '">' + fact(String(num(f.bzOn)), 'on hand', null, num(f.bzOn) > 0 ? 'ok' : 'bad') + (f.bzBin ? fact(String(f.bzBin), 'bin') : '') + fact(String(num(f.bzOrd)), 'on order') + (num(f.bzNet) ? fact(money(f.bzNet), 'net') : '') + '</div>' +
       '<div class="bar"><span class="small grow ' + (old ? 'warn-text' : 'muted') + '">' + (busy ? '<span id="bz-step">' + esc(BZ_STEP || 'Reading from Blaze') + '</span>' : '') + esc(busy ? '' : f.bzCat ? 'In Blaze\'s catalogue, not in this branch\'s stock list' + (at > 0 ? ', read ' + ago(at) : '') : at > 0 ? 'Blaze, read ' + ago(at) + (old ? '. May be out of date.' : '') : 'Blaze, read on another device') + '</span>' + (blazeReady() ? '<button class="btn sm quiet" data-a="blaze-one" data-id="' + p.id + '">Read again</button>' : '') + '</div></section>'; }
@@ -282,6 +290,8 @@ Object.assign(ACT, {
     if (el.dataset.co) return go(el.dataset.co);
     sheet('Blaze price for a customer', coField('', 'Customer') + '<div style="height:270px"></div>', { saveLabel: 'Get price', onSave: (v) => { const name = (v.companyName || '').trim().toLowerCase(), all = DB.all('company'), some = name ? all.filter((c) => (c.f.name || '').toLowerCase().includes(name)) : [], hit = (v.company && DB.get(v.company)) || all.find((c) => (c.f.name || '').toLowerCase() === name) || (some.length === 1 ? some[0] : null); if (!hit) return some.length > 1 ? 'More than one customer matches. Tap the one you mean in the list.' : 'Pick one of your customers'; closeSheet(); go(hit.id); } });
   },
+  'blaze-said-copy': () => { try { navigator.clipboard.writeText(_bzSaidText); toast('Copied'); } catch (_) { toast('Could not copy on this device. Take a screenshot instead.'); } },
+  'blaze-said': (el) => { const p = DB.get(el.dataset.id); if (!p) return; const lines = BZ_TRACE.get(normPn(p.f.pn)) || []; const text = _bzSaidText = 'Blaze, ' + p.f.pn + ', build ' + (typeof BUILD_NO !== 'undefined' ? BUILD_NO : '?') + '\n' + lines.map((l, i) => (i + 1) + '. ' + l).join('\n'); sheet('What Blaze answered for ' + p.f.pn, '<div class="muted">This is what the app asked and what came back, on this device only. Send a screenshot of it, or copy it, so the cause can be found.</div><pre class="small" style="white-space:pre-wrap;word-break:break-word;user-select:text">' + esc(text) + '</pre><div class="row-btns"><button class="btn" data-a="blaze-said-copy">Copy</button></div>'); },
   'blaze-one': async (el) => { const p = DB.get(el.dataset.id); if (!p) return; const bk = normPn(p.f.pn); BZ_ERR.delete(bk); _bzBusy.add(bk); renderDetail(); toast('Reading from Blaze…'); try { let r = await blazeOne(p); if (r && r.got && blazeTradeOn() && BLAZE_SLOT == null) { const fl = await blazeAsk(BLAZE.tradeAcct, r.got.id); if (!fl) throw new Error('Blaze gave no price line for account ' + BLAZE.tradeAcct + '.'); await blazeAskSlot(fl, p.f.pn, 'account ' + BLAZE.tradeAcct); r = await blazeOne(DB.get(p.id)); } render(); toast(r && r.got ? r.got.on + ' on hand' + (r.got.by ? ', trade ' + money(r.got.trade) : '') : 'Blaze does not list this number'); } catch (e) { BZ_ERR.set(bk, String(e && e.message || e)); toast('Blaze: ' + String(e && e.message || e)); } finally { _bzBusy.delete(bk); renderDetail(); } },
 });
 { const g = TOOL_GROUPS[2][1], row = ['blaze', 'Blaze stock and prices', 'On-hand stock, bin and list prices read from Blaze with your login', 'part', 'search']; g.push(row); TOOL_BY_ID.blaze = row; }
