@@ -158,10 +158,12 @@ const FORMS = {
   login: { label: 'login', fields: [{ k: 'name', label: 'Site or system' }, { k: 'username', label: 'User name' }, { k: 'password', label: 'Password' }] },
 };
 function editRec(t, id, preset) {
-  const F = FORMS[t], r = id ? DB.get(id) : null, f = Object.assign({}, preset || {}, r ? r.f : {});
+  const F = FORMS[t], r = id ? DB.get(id) : null, f = Object.assign({}, preset || {}, r ? r.f : {}); if (t === 'truck') f.vin = vin8(f.vin);
   sheet((r ? 'Edit ' : 'New ') + F.label, F.fields.map((x) => field(x, f[x.k])).join(''), {
     onSave: (v) => {
       const out = {}; for (const x of F.fields) { if (x.type === 'company') out.company = resolveCompany(v); else out[x.k] = x.type === 'number' ? (v[x.k] === '' ? '' : num(v[x.k])) : v[x.k]; }
+      // a truck's VIN field shows its last eight; left as it was, the full VIN behind it is kept
+      if (t === 'truck' && r && normPn(out.vin) && normPn(out.vin) === normPn(vin8(r.f.vin))) out.vin = r.f.vin;
       const key = F.fields[0].type === 'company' ? F.fields[1].k : F.fields[0].k;
       if (!String(out[key] || '').trim()) return F.fields.find((x) => x.k === key).label + ' is needed';
       if (t === 'core' && !r) { out.direction = 'Owed by Customer'; out.opened = today(); }

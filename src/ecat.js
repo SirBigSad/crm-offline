@@ -106,7 +106,9 @@ function parseEcat(text) {
     const k = normPn(pn), why = ecatDoubt(pn, desc, sold.has(k)), had = seen.get(k), qty = qt ? +qt.s || 1 : 1; if (had) { had.qty += qty; continue; }
     const row = { pn, desc, qty, group, sure: !why, why }; seen.set(k, row); out.push(row);
   }
-  return { vin, lines: out, column: pnCol >= 0 || columnar, chassis };
+  // the Chassis Print names the engine's serial ("0039-A00-000 ENGINE S/N:6NZ79807")
+  const em = /ENGINE\s+S\/N\s*[:#]?\s*([A-Z0-9][A-Z0-9-]{4,14})\b/i.exec(src), esn = em && /\d{3}/.test(em[1]) && !/ZZZ|XXX|^0+$/i.test(em[1]) ? em[1].toUpperCase() : '';
+  return { vin, esn, lines: out, column: pnCol >= 0 || columnar, chassis };
 }
 // keep a looked-up list on the truck: merged by part number, so printing the same section twice changes nothing
 function fileEcat(truckId, lines, replace) {
@@ -122,18 +124,19 @@ function ecatReview(truckId, parsed, from) {
   const t = DB.get(truckId), mine = normPn(t.f.vin), other = parsed.vin && mine.length === 17 && parsed.vin !== mine; ECAT_PLAN = { truckId, lines: parsed.lines.map((l) => Object.assign({ on: l.sure !== false }, l)) }; const unsure = parsed.lines.filter((l) => l.sure === false).length;
   const ix = partIndex(), have = new Set((t.f.build || []).map((b) => normPn(b.pn))); let last = null;
   sheet('Parts from ECAT for ' + titleOf(t), (!parsed.lines.length ? '<div class="banner">No part numbers could be read from ' + esc(from) + '. If this is a scanned picture rather than text, try copying the list in ECAT and using Paste instead.</div>' : '<div class="muted">' + (parsed.lines.length - unsure) + ' part numbers read from ' + esc(from) + '.' + (unsure ? ' ' + unsure + ' more ' + (unsure === 1 ? 'is' : 'are') + ' left unticked because the app is not sure ' + (unsure === 1 ? 'it is a part number' : 'they are part numbers') + '. Tick any that are.' : ' Untick anything that is not a part on this truck.') + '</div><div class="muted small">Saving keeps these on the truck only. Nothing is added to your parts list; each part has its own Add button on the truck.</div>') +
-    (other ? '<div class="banner">This list names VIN ' + esc(parsed.vin) + ', but this truck is ' + esc(t.f.vin) + '. Check it is the right truck before saving.</div>' : parsed.vin && mine.length !== 17 ? '<div class="muted small">The list names VIN ' + esc(parsed.vin) + '. It will be saved on the truck, which has none yet.</div>' : '') +
+    (other ? '<div class="banner">This list names VIN ' + esc(vin8(parsed.vin)) + ', but this truck is ' + esc(vin8(t.f.vin)) + '. Check it is the right truck before saving.</div>' : parsed.vin && mine.length !== 17 ? '<div class="muted small">The list names VIN ' + esc(vin8(parsed.vin)) + '. It will be saved on the truck, which has none yet.</div>' : '') +
+    (parsed.esn && normPn(parsed.esn) !== normPn(t.f.esn) ? '<label class="row" style="cursor:pointer"><input type="checkbox" name="esn"' + (!String(t.f.esn || '').trim() ? ' checked' : '') + ' style="width:20px;height:20px;flex:none"><span class="grow"><div class="t">Put engine serial ' + esc(parsed.esn) + ' on this truck</div><div class="s">' + (String(t.f.esn || '').trim() ? 'It has ' + esc(t.f.esn) + ' now.' : 'Read from the list. The engine parts can then be looked up by it.') + '</div></span></label>' : '') +
     ((t.f.build || []).length && parsed.lines.length ? '<label class="row" style="cursor:pointer"><input type="checkbox" name="replace"' + (ecatOld(t) ? ' checked' : '') + ' style="width:20px;height:20px;flex:none"><span class="grow"><div class="t">Replace this truck\'s list with this one</div><div class="s">' + (ecatOld(t) ? 'Its list was read by an earlier version of the reader, which took some notes for headings. Replacing it sorts the parts by system.' : 'Leave unticked to add these to the ' + (t.f.build || []).length + ' parts already on it.') + '</div></span></label>' : '') +
     '<div class="list">' + ECAT_PLAN.lines.map((l, i) => { const g = l.group !== last ? '<div class="group"><span>' + esc((last = l.group) || 'Parts') + '</span></div>' : '', p = ix.byPn.get(normPn(l.pn)); return g + '<label class="row" style="cursor:pointer"><input type="checkbox" data-c="ecat-line" data-ix="' + i + '"' + (l.sure !== false ? ' checked' : '') + ' style="width:20px;height:20px;flex:none"><span class="grow"><div class="t pn">' + esc(l.pn) + '</div><div class="s two">' + esc(l.desc + (l.where ? '  (' + l.where.toLowerCase() + ')' : '')) + '</div></span><span class="r">' + (l.qty > 1 ? '<div class="num">×' + l.qty + '</div>' : '') + (l.sure === false ? pill(l.why || 'not sure', 'warn') : have.has(normPn(l.pn)) ? pill('already on it') : p ? pill('in your parts', 'ok') : '') + '</span></label>'; }).join('') + '</div>', { big: true, saveLabel: parsed.lines.length ? 'Save on this truck' : 'Close', onSave: (v) => {
       const lines = ECAT_PLAN.lines.filter((l) => l.on); if (!lines.length) { closeSheet(); return; }
-      const replace = !!v.replace && v.replace !== 'off', n = fileEcat(truckId, lines, replace); if (parsed.vin && mine.length !== 17) DB.put('truck', truckId, { vin: parsed.vin });
+      const replace = !!v.replace && v.replace !== 'off', n = fileEcat(truckId, lines, replace); if (parsed.vin && mine.length !== 17) DB.put('truck', truckId, { vin: parsed.vin }); if (v.esn === true && parsed.esn) DB.put('truck', truckId, { esn: parsed.esn });
       closeSheet(); render(); toast(replace ? 'This truck\'s list replaced: ' + n + ' parts' : n + ' new on this truck' + (lines.length - n ? ', ' + (lines.length - n) + ' already there' : ''));
     } });
 }
 CHANGE['ecat-line'] = (el) => { if (ECAT_PLAN) ECAT_PLAN.lines[+el.dataset.ix].on = el.checked; };
 PICK.ecat = { accept: 'application/pdf,.pdf,text/plain,.txt,.csv', multiple: true, got: async (files, data) => { let text = ''; sheet('Reading the ECAT list', '<div class="muted">Reading ' + files.length + (files.length === 1 ? ' file' : ' files') + '.</div>'); for (const f of files) text += '\n' + (/\.pdf$/i.test(f.name) || f.type === 'application/pdf' ? await pdfToText(await f.arrayBuffer(), true) : await f.text()); ecatReview(data.truck, parseEcat(text), files.length === 1 ? files[0].name : files.length + ' files'); } };
 Object.assign(ACT, {
-  'ecat-vin': (el) => { const t = DB.get(el.dataset.id); if (!t) return; if (!t.f.vin) return toast('This truck has no VIN yet. Add it with Edit.'); ecatGo(t.f.vin, 'VIN'); },
+  'ecat-vin': (el) => { const t = DB.get(el.dataset.id); if (!t) return; if (!t.f.vin) return toast('This truck has no VIN yet. Add it with Edit.'); ecatGo(vin8(t.f.vin), 'Serial'); },
   'ecat-pn': (el) => ecatGo(el.dataset.pn, 'Part number'),
   'ecat-setup': () => ecatSetup('', ''),
   'ecat-add': (el) => sheet('Add parts from ECAT', '<div class="muted">In ECAT, open the parts list you want for this truck and use Print, then choose Save as PDF. Bring that file in here. Or copy the list in ECAT and paste it.</div><div class="tiles">' + (HOST && HOST.pc && DB.get(el.dataset.id) && ecatSerial(DB.get(el.dataset.id)) ? '<button class="tile" data-a="ecat-get" data-id="' + el.dataset.id + '">' + ic('sync') + 'Get it from ECAT now</button>' : '') + '<button class="tile" data-a="ecat-file" data-id="' + el.dataset.id + '">' + ic('invoice') + 'Choose the saved PDF</button><button class="tile" data-a="ecat-paste" data-id="' + el.dataset.id + '">' + ic('copy') + 'Paste a copied list</button><button class="tile" data-a="ecat-vin" data-id="' + el.dataset.id + '">' + ic('next') + 'Open ECAT</button></div>'),
@@ -192,7 +195,7 @@ let ECAT_BUSY = '', ECAT_STEP = '';
 const ECAT_HOME_DEF = 'https://ecat.lob.paccar.net/webecat/kw/webecat.cfm?BrowserE=0&IViewer=0';
 const ecatHome = () => { const u = ecatUrl(); return /^https:\/\/ecat\.lob\.paccar\.net\/webecat\/[a-z]+\/webecat\.cfm/i.test(u) ? u.replace(/#.*$/, '') : ECAT_HOME_DEF; };
 // ECAT's serial for a truck: the last eight of its VIN ("7J173210")
-const ecatSerial = (t) => { const v = normPn(t.f.vin); return v.length === 17 ? v.slice(-8) : ''; };
+const ecatSerial = (t) => { const v = normPn(t.f.vin); return v.length === 17 ? v.slice(-8) : /^[A-Z0-9]{2}\d{6}$/.test(v) ? v : ''; };
 async function pcEvalTop(js) { const r = await HOST.pc.eval(js); const a = (Array.isArray(r) ? r : [r]).filter((x) => x != null); return a.length ? a[0] : null; }
 async function ecatFetch(t, say) {
   const pc = HOST && HOST.pc; if (!pc) throw new Error('Getting the list straight from ECAT works in the installed phone and PC apps. Here, save the Chassis Print as a PDF and add that.');
@@ -312,7 +315,7 @@ async function ecatShared(files) {
     if (!done) { try { const text = await pdfToText(f.buf.slice(0), true); if (!/please\s+pay|invoice\s*(#|no|number)|quotation/i.test(text)) { const p = parseEcat(text); if (p && p.lines.length >= 8 && (p.vin || p.chassis)) parsed = p; } } catch (_) {} }
     if (!parsed) { rest.push(f); continue; }
     let t = parsed.vin ? DB.all('truck').find((x) => normPn(x.f.vin) === parsed.vin) : null; if (!t && S.sel && S.sel.t === 'truck') t = DB.get(S.sel.id);
-    if (!t && parsed.vin) { t = DB.put('truck', null, { vin: parsed.vin }); toast('New truck made for VIN ' + parsed.vin + '. Add its customer with Edit.'); }
+    if (!t && parsed.vin) { t = DB.put('truck', null, { vin: parsed.vin }); toast('New truck made for VIN ' + vin8(parsed.vin) + '. Add its customer with Edit.'); }
     if (!t) { rest.push(f); continue; }
     done = true; openRec('truck', t.id); ecatReview(t.id, parsed, f.name || 'the shared file');
   }
