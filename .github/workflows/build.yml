@@ -465,7 +465,8 @@ jobs:
               private int pcAuthTries;
               private final ArrayList<String[]> scoutQueue = new ArrayList<>();
               private String[] scoutJob;
-              private int scoutGen, scoutStatus;
+              private int scoutGen, scoutStatus, scoutAsked = -1;
+              private static final String CUMMINS_JS = "(function(){window.__crmOut='';(async function(){var out={status:0};try{for(var i=0;i<6;i++){var c=document.cookie.split('; ').filter(function(x){return x.indexOf('XSRF-TOKEN=')===0})[0]||'';var x=decodeURIComponent(c.slice(11));var r=await fetch('/gateway/api/IACDataServices/v2/esnInfo/__ESN__?esnType=mbom',{headers:{'X-XSRF-TOKEN':x,'Accept':'application/json, text/plain, */*'}});out.status=r.status;if(r.status===200){var j=await r.json();out.esn=j.esn;out.model=j.serviceModel;out.cpl=j.cpl;out.built=j.buildDate;out.opts=(j.optionList||[]).map(function(o){return{no:o.optionNumber||o.optionNo,name:o.optionName,parts:(o.parts||[]).map(function(p){return[p.partNo,p.partDesc]})}});break}if(r.status!==401&&r.status!==403)break;await new Promise(function(d){setTimeout(d,2000)})}}catch(e){out.error=String(e&&e.message||e)}window.__crmOut=JSON.stringify(out)})()})()";
               private boolean scoutWaited, askedNotify;
               private final Handler ui = new Handler(Looper.getMainLooper());
 
@@ -616,6 +617,13 @@ jobs:
                       @JavascriptInterface
                       public void browse(final String id, final String url) {
                           runOnUiThread(() -> { scoutQueue.add(new String[]{ id, url }); scoutNext(); });
+                      }
+                      // Cummins parts catalogue, open to anyone with an engine serial: the hidden browser opens the public site, asks it for that one engine's
+                      // option list the way the site's own page does, and hands back the options and part numbers. Only parts.cummins.com, only a serial of digits.
+                      @JavascriptInterface
+                      public void cummins(final String id, final String esn) {
+                          final String n = esn == null ? "" : esn.replaceAll("[^0-9]", "");
+                          runOnUiThread(() -> { if (n.length() < 5 || n.length() > 10) { web.evaluateJavascript("window.__httpDone&&__httpDone(" + JSONObject.quote(id) + ",0,\"\")", null); return; } scoutQueue.add(new String[]{ id, "https://parts.cummins.com/esn-entry/main", n }); scoutNext(); });
                       }
                       // price checks and competitor specials: read one public web page the way a browser would (https only, reading only)
                       @JavascriptInterface
@@ -899,6 +907,14 @@ jobs:
 
               private void scoutRead(final int gen, final boolean last) {
                   if (gen != scoutGen || scoutJob == null || scout == null) return;
+                  if (scoutJob.length > 2) {
+                      if (last) { scoutDone(gen, 0, ""); return; }
+                      if (scoutAsked == gen) return;
+                      scoutAsked = gen;
+                      scout.evaluateJavascript(CUMMINS_JS.replace("__ESN__", scoutJob[2]), null);
+                      scoutPoll(gen, 0);
+                      return;
+                  }
                   scout.evaluateJavascript("document.documentElement.outerHTML", v -> {
                       if (gen != scoutGen || scoutJob == null) return;
                       String html = "";
@@ -911,6 +927,18 @@ jobs:
                           return;
                       }
                       scoutDone(gen, html.length() > 0 ? scoutStatus : 0, html);
+                  });
+              }
+
+              private void scoutPoll(final int gen, final int n) {
+                  if (gen != scoutGen || scoutJob == null || scout == null) return;
+                  scout.evaluateJavascript("window.__crmOut||''", v -> {
+                      if (gen != scoutGen || scoutJob == null) return;
+                      String out = "";
+                      try { out = new JSONArray("[" + v + "]").getString(0); } catch (Exception e) {}
+                      if (out.length() > 0) { scoutDone(gen, 200, out); return; }
+                      if (n > 30) { scoutDone(gen, 0, ""); return; }
+                      ui.postDelayed(() -> scoutPoll(gen, n + 1), 700);
                   });
               }
 

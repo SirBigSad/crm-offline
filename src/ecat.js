@@ -305,6 +305,21 @@ function fileEngine(truckId, parsed) {
   if (no || np) DB.put('truck', t.id, { engOpts: opts, engParts: parts, engAt: Date.now() });
   return { opts: no, parts: np };
 }
+// The whole list in one go, where the app can ask: the hidden browser opens the public Cummins parts site and asks it for this one serial, the way the site's own page does.
+// Only when you press the button, one engine at a time.
+const ENG_BUSY = new Set();
+async function cumminsFetch(esn) {
+  const n = String(esn || '').replace(/\D/g, ''); if (n.length < 5) throw new Error('This truck has no engine serial number yet.');
+  if (!(HOST && HOST.cummins)) throw new Error('Getting the list straight from Cummins works in the installed phone and PC apps. Here, paste the page instead.');
+  const r = await HOST.cummins(n); let j = null; try { j = JSON.parse((r && r.text) || ''); } catch (_) {}
+  if (!r || !r.status || !j) throw new Error('The Cummins site did not answer. Check the connection and try again.');
+  if (j.status === 401 || j.status === 403) throw new Error('The Cummins site turned the app away just now. Try again in a minute, or paste the page instead.');
+  if (j.status !== 200 || !Array.isArray(j.opts) || !j.opts.length) throw new Error(j.status === 200 || j.status === 404 || j.status === 400 ? 'Cummins has no option list for serial ' + n + '. Check the number.' : 'The Cummins site answered ' + j.status + (j.error ? ' (' + String(j.error).slice(0, 80) + ')' : '') + '.');
+  const opts = [], parts = [];
+  for (const o of j.opts) { const no = String((o && o.no) || '').trim().toUpperCase(); if (!no) continue; opts.push({ opt: no, name: String(o.name || '').trim() });
+    for (const p of o.parts || []) { const pn = String((p && p[0]) || '').trim().toUpperCase(); if (pn) parts.push({ pn, desc: String(p[1] || '').trim(), ref: '', opt: no }); } }
+  return { opts, parts, model: String(j.model || '').trim(), cpl: String(j.cpl || '').trim(), built: String(j.built || '').slice(0, 10) };
+}
 function engineRows(t) {
   const opts = t.f.engOpts || [], parts = t.f.engParts || [], q = (S.f.eq || '').trim(), words = q.toLowerCase().split(/\s+/).filter(Boolean), alts = words.length ? termAlts(q) : [], used = new Set(), ix = partIndex();
   const nameOf = new Map(opts.map((o) => [o.opt, o.name])), label = (opt) => (opt ? (nameOf.get(opt) || 'Option') + '  ' + opt : 'Other parts');
@@ -325,12 +340,17 @@ function engineRows(t) {
 INPUT.eq = (el) => { S.f.eq = el.value; const t = S.sel && DB.get(S.sel.id), box = $('engine-list'); if (t && box) box.innerHTML = engineRows(t); };
 SECTIONS.truck.splice(1, 0, (t) => {
   const opts = t.f.engOpts || [], parts = t.f.engParts || []; if (!opts.length && !parts.length && !String(t.f.esn || '').trim() && engineMaker(t.f.engine, '') !== 'cummins') return '';
-  return '<section class="col" style="gap:8px"><div class="bar"><h2 class="grow">Engine parts <span class="muted">' + parts.length + '</span></h2><button class="btn sm" data-a="eng-add" data-id="' + t.id + '">' + ic('plus') + 'Add from Cummins</button></div>' +
-    (!opts.length && !parts.length ? '<div class="muted small">Look the engine up on the Cummins parts site by its serial number, copy the page and paste it here. The option list and each option\'s parts are kept on this truck.</div>' :
+  return '<section class="col" style="gap:8px"><div class="bar"><h2 class="grow">Engine parts <span class="muted">' + parts.length + '</span></h2>' + (ENG_BUSY.has(t.id) ? '<span class="muted small">Asking Cummins…</span>' : (HOST && HOST.cummins && String(t.f.esn || '').replace(/\D/g, '').length >= 5 ? '<button class="btn sm go" data-a="eng-get" data-id="' + t.id + '">' + ic('sync') + (parts.length ? 'Get again' : 'Get from Cummins') + '</button>' : '') + '<button class="btn sm" data-a="eng-add" data-id="' + t.id + '">' + ic('plus') + 'Paste</button>') + '</div>' +
+    (t.f.engModel || t.f.engCpl ? '<div class="muted small">' + esc([t.f.engModel, t.f.engCpl ? 'CPL ' + t.f.engCpl : '', t.f.engBuilt ? 'built ' + t.f.engBuilt : ''].filter(Boolean).join('  •  ')) + '</div>' : '') +
+    (!opts.length && !parts.length ? '<div class="muted small">' + (HOST && HOST.cummins ? 'Get from Cummins asks the Cummins parts site for this engine serial and keeps every option and part number on this truck.' : 'Look the engine up on the Cummins parts site by its serial number, copy the page and paste it here. The option list and each option\'s parts are kept on this truck.') + '</div>' :
       '<input class="inp" data-i="eq" id="eq" value="' + esc(S.f.eq || '') + '" placeholder="Find an engine part, by any name for it" aria-label="Find an engine part" autocomplete="off"><div class="list" id="engine-list">' + engineRows(t) + '</div>' +
-      '<div class="bar"><span class="muted small grow">' + opts.length + ' options, ' + parts.length + ' parts, from the Cummins pages you pasted' + (t.f.engAt ? ', last on ' + niceDate(dstr(new Date(t.f.engAt))) : '') + '.</span><button class="btn sm quiet" data-a="eng-clear" data-id="' + t.id + '">Clear this list</button></div>') + '</section>';
+      '<div class="bar"><span class="muted small grow">' + opts.length + ' options, ' + parts.length + ' parts, from Cummins' + (t.f.engAt ? ', last on ' + niceDate(dstr(new Date(t.f.engAt))) : '') + '.</span><button class="btn sm quiet" data-a="eng-clear" data-id="' + t.id + '">Clear this list</button></div>') + '</section>';
 });
 Object.assign(ACT, {
+  'eng-get': async (el) => { const t = DB.get(el.dataset.id); if (!t || ENG_BUSY.size) return; ENG_BUSY.add(t.id); render(); toast('Asking Cummins for engine ' + String(t.f.esn).trim() + '…');
+    try { const got = await cumminsFetch(t.f.esn), r = fileEngine(t.id, got), cur = DB.get(t.id), patch = {}; if (got.model && cur.f.engModel !== got.model) patch.engModel = got.model; if (got.cpl && cur.f.engCpl !== got.cpl) patch.engCpl = got.cpl; if (got.built && cur.f.engBuilt !== got.built) patch.engBuilt = got.built; if (got.model && !String(cur.f.engine || '').trim()) patch.engine = 'Cummins ' + got.model; if (Object.keys(patch).length) DB.put('truck', t.id, patch);
+      ENG_BUSY.delete(t.id); render(); toast(r.opts || r.parts ? got.opts.length + ' options and ' + got.parts.length + ' parts on this engine' + (r.parts < got.parts.length ? ', ' + r.parts + ' new' : '') : 'Nothing new: this engine\'s list was already complete'); }
+    catch (e) { ENG_BUSY.delete(t.id); render(); toast(String((e && e.message) || e)); } },
   'eng-add': (el) => { const t = DB.get(el.dataset.id); if (!t) return; sheet('Engine parts from Cummins', '<div class="muted">1. Open the Cummins parts site and enter the engine serial number. 2. On the option list, select all and copy. 3. Paste it here. Do the same on any option you open, and its part numbers are added under that option.</div><div class="tiles">' + (String(t.f.esn || '').trim() ? '<button class="tile" data-a="engine-go" data-id="' + t.id + '" data-maker="cummins">' + ic('next') + 'Copy the serial and open Cummins</button>' : '') + '<button class="tile" data-a="eng-paste" data-id="' + t.id + '">' + ic('copy') + 'Paste a copied page</button></div>'); },
   'eng-paste': (el) => sheet('Paste the page from Cummins', '<label class="field"><span>The copied page</span><textarea name="text" style="min-height:40vh" placeholder="The option list, or one option with its parts"></textarea></label>', { big: true, saveLabel: 'Read it', onSave: (v) => { const p = parseCummins(v.text); if (!p.opts.length && !p.parts.length) return 'No option numbers or part numbers could be read from that'; const r = fileEngine(el.dataset.id, p); closeSheet(); render(); toast(r.opts || r.parts ? [r.opts ? r.opts + (r.opts === 1 ? ' option' : ' options') : '', r.parts ? r.parts + (r.parts === 1 ? ' part' : ' parts') : ''].filter(Boolean).join(' and ') + ' added to this engine' : 'All of that was already on this engine'); } }),
   'eng-clear': (el) => { const t = DB.get(el.dataset.id); if (!t) return; const o = t.f.engOpts || [], p = t.f.engParts || []; DB.put('truck', t.id, { engOpts: [], engParts: [] }); S.f.eq = ''; render(); toast('Engine parts cleared', () => { DB.put('truck', t.id, { engOpts: o, engParts: p }); render(); }); },

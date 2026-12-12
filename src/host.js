@@ -18,6 +18,8 @@ if (typeof window !== 'undefined' && window.Android && !window.CRMHost) {
     web: (url) => new Promise((res) => { const id = String(++n); waiting[id] = res; window.Android.fetchPage(id, url); }),
     // open a page in a browser kept out of sight and hand back what it shows, for shops that refuse the quick way
     browse: window.Android.browse ? (url) => new Promise((res) => { const id = String(++n); waiting[id] = res; window.Android.browse(id, url); }) : null,
+    // one engine's option list and part numbers from the public Cummins parts catalogue, by serial
+    cummins: window.Android.cummins ? (esn) => new Promise((res) => { const id = String(++n); waiting[id] = res; window.Android.cummins(id, String(esn)); }) : null,
     // keep a long lookup run going, with a notification, when the app is not in front
     background: window.Android.background ? (on, text) => { window.Android.background(!!on, String(text || '')); } : null,
     sleep: window.Android.sleep ? (ms) => new Promise((res) => { const id = String(++n); waiting[id] = res; window.Android.sleep(id, Math.round(ms)); }) : null,

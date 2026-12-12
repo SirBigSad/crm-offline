@@ -9,6 +9,8 @@ window.CRMHost = {
   web: (url) => ipcRenderer.invoke('web', url),
   // open a page in a hidden browser window and hand back what it shows, for shops that refuse the quick way
   browse: (url) => ipcRenderer.invoke('browse', url),
+  // one engine's option list and part numbers from the public Cummins parts catalogue, by serial
+  cummins: (esn) => ipcRenderer.invoke('cummins', esn),
   // tell the PC a long lookup run is going, so closing the window tucks the app beside the clock instead of ending it
   background: (on, text) => { ipcRenderer.send('background', !!on, String(text || '')); },
   webBytes: (url) => ipcRenderer.invoke('web', url, true),

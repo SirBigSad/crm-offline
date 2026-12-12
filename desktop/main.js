@@ -72,6 +72,23 @@ function browseOnce(url) {
     wc.loadURL(u.toString()).catch(() => {});
   });
 }
+// Cummins parts catalogue, open to anyone with an engine serial: the hidden browser opens the public site, asks it for that one engine's
+// option list the way the site's own page does, and hands back the options and part numbers. Only parts.cummins.com, only a serial of digits.
+const CUMMINS_JS = "(function(){window.__crmOut='';(async function(){var out={status:0};try{for(var i=0;i<6;i++){var c=document.cookie.split('; ').filter(function(x){return x.indexOf('XSRF-TOKEN=')===0})[0]||'';var x=decodeURIComponent(c.slice(11));var r=await fetch('/gateway/api/IACDataServices/v2/esnInfo/__ESN__?esnType=mbom',{headers:{'X-XSRF-TOKEN':x,'Accept':'application/json, text/plain, */*'}});out.status=r.status;if(r.status===200){var j=await r.json();out.esn=j.esn;out.model=j.serviceModel;out.cpl=j.cpl;out.built=j.buildDate;out.opts=(j.optionList||[]).map(function(o){return{no:o.optionNumber||o.optionNo,name:o.optionName,parts:(o.parts||[]).map(function(p){return[p.partNo,p.partDesc]})}});break}if(r.status!==401&&r.status!==403)break;await new Promise(function(d){setTimeout(d,2000)})}}catch(e){out.error=String(e&&e.message||e)}window.__crmOut=JSON.stringify(out)})()})()";
+function cumminsOnce(esn) {
+  return new Promise((resolve) => {
+    const n = String(esn || '').replace(/[^0-9]/g, ''); if (n.length < 5 || n.length > 10) return resolve({ status: 0, text: '' });
+    const wc = scoutWindow().webContents; let done = false, asked = false;
+    const finish = (status, text) => { if (done) return; done = true; clearTimeout(kill); wc.removeListener('did-finish-load', onLoad); wc.removeListener('did-fail-load', onFail); try { wc.stop(); } catch (err) {} resolve({ status, text: String(text || '') }); };
+    const poll = async (i) => { if (done) return; let out = ''; try { out = await wc.executeJavaScript("window.__crmOut||''", true); } catch (err) {} if (out) return finish(200, out); if (i > 30) return finish(0, ''); setTimeout(() => poll(i + 1), 700); };
+    const onLoad = () => setTimeout(async () => { if (done || asked) return; asked = true; try { await wc.executeJavaScript(CUMMINS_JS.replace('__ESN__', n), true); } catch (err) {} poll(0); }, 2500);
+    const onFail = (e, code, desc, to, isMain) => { if (isMain && code !== -3) finish(0, ''); };
+    const kill = setTimeout(() => finish(0, ''), 28000);
+    wc.on('did-finish-load', onLoad); wc.on('did-fail-load', onFail);
+    wc.loadURL('https://parts.cummins.com/esn-entry/main').catch(() => {});
+  });
+}
+ipcMain.handle('cummins', (e, esn) => { const p = scoutLine.then(() => cumminsOnce(esn)); scoutLine = p.catch(() => {}); return p; });
 ipcMain.handle('browse', (e, url) => { const p = scoutLine.then(() => browseOnce(url)); scoutLine = p.catch(() => {}); return p; });
 // A long lookup run keeps going when the window is closed: the app sits beside the clock until it is opened or quit.
 let tray = null, running = false, quitting = false;
@@ -282,6 +299,7 @@ function smoke() {
       // Not part of pass or fail: try the real web from the build machine and print what came back, so the build log shows
       // whether live shops answer. A build machine is turned away more often than a home or shop connection.
       try {
+        console.log('PROBE Cummins catalogue, a serial that does not exist: ' + await js('window.CRMHost.cummins("10000001").then(function (r) { return r.status + " " + String(r.text).slice(0, 160); })'));
         const page = await js('window.CRMHost.browse("https://example.com/").then(function (r) { return r.status + " " + /Example Domain/.test(r.text); })'); console.log('PROBE hidden browser on example.com: ' + page);
         console.log('PROBE recalls: ' + await js('window.__recallCheck("KENWORTH", "T680", 2022).catch(function (e) { return "error: " + (e && e.message || e); })'));
         console.log('PROBE VIN: ' + await js('window.__vinCheck("1XKYD49X5NJ481207").catch(function (e) { return "error: " + (e && e.message || e); })'));

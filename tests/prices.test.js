@@ -278,6 +278,10 @@ const secondBlock = (async () => {
     assert.equal(by('K129-231-0204').desc, '90° Male Fitting, J844 (1/8- 27 NPTF x 7/16-24 NF)'); assert.equal(by('K129-231-0204').qty, 6);
     assert.equal(by('10-30').sys, 'TRANSMISSIONS'); assert.equal(by('19220-02M').sys, 'OTHER SECTIONS'); }
   ok('ECAT: a printed or pasted parts list is read, kept once on the truck, and found by searching the truck model');
+  { const cf = X.__eval('cumminsFetch'); X.__eval("HOST = { cummins: async (n) => ({ status: 200, text: n === '70000001' ? JSON.stringify({ status: 200, esn: n, model: 'ISX15 CM2350 X101', cpl: '4587', built: '2016-12-19 00:00:00.0', opts: [{ no: 'BB1922-11', name: 'Cylinder Block', parts: [['3093932', 'Hexagon Flange Head Cap Screw'], ['3678555', 'Main Bearing']] }, { no: 'AP8143-00', name: 'Agency Approval', parts: [] }] }) : n === '70000002' ? JSON.stringify({ status: 403 }) : JSON.stringify({ status: 404 }) }) }");
+    const got = await (cf('7000-0001')); assert.deepEqual([got.opts.length, got.parts.length, got.model, got.cpl, got.built], [2, 2, 'ISX15 CM2350 X101', '4587', '2016-12-19']); assert.deepEqual(got.parts[1], { pn: '3678555', desc: 'Main Bearing', ref: '', opt: 'BB1922-11' });
+    let said = ''; try { await cf('70000002'); } catch (e) { said = e.message; } assert.match(said, /turned the app away/); said = ''; try { await cf('70000003'); } catch (e) { said = e.message; } assert.match(said, /no option list for serial 70000003/);
+    X.__eval('HOST = null'); ok('engine parts: the whole option list for a serial is asked from Cummins and read'); }
   // stock pictures and the cross-reference tool
   { const keep = X.__eval('DB'); X.setDB(new X.Store('xr', new X.MemDisk())); const D = X.__eval('DB'), stock = X.__eval('stockPhotos'), drop = X.__eval('dropStockPhotos'), near = X.__eval('xrefsNear');
     const parts = [1, 2, 3, 4, 5].map((i) => D.put('part', null, { pn: 'PH-' + i })), ph = (o, src, thumb, extra) => D.put('photo', null, Object.assign({ owner: o.id, ownerType: 'part', thumb, auto: true, src }, extra || {}));
