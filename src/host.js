@@ -29,6 +29,13 @@ if (typeof window !== 'undefined' && window.Android && !window.CRMHost) {
     // PACCAR Parts in a browser of its own inside the app: load a page, run a step in it, read what it shows, bring it into view
     // Gmail, one command at a time; the phone side only ever connects to imap.gmail.com
     imap: window.Android.imap ? { open: () => imapCall('open', ''), exec: (c) => imapCall('exec', c), close: () => { try { window.Android.imap('0', 'close', ''); } catch (_) {} } } : null,
+    // CAT SIS shares the PACCAR window on the phone (one browser there); the phone side only runs steps while it shows sis2.cat.com
+    sis: window.Android.sisLoad ? {
+      load: (url) => { window.Android.sisLoad(url); return Promise.resolve(true); },
+      eval: (js) => new Promise((res) => { const id = String(++n); waiting[id] = (r) => res([r && r.status === 200 ? r.json : null]); window.Android.sisEval(id, js); }),
+      info: () => new Promise((res) => { const id = String(++n); waiting[id] = (r) => res((r && r.json) || {}); window.Android.pcInfo(id); }),
+      show: (on) => { window.Android.pcShow(!!on); },
+    } : null,
     pc: window.Android.pcEval ? {
       load: (url) => { window.Android.pcLoad(url); return Promise.resolve(true); },
       eval: (js) => new Promise((res) => { const id = String(++n); waiting[id] = (r) => res([r && r.status === 200 ? r.json : null]); window.Android.pcEval(id, js); }),

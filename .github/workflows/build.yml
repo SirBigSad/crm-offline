@@ -460,7 +460,7 @@ jobs:
               // PACCAR Parts in its own browser inside the app: kept out of sight while the app works a lookup, shown when the user has to do something
               private WebView pc;
               private android.widget.LinearLayout pcWrap;
-              private boolean pcLoading;
+              private boolean pcLoading, pcSis;
               private String pcUser = "", pcPass = "";
               private int pcAuthTries;
               private final ArrayList<String[]> scoutQueue = new ArrayList<>();
@@ -706,7 +706,18 @@ jobs:
                           }).start();
                       }
                       @JavascriptInterface
-                      public void pcLoad(final String url) { runOnUiThread(() -> { if (!paccarHost(url)) return; pcMake(); pcLoading = true; pc.loadUrl(url); }); }
+                      public void pcLoad(final String url) { runOnUiThread(() -> { if (!paccarHost(url)) return; pcMake(); pcSis = false; pcLoading = true; pc.loadUrl(url); }); }
+                      // CAT SIS in the same window: only sis2.cat.com is loaded from here; CAT's own sign-in pages may then open in it while the user signs in
+                      @JavascriptInterface
+                      public void sisLoad(final String url) { runOnUiThread(() -> { if (!sisHost(url)) return; pcMake(); pcSis = true; pcLoading = true; pc.loadUrl(url); }); }
+                      // a reading step runs only while the window shows sis2.cat.com, never on a sign-in page
+                      @JavascriptInterface
+                      public void sisEval(final String id, final String js) {
+                          runOnUiThread(() -> {
+                              if (pc == null || !sisHost(pc.getUrl())) { web.evaluateJavascript("window.__httpDone&&__httpDone(" + JSONObject.quote(id) + ",200,\"null\")", null); return; }
+                              pc.evaluateJavascript(js, v -> web.evaluateJavascript("window.__httpDone&&__httpDone(" + JSONObject.quote(id) + ",200," + JSONObject.quote(v == null ? "null" : v) + ")", null));
+                          });
+                      }
                       @JavascriptInterface
                       public void pcEval(final String id, final String js) {
                           runOnUiThread(() -> {
@@ -815,6 +826,9 @@ jobs:
               private boolean paccarHost(String url) {
                   try { Uri u = Uri.parse(url); String h = u.getHost(); return "https".equals(u.getScheme()) && h != null && (h.equals("paccar.net") || h.endsWith(".paccar.net") || h.equals("paccar.com") || h.endsWith(".paccar.com")); } catch (Exception e) { return false; }
               }
+              private boolean sisHost(String url) {
+                  try { Uri u = Uri.parse(url); String h = u.getHost(); return "https".equals(u.getScheme()) && "sis2.cat.com".equalsIgnoreCase(h); } catch (Exception e) { return false; }
+              }
               private void pcMake() {
                   if (pc != null) return;
                   pc = new WebView(this);
@@ -834,7 +848,7 @@ jobs:
                   pc.setWebChromeClient(new WebChromeClient());
                   pc.setWebViewClient(new WebViewClient() {
                       @Override
-                      public boolean shouldOverrideUrlLoading(WebView v, WebResourceRequest r) { return !paccarHost(r.getUrl().toString()); }
+                      public boolean shouldOverrideUrlLoading(WebView v, WebResourceRequest r) { String to = r.getUrl().toString(); return !(paccarHost(to) || (pcSis && "https".equals(r.getUrl().getScheme()))); }
                       @Override
                       public void onPageStarted(WebView v, String url, android.graphics.Bitmap icon) { pcLoading = true; }
                       @Override

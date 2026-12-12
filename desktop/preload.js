@@ -18,6 +18,13 @@ window.CRMHost = {
   // open PACCAR Parts in its own window, where the user signs in themselves and hands a page back with Read this page
   paccar: () => { ipcRenderer.send('paccar-open'); },
   // the same PACCAR window, worked a step at a time: load a page, run a step in every frame, read what it shows, bring it into view
+  // CAT SIS in a window of its own, signed in by the user: load one engine's page, run a reading step in it, show it for a sign-in
+  sis: {
+    load: (url) => ipcRenderer.invoke('sis-load', url),
+    eval: (js) => ipcRenderer.invoke('sis-eval', js),
+    info: () => ipcRenderer.invoke('sis-info'),
+    show: (on) => { ipcRenderer.send('sis-show', !!on); },
+  },
   pc: {
     load: (url) => ipcRenderer.invoke('pc-load', url),
     eval: (js) => ipcRenderer.invoke('pc-eval', js),

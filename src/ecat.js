@@ -344,6 +344,115 @@ async function cumminsFetch(esn) {
     for (const p of o.parts || []) { const pn = String((p && p[0]) || '').trim().toUpperCase(); if (pn) parts.push({ pn, desc: String(p[1] || '').trim(), ref: '', opt: no }); } }
   return { opts, parts, model: String(j.model || '').trim(), cpl: String(j.cpl || '').trim(), built: String(j.built || '').slice(0, 10) };
 }
+// ---------- CAT SIS in one press ----------
+// SIS needs your own CAT sign-in, so it runs in a browser window of the app's own that you sign in to yourself, once; the app never sees the password.
+// When you press Get from SIS, the app opens that engine's Parts tab there and does what you would do by hand: it opens the parts tree, reads the
+// engine arrangement to learn which groups are on this engine, then opens those groups one at a time, with a pause between, and keeps each list.
+// This function runs inside the SIS page, never in this app, so it uses nothing from here.
+function sisWalker(esn) {
+  if (window.__sisRun && window.__sisRun.on) return 'busy';
+  const R = window.__sisRun = { on: true, stop: false, phase: 'tree', done: 0, total: 0, comps: 0, opened: 0, groups: [], head: '', built: '', err: '' };
+  const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+  const txt = (e) => (e ? e.textContent || '' : '').replace(/\s+/g, ' ').trim();
+  const lab = (e) => e.querySelector(':scope > [slot=label]') || e.firstElementChild || e;
+  const waitFor = async (fn, ms) => { const t = Date.now(); while (Date.now() - t < ms) { if (R.stop) return null; let v = null; try { v = fn(); } catch (e) {} if (v) return v; await sleep(200); } return null; };
+  const kids = (e, lvl) => Array.from(e.querySelectorAll('[role=treeitem][aria-level="' + lvl + '"]'));
+  const main = () => document.querySelector('main') || document.body;
+  const asks = () => performance.getEntriesByType('resource').filter((x) => x.name.indexOf('/productstructure') > 0).length;
+  const PN = /^\d{1,3}[A-Z]?-\d{4}$/;
+  const sm = String(esn).toUpperCase().replace(/[^A-Z0-9]/g, '').match(/^([A-Z0-9]{3})(\d+)$/), pre = sm ? sm[1] : '', num = sm ? +sm[2] : 0;
+  // a group's serial range, as "2KS1-UP" or "2KS1367-64026": kept only when this engine's serial falls in it
+  const fits = (eff) => { const x = String(eff || '').match(/^([A-Z0-9]{3})(\d+)-(\d+|UP)$/); if (!x || !pre) return true; return x[1] === pre && +x[2] <= num && (x[3] === 'UP' || num <= +x[3]); };
+  const leafOf = (e) => { const l = lab(e), bits = Array.from(l.querySelectorAll('span')).filter((s) => !s.querySelector('span')).map(txt).filter(Boolean);
+    if (bits.length >= 2 && PN.test(bits[0])) { const eff = /^[A-Z0-9]{3}\d+-(\d+|UP)$/.test(bits[bits.length - 1]) ? bits.pop() : ''; return { el: e, pn: bits[0], name: bits.slice(1).join(' '), eff }; }
+    const x = txt(l).match(/^(\d{1,3}[A-Z]?-\d{4})\s*(.*?)\s*([A-Z0-9]{3}\d+-(?:\d+|UP))?$/); return x ? { el: e, pn: x[1], name: x[2].trim(), eff: x[3] || '' } : null; };
+  const rowsNow = () => Array.from(main().querySelectorAll('cat-table cat-table-body > cat-table-row'));
+  const sig = () => rowsNow().map((r) => txt(r.querySelector('[data-testid=part-number-link]'))).join(',');
+  const headHas = (pn) => { const t = txt(main()), i = t.indexOf('Group Part'); return i >= 0 && t.slice(i, i + 140).indexOf(pn) >= 0; };
+  const readRows = () => rowsNow().map((r) => {
+    const cells = Array.from(r.querySelectorAll(':scope > cat-table-cell')), link = r.querySelector('[data-testid=part-number-link]'), pn = (txt(link).match(/\d{1,3}[A-Z]?-\d{4}/) || [''])[0];
+    const nm = r.querySelector('[data-testid=part-details-part-table-name]'), ne = nm && nm.querySelector(':scope > span');
+    const size = nm ? (Array.from(nm.querySelectorAll(':scope > div > span')).map(txt).find((s) => /^\(.*\)$/.test(s)) || '') : '';
+    const ni = nm ? cells.findIndex((c) => c.contains(nm)) : 2, qty = cells.slice(ni + 1).map(txt).find((s) => /^\d{1,4}$/.test(s)) || '';
+    const name = ne ? txt(ne) : txt(cells[ni] || cells[2]).replace(pn, '').replace(/\b(Copy|Recommended Rebuild Part|Metric Part)\b/g, '').replace(/\s+/g, ' ').trim();
+    const ref = txt(cells[0]); return [/^\d{1,3}[A-Z]?$/.test(ref) ? ref : '', pn, name, size.replace(/^\(|\)$/g, ''), qty];
+  }).filter((x) => x[1]);
+  const open = async (lf) => { const before = sig(), t0 = Date.now(); lab(lf.el).click();
+    if (!(await waitFor(() => headHas(lf.pn) && (sig() !== before || Date.now() - t0 > 4000), 15000))) return null;
+    let last = sig(); for (let i = 0; i < 10; i++) { await sleep(400); const s = sig(); if (s === last && s) break; last = s; }
+    return readRows(); };
+  try { performance.setResourceTimingBufferSize(20000); } catch (e) {}
+  (async () => {
+    try {
+      const tree = await waitFor(() => document.querySelector('nav [role=tree] [role=treeitem]') && document.querySelector('nav [role=tree]'), 25000);
+      if (!tree) { R.err = 'notree'; return; }
+      // the engine's name and build date, from the Product Configuration box
+      const leavesTxt = Array.from(main().querySelectorAll('*')).filter((e) => !e.children.length).map(txt).filter(Boolean), si = leavesTxt.findIndex((s) => /Serial Number - /.test(s));
+      if (si > 0) { R.head = leavesTxt[si - 1]; const b = leavesTxt.slice(si, si + 3).join(' ').match(/Build Date - (\d{1,2}\/\d{1,2}\/\d{4})/); if (b) R.built = b[1]; }
+      const sys = kids(tree, 1), leaves = []; for (const s of sys) R.comps += kids(s, 2).length;
+      for (const s of sys) { if (R.stop) return; if (s.getAttribute('aria-expanded') !== 'true') { lab(s).click(); await sleep(250); }
+        for (const c of kids(s, 2)) { if (R.stop) return;
+          if (!kids(c, 3).length) { const n0 = asks(); if (c.getAttribute('aria-expanded') !== 'true') lab(c).click(); await waitFor(() => kids(c, 3).length || asks() > n0, 8000); await sleep(250); }
+          R.opened++;
+          for (const e of c.querySelectorAll('[role=treeitem]')) { const lf = leafOf(e); if (lf && fits(lf.eff)) leaves.push(Object.assign(lf, { sys: txt(lab(s)) })); } } }
+      R.phase = 'groups';
+      const isArr = (l) => /Arrangement/i.test(l.sys), on = new Set(), seen = new Set();
+      for (const a of leaves.filter(isArr)) { if (R.stop) return; if (seen.has(a.pn)) continue; seen.add(a.pn); const rows = await open(a); if (rows) { R.groups.push({ pn: a.pn, name: a.name, sys: a.sys, rows }); rows.forEach((x) => on.add(x[1])); } await sleep(700); }
+      const todo = leaves.filter((l) => !isArr(l) && (!on.size || on.has(l.pn)) && !seen.has(l.pn) && seen.add(l.pn)).slice(0, 160);
+      R.total = todo.length; R.done = 0;
+      for (const lf of todo) { if (R.stop) return; const rows = await open(lf); R.groups.push({ pn: lf.pn, name: lf.name, sys: lf.sys, rows: rows || [] }); R.done++; await sleep(700); }
+    } catch (e) { R.err = String((e && e.message) || e).slice(0, 200); } finally { R.on = false; R.phase = 'done'; }
+  })();
+  return 'started';
+}
+
+const SIS_DETAIL = (esn) => 'https://sis2.cat.com/#/detail?serialNumber=' + encodeURIComponent(esn) + '&tab=parts';
+let SIS_STOP = false, ENG_STEP = '';
+const sisHostOf = (u) => { try { return new URL(u).hostname.toLowerCase(); } catch (_) { return ''; } };
+async function sisEval(js) { const r = await HOST.sis.eval(js); const a = (Array.isArray(r) ? r : [r]).filter((x) => x != null); return a.length ? a[0] : null; }
+// mm/dd/yyyy as SIS writes it, to yyyy-mm-dd
+const sisDate = (s) => { const b = String(s || '').match(/(\d{1,2})\/(\d{1,2})\/(\d{4})/); return b ? b[3] + '-' + b[1].padStart(2, '0') + '-' + b[2].padStart(2, '0') : ''; };
+// what the walk kept, as the Engine parts section files it: each group in the place of a Cummins option, each row a part under it
+function sisFiled(groups) {
+  const opts = [], parts = [];
+  for (const g of groups || []) { if (!g || !g.pn) continue; opts.push({ opt: g.pn, name: String(g.name || '').trim() });
+    for (const r of g.rows || []) { const pn = String((r && r[1]) || '').trim(), desc = String(r[2] || '').trim(); if (pn && desc && pn !== g.pn) parts.push(Object.assign({ pn, desc, ref: String(r[0] || ''), opt: g.pn }, +r[4] ? { qty: +r[4] } : {}, r[3] ? { dim: String(r[3]) } : {})); } }
+  return { opts, parts };
+}
+async function sisFetch(esn, say) {
+  const s = HOST && HOST.sis; if (!s) throw new Error('Getting the list straight from CAT SIS works in the installed phone and PC apps. Here, open SIS and paste a group instead.');
+  const n = String(esn || '').toUpperCase().replace(/[^A-Z0-9]/g, ''); if (!/^[A-Z0-9]{3}\d{3,}$/.test(n)) throw new Error('"' + esn + '" does not look like a CAT serial number (three letters or digits, then numbers).');
+  const nap = (ms) => new Promise((r) => setTimeout(r, ms)), t0 = Date.now(); let shown = false, started = false, lastLoad = Date.now(), onDetail = 0, p = null;
+  SIS_STOP = false; await s.load(SIS_DETAIL(n));
+  try {
+    // 1. wait for this engine's parts tree; if CAT wants a sign-in, show the window and wait for it
+    while (!started) {
+      if (SIS_STOP) throw new Error('Stopped.');
+      if (Date.now() - t0 > 6 * 60000) throw new Error(shown ? 'SIS was not signed in within a few minutes. Press Get from SIS again when you are ready.' : 'SIS did not open this engine. Check the serial number and the connection.');
+      await nap(1500); const info = await s.info(); if (info.loading) continue;
+      if (sisHostOf(info.url) !== 'sis2.cat.com') { if (!shown && Date.now() - lastLoad > 4000) { s.show(true); shown = true; say('Sign in to CAT in the window that opened. The app carries on by itself once you are in.'); } continue; }
+      const st = await sisEval("(function(){if(document.querySelector('nav [role=tree] [role=treeitem]'))return 'tree';return location.hash.indexOf('detail')>=0&&location.hash.indexOf(" + JSON.stringify(n) + ")>=0?'detail':'other';})()");
+      if (st === 'tree') { const r = await sisEval('(' + sisWalker.toString() + ')(' + JSON.stringify(n) + ')'); if (r === 'started' || r === 'busy') { started = true; if (shown) { s.show(false); shown = false; } } continue; }
+      if (st === 'other') { onDetail = 0; if (Date.now() - lastLoad > 8000) { await s.load(SIS_DETAIL(n)); lastLoad = Date.now(); } continue; }
+      if (!onDetail) onDetail = Date.now();
+      if (!shown && Date.now() - onDetail > 25000) { s.show(true); shown = true; say('SIS needs you in the window that opened (a sign-in or a question). The app carries on by itself after.'); }
+    }
+    // 2. let it work, one group at a time
+    while (true) {
+      await nap(2000);
+      if (SIS_STOP) await sisEval('window.__sisRun&&(window.__sisRun.stop=true)');
+      const j = await sisEval('(function(){var R=window.__sisRun;return R?JSON.stringify({on:R.on,phase:R.phase,done:R.done,total:R.total,opened:R.opened,comps:R.comps,err:R.err,head:R.head,built:R.built,n:R.groups.length}):""})()');
+      try { p = JSON.parse(j || 'null'); } catch (_) { p = null; }
+      if (!p) { if (Date.now() - t0 > 20 * 60000) throw new Error('Lost track of the SIS page.'); continue; }
+      if (!p.on) break;
+      say(p.phase === 'tree' ? 'Opening the parts tree, ' + p.opened + ' of ' + p.comps : p.total ? 'Reading group ' + Math.min(p.done + 1, p.total) + ' of ' + p.total : 'Reading the engine arrangement');
+    }
+    if (p.err === 'notree') throw new Error('SIS did not show a parts tree for ' + n + '. Check the serial number.');
+    // 3. bring the lists back, a few groups at a time
+    const groups = []; for (let i = 0; i < p.n; i += 12) { const j = await sisEval('JSON.stringify((window.__sisRun&&window.__sisRun.groups||[]).slice(' + i + ',' + (i + 12) + '))'); try { groups.push(...JSON.parse(j || '[]')); } catch (_) {} }
+    return Object.assign(sisFiled(groups), { model: String(p.head || '').trim(), built: sisDate(p.built), stopped: SIS_STOP, err: p.err || '' });
+  } finally { if (shown) { try { s.show(false); } catch (_) {} } }
+}
 function engineRows(t) {
   const opts = t.f.engOpts || [], parts = t.f.engParts || [], q = (S.f.eq || '').trim(), words = q.toLowerCase().split(/\s+/).filter(Boolean), alts = words.length ? termAlts(q) : [], used = new Set(), ix = partIndex();
   const nameOf = new Map(opts.map((o) => [o.opt, o.name])), label = (opt) => (opt ? (nameOf.get(opt) || 'Option') + '  ' + opt : 'Other parts');
@@ -364,17 +473,23 @@ function engineRows(t) {
 INPUT.eq = (el) => { S.f.eq = el.value; const t = S.sel && DB.get(S.sel.id), box = $('engine-list'); if (t && box) box.innerHTML = engineRows(t); };
 SECTIONS.truck.splice(1, 0, (t) => {
   const opts = t.f.engOpts || [], parts = t.f.engParts || [], mk = engineMaker(t.f.engine, t.f.esn), cat = mk === 'cat'; if (!opts.length && !parts.length && !String(t.f.esn || '').trim() && !mk) return '';
-  return '<section class="col" style="gap:8px"><div class="bar"><h2 class="grow">Engine parts <span class="muted">' + parts.length + '</span></h2>' + (ENG_BUSY.has(t.id) ? '<span class="muted small">Asking Cummins…</span>' : (cat && String(t.f.esn || '').trim() ? '<button class="btn sm" data-a="engine-go" data-id="' + t.id + '" data-maker="cat">' + ic('next') + 'Open SIS</button>' : '') + (!cat && HOST && HOST.cummins && String(t.f.esn || '').replace(/\D/g, '').length >= 5 ? '<button class="btn sm go" data-a="eng-get" data-id="' + t.id + '">' + ic('sync') + (parts.length ? 'Get again' : 'Get from Cummins') + '</button>' : '') + '<button class="btn sm" data-a="eng-add" data-id="' + t.id + '">' + ic('plus') + 'Paste</button>') + '</div>' +
+  return '<section class="col" style="gap:8px"><div class="bar"><h2 class="grow">Engine parts <span class="muted">' + parts.length + '</span></h2>' + (ENG_BUSY.has(t.id) ? '<span class="muted small" id="eng-step">' + esc(ENG_STEP || (cat ? 'Asking CAT SIS…' : 'Asking Cummins…')) + '</span>' + (cat ? '<button class="btn sm quiet" data-a="eng-stop">Stop</button>' : '') : (cat && HOST && HOST.sis && String(t.f.esn || '').trim() ? '<button class="btn sm go" data-a="eng-get" data-id="' + t.id + '">' + ic('sync') + (parts.length ? 'Get again' : 'Get from SIS') + '</button>' : '') + (cat && String(t.f.esn || '').trim() ? '<button class="btn sm" data-a="engine-go" data-id="' + t.id + '" data-maker="cat">' + ic('next') + 'Open SIS</button>' : '') + (!cat && HOST && HOST.cummins && String(t.f.esn || '').replace(/\D/g, '').length >= 5 ? '<button class="btn sm go" data-a="eng-get" data-id="' + t.id + '">' + ic('sync') + (parts.length ? 'Get again' : 'Get from Cummins') + '</button>' : '') + '<button class="btn sm" data-a="eng-add" data-id="' + t.id + '">' + ic('plus') + 'Paste</button>') + '</div>' +
     (t.f.engModel || t.f.engCpl ? '<div class="muted small">' + esc([t.f.engModel, t.f.engCpl ? 'CPL ' + t.f.engCpl : '', t.f.engBuilt ? 'built ' + t.f.engBuilt : ''].filter(Boolean).join('  •  ')) + '</div>' : '') +
-    (!opts.length && !parts.length ? '<div class="muted small">' + (cat ? 'Open SIS on this serial, open a group (Camshaft GP, Water Pump GP and so on), select all and copy, then press Paste. Each group and its part numbers are kept on this truck.' : HOST && HOST.cummins ? 'Get from Cummins asks the Cummins parts site for this engine serial and keeps every option and part number on this truck.' : 'Look the engine up on the Cummins parts site by its serial number, copy the page and paste it here. The option list and each option\'s parts are kept on this truck.') + '</div>' :
+    (!opts.length && !parts.length ? '<div class="muted small">' + (cat ? (HOST && HOST.sis ? 'Get from SIS opens this engine in CAT SIS, in a window of the app\'s own, and reads every group on it into this truck. The first time, sign in to CAT in that window. It takes a few minutes; you can keep working.' : 'Open SIS on this serial, open a group (Camshaft GP, Water Pump GP and so on), select all and copy, then press Paste. Each group and its part numbers are kept on this truck.') : HOST && HOST.cummins ? 'Get from Cummins asks the Cummins parts site for this engine serial and keeps every option and part number on this truck.' : 'Look the engine up on the Cummins parts site by its serial number, copy the page and paste it here. The option list and each option\'s parts are kept on this truck.') + '</div>' :
       '<input class="inp" data-i="eq" id="eq" value="' + esc(S.f.eq || '') + '" placeholder="Find an engine part, by any name for it" aria-label="Find an engine part" autocomplete="off"><div class="list" id="engine-list">' + engineRows(t) + '</div>' +
       '<div class="bar"><span class="muted small grow">' + opts.length + (cat ? ' groups, ' : ' options, ') + parts.length + ' parts, from ' + (cat ? 'CAT SIS' : 'Cummins') + (t.f.engAt ? ', last on ' + niceDate(dstr(new Date(t.f.engAt))) : '') + '.</span><button class="btn sm quiet" data-a="eng-clear" data-id="' + t.id + '">Clear this list</button></div>') + '</section>';
 });
 Object.assign(ACT, {
-  'eng-get': async (el) => { const t = DB.get(el.dataset.id); if (!t || ENG_BUSY.size) return; ENG_BUSY.add(t.id); render(); toast('Asking Cummins for engine ' + String(t.f.esn).trim() + '…');
-    try { const got = await cumminsFetch(t.f.esn), r = fileEngine(t.id, got), cur = DB.get(t.id), patch = {}; if (got.model && cur.f.engModel !== got.model) patch.engModel = got.model; if (got.cpl && cur.f.engCpl !== got.cpl) patch.engCpl = got.cpl; if (got.built && cur.f.engBuilt !== got.built) patch.engBuilt = got.built; if (got.model && !String(cur.f.engine || '').trim()) patch.engine = 'Cummins ' + got.model; if (Object.keys(patch).length) DB.put('truck', t.id, patch);
-      ENG_BUSY.delete(t.id); render(); toast(r.opts || r.parts ? got.opts.length + ' options and ' + got.parts.length + ' parts on this engine' + (r.parts < got.parts.length ? ', ' + r.parts + ' new' : '') : 'Nothing new: this engine\'s list was already complete'); }
-    catch (e) { ENG_BUSY.delete(t.id); render(); toast(String((e && e.message) || e)); } },
+  'eng-get': async (el) => { const t = DB.get(el.dataset.id); if (!t || ENG_BUSY.size) return; const cat = engineMaker(t.f.engine, t.f.esn) === 'cat';
+    // on the phone, SIS and PACCAR share the app's one site window, so only one of them works at a time
+    if (cat && typeof _pcRunning !== 'undefined' && _pcRunning) return toast('A PACCAR lookup is using the app\'s site window. Try again when it finishes.');
+    ENG_BUSY.add(t.id); ENG_STEP = ''; render(); toast((cat ? 'Asking CAT SIS for engine ' : 'Asking Cummins for engine ') + String(t.f.esn).trim() + '…');
+    const say = (m) => { ENG_STEP = m; const e = $('eng-step'); if (e) e.textContent = m; };
+    try { const got = cat ? await sisFetch(t.f.esn, say) : await cumminsFetch(t.f.esn), r = fileEngine(t.id, got), cur = DB.get(t.id), patch = {}; if (got.model && cur.f.engModel !== got.model) patch.engModel = got.model; if (got.cpl && cur.f.engCpl !== got.cpl) patch.engCpl = got.cpl; if (got.built && cur.f.engBuilt !== got.built) patch.engBuilt = got.built; if (got.model && !String(cur.f.engine || '').trim()) patch.engine = cat ? 'CAT ' + got.model.replace(/\s*(truck\s+)?engine$/i, '') : 'Cummins ' + got.model; if (Object.keys(patch).length) DB.put('truck', t.id, patch);
+      ENG_BUSY.delete(t.id); ENG_STEP = ''; render(); const word = cat ? ' groups and ' : ' options and ';
+      toast((got.stopped ? 'Stopped. ' : '') + (r.opts || r.parts ? got.opts.length + word + got.parts.length + ' parts on this engine' + (r.parts < got.parts.length ? ', ' + r.parts + ' new' : '') : 'Nothing new: this engine\'s list was already complete')); }
+    catch (e) { ENG_BUSY.delete(t.id); ENG_STEP = ''; render(); toast(String((e && e.message) || e)); } },
+  'eng-stop': () => { SIS_STOP = true; toast('Stopping after this group. What was read so far is kept.'); },
   'eng-add': (el) => { const t = DB.get(el.dataset.id); if (!t) return; const cat = engineMaker(t.f.engine, t.f.esn) === 'cat'; sheet(cat ? 'Engine parts from CAT SIS' : 'Engine parts from Cummins', '<div class="muted">' + (cat ? '1. Open SIS on this engine and sign in if it asks. 2. Open a group in the Parts tab. 3. Select all, copy, and paste it here. Its part numbers are added under that group. Repeat for each group you want.' : '1. Open the Cummins parts site and enter the engine serial number. 2. On the option list, select all and copy. 3. Paste it here. Do the same on any option you open, and its part numbers are added under that option.') + '</div><div class="tiles">' + (String(t.f.esn || '').trim() ? '<button class="tile" data-a="engine-go" data-id="' + t.id + '" data-maker="' + (cat ? 'cat' : 'cummins') + '">' + ic('next') + (cat ? 'Copy the serial and open SIS' : 'Copy the serial and open Cummins') + '</button>' : '') + '<button class="tile" data-a="eng-paste" data-id="' + t.id + '">' + ic('copy') + 'Paste a copied page</button></div>'); },
   'eng-paste': (el) => sheet('Paste the copied page', '<label class="field"><span>The copied page</span><textarea name="text" style="min-height:40vh" placeholder="A Cummins option list or option, or a CAT SIS group with its parts"></textarea></label>', { big: true, saveLabel: 'Read it', onSave: (v) => { const a = parseCummins(v.text), b = parseSIS(v.text), p = b.parts.length > a.parts.length ? b : a; if (!p.opts.length && !p.parts.length) return 'No option, group or part numbers could be read from that'; const r = fileEngine(el.dataset.id, p); closeSheet(); render(); toast(r.opts || r.parts ? [r.opts ? r.opts + (r.opts === 1 ? ' option' : ' options') : '', r.parts ? r.parts + (r.parts === 1 ? ' part' : ' parts') : ''].filter(Boolean).join(' and ') + ' added to this engine' : 'All of that was already on this engine'); } }),
   'eng-clear': (el) => { const t = DB.get(el.dataset.id); if (!t) return; const o = t.f.engOpts || [], p = t.f.engParts || []; DB.put('truck', t.id, { engOpts: [], engParts: [] }); S.f.eq = ''; render(); toast('Engine parts cleared', () => { DB.put('truck', t.id, { engOpts: o, engParts: p }); render(); }); },

@@ -3,6 +3,7 @@ let LOOK = { size: 1, hc: false, dense: false, zebra: false }, SEEN_BUILD = '';
 const BUILD_NO = '__BUILD__';
 // what changed lately, newest first: shown once after an update
 const WHATS_NEW = [
+  'CAT engines in one press: Get from SIS on a truck with a CAT engine serial opens that engine in CAT SIS, in a window of the app\'s own, and reads every group on the engine into Engine parts, with each part\'s number, name, size and quantity. The first time, sign in to CAT in that window; after that it carries on by itself. It reads one group at a time with a pause, so a whole engine takes a few minutes, and Stop keeps what was read so far.',
   'CAT engines: the Engine parts section now reads CAT SIS. Open SIS from the truck (it opens straight on that serial), open a group, copy the page and paste it in: the group and its part numbers, sizes and quantities are kept on the truck. SIS needs your own sign-in, so this is by copy and paste, not one press.',
   'Notes can now have a title and a full body. Full note opens a page with a title and room to type as much as you need. The pencil on any note opens it to read in full and edit, title and text. Quick one-line notes still work as before.',
   'Engine parts in one press. On a truck with a Cummins engine serial, Get from Cummins asks the Cummins parts site for that serial and files every option and part number under the truck, with the engine model, CPL and build date. No copying and pasting. Only when you press it, one engine at a time.',

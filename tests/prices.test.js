@@ -288,6 +288,25 @@ const secondBlock = (async () => {
     const got = await (cf('7000-0001')); assert.deepEqual([got.opts.length, got.parts.length, got.model, got.cpl, got.built], [2, 2, 'ISX15 CM2350 X101', '4587', '2016-12-19']); assert.deepEqual(got.parts[1], { pn: '3678555', desc: 'Main Bearing', ref: '', opt: 'BB1922-11' });
     let said = ''; try { await cf('70000002'); } catch (e) { said = e.message; } assert.match(said, /turned the app away/); said = ''; try { await cf('70000003'); } catch (e) { said = e.message; } assert.match(said, /no option list for serial 70000003/);
     X.__eval('HOST = null'); ok('engine parts: the whole option list for a serial is asked from Cummins and read'); }
+  { // CAT SIS: the walk runs in the SIS window; here a stand-in window goes through a sign-in, the tree, the walk and the lists coming back
+    const calls = []; let url = '', step = 0, stopAsked = false;
+    const groups = [{ pn: '171-8403', name: 'Engine AR-Complete', sys: 'Engine Arrangement', rows: [['', '133-7031', 'Air Compressor GP', '', '1'], ['', '131-6660', 'Camshaft GP', '', '1']] }, { pn: '131-6660', name: 'Camshaft GP', sys: 'Basic Engine', rows: [['1', '6V-5217', 'Bolt', 'M8X1.25X20-MM', '2'], ['2', '9M-1974', 'Washer-Hard', '8.8X16X2-MM Thk', '5'], ['', '', 'no number', '', '']] }];
+    X.__eval('(h) => { HOST = { sis: h }; }')({
+      load: async (u) => { calls.push('load ' + u); url = step === 0 ? 'https://signin.example.com/login' : u; step++; return true; },
+      info: async () => ({ open: true, loading: false, url }),
+      show: (on) => { calls.push('show ' + on); if (on) url = 'https://sis2.cat.com/#/home'; },
+      eval: async (js) => { if (/nav \[role=tree\] \[role=treeitem\]'\)\)return 'tree'/.test(js)) return [url.includes('detail') ? 'tree' : 'other']; if (/^\(function sisWalker/.test(js)) { calls.push('walk'); return ['started']; }
+        if (/__sisRun\.stop=true/.test(js)) { stopAsked = true; return [true]; }
+        if (/R\.groups\.length/.test(js)) return [JSON.stringify({ on: false, phase: 'done', done: 1, total: 1, opened: 80, comps: 80, err: '', head: 'C-12 Truck Engine', built: '06/23/1999', n: 2 })];
+        const m = js.match(/slice\((\d+),(\d+)\)/); if (m) return [JSON.stringify(groups.slice(+m[1], +m[2]))]; return [null]; } });
+    X.__eval('(f) => { setTimeout = f; }')((fn) => Promise.resolve().then(fn));
+    const said = [], got = await X.__eval('sisFetch')('2ks16108', (m) => said.push(m));
+    assert.deepEqual(got.opts, [{ opt: '171-8403', name: 'Engine AR-Complete' }, { opt: '131-6660', name: 'Camshaft GP' }]);
+    assert.deepEqual(got.parts.filter((p) => p.opt === '131-6660'), [{ pn: '6V-5217', desc: 'Bolt', ref: '1', opt: '131-6660', qty: 2, dim: 'M8X1.25X20-MM' }, { pn: '9M-1974', desc: 'Washer-Hard', ref: '2', opt: '131-6660', qty: 5, dim: '8.8X16X2-MM Thk' }]);
+    assert.equal(got.model, 'C-12 Truck Engine'); assert.equal(got.built, '1999-06-23'); assert.ok(said.some((m) => /Sign in to CAT/.test(m)), said.join(' | '));
+    assert.ok(calls.includes('show true') && calls.includes('show false') && calls.includes('walk'), calls.join(' | ')); assert.ok(calls.filter((c) => /^load https:\/\/sis2\.cat\.com\/#\/detail\?serialNumber=2KS16108&tab=parts$/.test(c)).length >= 2);
+    let said2 = ''; try { await X.__eval('sisFetch')('12', () => {}); } catch (e) { said2 = e.message; } assert.match(said2, /does not look like a CAT serial/);
+    X.__eval('HOST = null'); X.__eval('(f) => { setTimeout = f; }')(global.setTimeout); ok('engine parts: CAT SIS in one press waits for a sign-in, walks the engine and files every group'); }
   // stock pictures and the cross-reference tool
   { const keep = X.__eval('DB'); X.setDB(new X.Store('xr', new X.MemDisk())); const D = X.__eval('DB'), stock = X.__eval('stockPhotos'), drop = X.__eval('dropStockPhotos'), near = X.__eval('xrefsNear');
     const parts = [1, 2, 3, 4, 5].map((i) => D.put('part', null, { pn: 'PH-' + i })), ph = (o, src, thumb, extra) => D.put('photo', null, Object.assign({ owner: o.id, ownerType: 'part', thumb, auto: true, src }, extra || {}));

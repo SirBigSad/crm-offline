@@ -214,6 +214,33 @@ function paccarOpen(hidden) {
 ipcMain.on('paccar-open', () => paccarOpen());
 // The app works the PACCAR window a step at a time through these: load a page, run a step in every frame, say what is loaded, show or hide.
 // A sign-in box the site itself raises is answered once with the login the app handed over, never retried, so a wrong password cannot lock the account.
+// CAT SIS: a separate window with its own sign-in, which the user does themselves; the app never sees the password. When the user presses
+// Get from SIS on a truck, the app opens that one engine's Parts tab here and runs its reading steps in the page. Scripts only ever run
+// on sis2.cat.com, never on the sign-in pages CAT passes through.
+let sis = null;
+const SIS_HOST = /^sis2\.cat\.com$/i;
+const sisOn = () => { try { return SIS_HOST.test(new URL(sis.webContents.getURL()).hostname); } catch (e) { return false; } };
+function sisOpen(hidden) {
+  if (sis && !sis.isDestroyed()) { if (!hidden) { sis.show(); sis.focus(); } return; }
+  sis = new BrowserWindow({ width: 1400, height: 900, show: !hidden, title: 'CAT SIS', icon: path.join(__dirname, 'icon.png'), webPreferences: { partition: 'persist:sis', sandbox: true, contextIsolation: true, nodeIntegration: false, backgroundThrottling: false } });
+  sis.setMenu(Menu.buildFromTemplate([
+    { label: 'Back', click: () => { if (sis.webContents.canGoBack()) sis.webContents.goBack(); } },
+    { label: 'Reload', click: () => sis.webContents.reload() },
+    { label: 'Sign out and forget', click: async () => { await sis.webContents.session.clearStorageData(); sis.destroy(); } },
+  ]));
+  const https = (to) => { try { return new URL(to).protocol === 'https:'; } catch (e) { return false; } };
+  // CAT's sign-in passes through addresses of its own, so any https page may open in this window; pop-ups only on cat.com
+  sis.webContents.setWindowOpenHandler(({ url: to }) => { try { if (https(to) && /(^|\.)cat\.com$/i.test(new URL(to).hostname)) return { action: 'allow' }; } catch (e) {} return { action: 'deny' }; });
+  sis.webContents.on('will-navigate', (e, to) => { if (!https(to)) e.preventDefault(); });
+  sis.webContents.session.setPermissionRequestHandler((w, perm, cb) => cb(false));
+  sis.webContents.session.on('will-download', (e) => e.preventDefault());
+  sis.on('close', (e) => { if (!quitting && win && !win.isDestroyed()) { e.preventDefault(); sis.hide(); } });   // closing only hides it, so the sign-in stays
+  sis.on('closed', () => { sis = null; });
+}
+ipcMain.handle('sis-load', (e, url) => { try { const u = new URL(String(url)); if (u.protocol !== 'https:' || !SIS_HOST.test(u.hostname)) return false; } catch (err) { return false; } sisOpen(true); sis.webContents.loadURL(String(url)).catch(() => {}); return true; });
+ipcMain.handle('sis-eval', async (e, js) => { if (!sis || sis.isDestroyed() || !sisOn()) return [null]; try { return [await sis.webContents.executeJavaScript(String(js), true)]; } catch (err) { return [null]; } });
+ipcMain.handle('sis-info', () => (sis && !sis.isDestroyed() ? { open: true, loading: sis.webContents.isLoading(), url: sis.webContents.getURL() } : { open: false, loading: false, url: '' }));
+ipcMain.on('sis-show', (e, on) => { if (on) sisOpen(false); else if (sis && !sis.isDestroyed()) sis.hide(); });
 let pcCreds = null, pcAuthTries = 0;
 ipcMain.handle('pc-load', (e, url) => { paccarOpen(true); try { const u = new URL(String(url)); if (u.protocol !== 'https:' || !PACCAR_HOST.test(u.hostname)) return false; } catch (err) { return false; } paccar.webContents.loadURL(String(url)).catch(() => {}); return true; });
 ipcMain.handle('pc-eval', async (e, js) => { if (!paccar || paccar.isDestroyed()) return []; const out = []; for (const f of paccar.webContents.mainFrame.framesInSubtree) { try { out.push(await f.executeJavaScript(String(js), true)); } catch (err) { out.push(null); } } return out; });
