@@ -252,7 +252,7 @@ Object.assign(ACT, {
 // ---------- the engine maker's own catalogue, from the engine serial number ----------
 // Which maker it is comes from what the Engine line says, and failing that from the shape of the serial itself (Cummins: eight digits; CAT: a three-character prefix then five digits).
 // The serial is copied and the maker's site opens in your browser with your own sign-in; nothing here signs in or reads those sites.
-const ENGINE_SITES = { cummins: { name: 'Cummins', site: 'Cummins parts catalogue', key: 'cumminsUrl', url: 'https://parts.cummins.com/' }, cat: { name: 'CAT', site: 'CAT SIS', key: 'catUrl', url: 'https://sis2.cat.com/' } };
+const ENGINE_SITES = { cummins: { name: 'Cummins', site: 'Cummins parts catalogue', key: 'cumminsUrl', url: 'https://parts.cummins.com/' }, cat: { name: 'CAT', site: 'CAT SIS', key: 'catUrl', url: 'https://sis2.cat.com/#/detail?serialNumber={serial}&tab=parts' } };
 function engineMaker(engine, esn) {
   const e = String(engine || '').toUpperCase(), s = String(esn || '').toUpperCase().replace(/[\s-]/g, '');
   if (/CUMMINS|\bIS[XBCLM]\b|\bISX\s?\d\d|\bX1[25]\b|\bN14\b|\bL9\b|\bB6\.7\b|\bQS[XBCLM]\b|\bM11\b|\bL10\b|SIGNATURE\s?600/.test(e)) return 'cummins';
@@ -293,6 +293,30 @@ function parseCummins(text) {
       if (!desc) continue;
       const k = cur + '|' + m[2]; if (seenP.has(k)) continue; seenP.add(k); lastPart = { pn: m[2], desc, ref: r || '', opt: cur }; wantName = false; parts.push(lastPart); continue; }
     ref = '';
+  }
+  return { opts, parts };
+}
+// CAT SIS: a group's page ("Group Part / 131-6660 CAMSHAFT GP") lists its parts as a reference number, the part number, the name, a size in brackets and the quantity,
+// each on a line of its own when the page is copied. The group takes the place of a Cummins option.
+const SIS_PN = /^\d{1,3}[A-Z]?-\d{4}$/, SIS_SKIP = /^(copy|alternate|tools|dropdown|rrp|m|all|add all rrp|add to cart|hydraulic information|price and availability|see more part information.*|part number.*|quantity|req'd)$/i;
+function parseSIS(text) {
+  const lines = String(text || '').split(/\r?\n/).map((l) => l.replace(/\s+/g, ' ').trim()).filter(Boolean), opts = [], parts = [], seen = new Set(); let cur = '', from = 0;
+  const gi = lines.findIndex((l) => /^group part$/i.test(l));
+  for (let i = gi >= 0 ? gi + 1 : 0; i < Math.min(lines.length, (gi >= 0 ? gi : 0) + 6); i++) { const m = lines[i].match(/^(\d{1,3}[A-Z]?-\d{4})\s+(\S.*)$/); if (m && /[A-Za-z]{2}/.test(m[2]) && !/\d$/.test(m[2])) { cur = m[1]; opts.push({ opt: cur, name: m[2].trim() }); from = i + 1; break; } }
+  if (gi >= 0 && !cur) from = gi + 1;
+  const add = (pn, desc, ref, qty, dim) => { const k = cur + '|' + pn; if (!desc || seen.has(k) || pn === cur) return; seen.add(k); parts.push(Object.assign({ pn, desc, ref: ref || '', opt: cur }, qty ? { qty } : {}, dim ? { dim } : {})); };
+  for (let i = from; i < lines.length; i++) { const l = lines[i]; let m;
+    // one part on one line, as a printed page or a sheet gives it: "1 6V-5217 Bolt (M8X1.25X20-MM) 2"
+    if ((m = l.match(/^(?:(\d{1,3}[A-Z]?)\s+)?(\d{1,3}[A-Z]?-\d{4})\s+(\S.*)$/)) && /[A-Za-z]{2}/.test(m[3])) { let rest = m[3].trim(), qty = 0, dim = ''; const q = rest.match(/\s(\d{1,4})$/); if (q) { qty = +q[1]; rest = rest.slice(0, q.index).trim(); } const d = rest.match(/\(([^)]*)\)/); if (d) { dim = d[1].trim(); rest = rest.replace(d[0], '').replace(/\s+/g, ' ').trim(); } add(m[2], rest, m[1], qty, dim); continue; }
+    if (!SIS_PN.test(l)) continue;
+    const ref = i > from && /^\d{1,3}[A-Z]?$/.test(lines[i - 1]) ? lines[i - 1] : ''; let name = '', dim = '', qty = 0;
+    for (let j = i + 1; j < Math.min(lines.length, i + 12); j++) { const x = lines[j];
+      if (SIS_PN.test(x) || /^add to cart$/i.test(x) || /^see more part information/i.test(x)) break;
+      if (/^\d{1,4}$/.test(x)) { if (SIS_PN.test(lines[j + 1] || '')) break; if (name) qty = +x; continue; }
+      if (SIS_SKIP.test(x)) continue;
+      if (/^\(.*\)$/.test(x)) { if (!dim) dim = x.slice(1, -1).trim(); continue; }
+      if (!name && /[A-Za-z]{2}/.test(x)) name = x; }
+    add(l, name, ref, qty, dim);
   }
   return { opts, parts };
 }
@@ -339,20 +363,20 @@ function engineRows(t) {
 }
 INPUT.eq = (el) => { S.f.eq = el.value; const t = S.sel && DB.get(S.sel.id), box = $('engine-list'); if (t && box) box.innerHTML = engineRows(t); };
 SECTIONS.truck.splice(1, 0, (t) => {
-  const opts = t.f.engOpts || [], parts = t.f.engParts || []; if (!opts.length && !parts.length && !String(t.f.esn || '').trim() && engineMaker(t.f.engine, '') !== 'cummins') return '';
-  return '<section class="col" style="gap:8px"><div class="bar"><h2 class="grow">Engine parts <span class="muted">' + parts.length + '</span></h2>' + (ENG_BUSY.has(t.id) ? '<span class="muted small">Asking Cummins…</span>' : (HOST && HOST.cummins && String(t.f.esn || '').replace(/\D/g, '').length >= 5 ? '<button class="btn sm go" data-a="eng-get" data-id="' + t.id + '">' + ic('sync') + (parts.length ? 'Get again' : 'Get from Cummins') + '</button>' : '') + '<button class="btn sm" data-a="eng-add" data-id="' + t.id + '">' + ic('plus') + 'Paste</button>') + '</div>' +
+  const opts = t.f.engOpts || [], parts = t.f.engParts || [], mk = engineMaker(t.f.engine, t.f.esn), cat = mk === 'cat'; if (!opts.length && !parts.length && !String(t.f.esn || '').trim() && !mk) return '';
+  return '<section class="col" style="gap:8px"><div class="bar"><h2 class="grow">Engine parts <span class="muted">' + parts.length + '</span></h2>' + (ENG_BUSY.has(t.id) ? '<span class="muted small">Asking Cummins…</span>' : (cat && String(t.f.esn || '').trim() ? '<button class="btn sm" data-a="engine-go" data-id="' + t.id + '" data-maker="cat">' + ic('next') + 'Open SIS</button>' : '') + (!cat && HOST && HOST.cummins && String(t.f.esn || '').replace(/\D/g, '').length >= 5 ? '<button class="btn sm go" data-a="eng-get" data-id="' + t.id + '">' + ic('sync') + (parts.length ? 'Get again' : 'Get from Cummins') + '</button>' : '') + '<button class="btn sm" data-a="eng-add" data-id="' + t.id + '">' + ic('plus') + 'Paste</button>') + '</div>' +
     (t.f.engModel || t.f.engCpl ? '<div class="muted small">' + esc([t.f.engModel, t.f.engCpl ? 'CPL ' + t.f.engCpl : '', t.f.engBuilt ? 'built ' + t.f.engBuilt : ''].filter(Boolean).join('  •  ')) + '</div>' : '') +
-    (!opts.length && !parts.length ? '<div class="muted small">' + (HOST && HOST.cummins ? 'Get from Cummins asks the Cummins parts site for this engine serial and keeps every option and part number on this truck.' : 'Look the engine up on the Cummins parts site by its serial number, copy the page and paste it here. The option list and each option\'s parts are kept on this truck.') + '</div>' :
+    (!opts.length && !parts.length ? '<div class="muted small">' + (cat ? 'Open SIS on this serial, open a group (Camshaft GP, Water Pump GP and so on), select all and copy, then press Paste. Each group and its part numbers are kept on this truck.' : HOST && HOST.cummins ? 'Get from Cummins asks the Cummins parts site for this engine serial and keeps every option and part number on this truck.' : 'Look the engine up on the Cummins parts site by its serial number, copy the page and paste it here. The option list and each option\'s parts are kept on this truck.') + '</div>' :
       '<input class="inp" data-i="eq" id="eq" value="' + esc(S.f.eq || '') + '" placeholder="Find an engine part, by any name for it" aria-label="Find an engine part" autocomplete="off"><div class="list" id="engine-list">' + engineRows(t) + '</div>' +
-      '<div class="bar"><span class="muted small grow">' + opts.length + ' options, ' + parts.length + ' parts, from Cummins' + (t.f.engAt ? ', last on ' + niceDate(dstr(new Date(t.f.engAt))) : '') + '.</span><button class="btn sm quiet" data-a="eng-clear" data-id="' + t.id + '">Clear this list</button></div>') + '</section>';
+      '<div class="bar"><span class="muted small grow">' + opts.length + (cat ? ' groups, ' : ' options, ') + parts.length + ' parts, from ' + (cat ? 'CAT SIS' : 'Cummins') + (t.f.engAt ? ', last on ' + niceDate(dstr(new Date(t.f.engAt))) : '') + '.</span><button class="btn sm quiet" data-a="eng-clear" data-id="' + t.id + '">Clear this list</button></div>') + '</section>';
 });
 Object.assign(ACT, {
   'eng-get': async (el) => { const t = DB.get(el.dataset.id); if (!t || ENG_BUSY.size) return; ENG_BUSY.add(t.id); render(); toast('Asking Cummins for engine ' + String(t.f.esn).trim() + '…');
     try { const got = await cumminsFetch(t.f.esn), r = fileEngine(t.id, got), cur = DB.get(t.id), patch = {}; if (got.model && cur.f.engModel !== got.model) patch.engModel = got.model; if (got.cpl && cur.f.engCpl !== got.cpl) patch.engCpl = got.cpl; if (got.built && cur.f.engBuilt !== got.built) patch.engBuilt = got.built; if (got.model && !String(cur.f.engine || '').trim()) patch.engine = 'Cummins ' + got.model; if (Object.keys(patch).length) DB.put('truck', t.id, patch);
       ENG_BUSY.delete(t.id); render(); toast(r.opts || r.parts ? got.opts.length + ' options and ' + got.parts.length + ' parts on this engine' + (r.parts < got.parts.length ? ', ' + r.parts + ' new' : '') : 'Nothing new: this engine\'s list was already complete'); }
     catch (e) { ENG_BUSY.delete(t.id); render(); toast(String((e && e.message) || e)); } },
-  'eng-add': (el) => { const t = DB.get(el.dataset.id); if (!t) return; sheet('Engine parts from Cummins', '<div class="muted">1. Open the Cummins parts site and enter the engine serial number. 2. On the option list, select all and copy. 3. Paste it here. Do the same on any option you open, and its part numbers are added under that option.</div><div class="tiles">' + (String(t.f.esn || '').trim() ? '<button class="tile" data-a="engine-go" data-id="' + t.id + '" data-maker="cummins">' + ic('next') + 'Copy the serial and open Cummins</button>' : '') + '<button class="tile" data-a="eng-paste" data-id="' + t.id + '">' + ic('copy') + 'Paste a copied page</button></div>'); },
-  'eng-paste': (el) => sheet('Paste the page from Cummins', '<label class="field"><span>The copied page</span><textarea name="text" style="min-height:40vh" placeholder="The option list, or one option with its parts"></textarea></label>', { big: true, saveLabel: 'Read it', onSave: (v) => { const p = parseCummins(v.text); if (!p.opts.length && !p.parts.length) return 'No option numbers or part numbers could be read from that'; const r = fileEngine(el.dataset.id, p); closeSheet(); render(); toast(r.opts || r.parts ? [r.opts ? r.opts + (r.opts === 1 ? ' option' : ' options') : '', r.parts ? r.parts + (r.parts === 1 ? ' part' : ' parts') : ''].filter(Boolean).join(' and ') + ' added to this engine' : 'All of that was already on this engine'); } }),
+  'eng-add': (el) => { const t = DB.get(el.dataset.id); if (!t) return; const cat = engineMaker(t.f.engine, t.f.esn) === 'cat'; sheet(cat ? 'Engine parts from CAT SIS' : 'Engine parts from Cummins', '<div class="muted">' + (cat ? '1. Open SIS on this engine and sign in if it asks. 2. Open a group in the Parts tab. 3. Select all, copy, and paste it here. Its part numbers are added under that group. Repeat for each group you want.' : '1. Open the Cummins parts site and enter the engine serial number. 2. On the option list, select all and copy. 3. Paste it here. Do the same on any option you open, and its part numbers are added under that option.') + '</div><div class="tiles">' + (String(t.f.esn || '').trim() ? '<button class="tile" data-a="engine-go" data-id="' + t.id + '" data-maker="' + (cat ? 'cat' : 'cummins') + '">' + ic('next') + (cat ? 'Copy the serial and open SIS' : 'Copy the serial and open Cummins') + '</button>' : '') + '<button class="tile" data-a="eng-paste" data-id="' + t.id + '">' + ic('copy') + 'Paste a copied page</button></div>'); },
+  'eng-paste': (el) => sheet('Paste the copied page', '<label class="field"><span>The copied page</span><textarea name="text" style="min-height:40vh" placeholder="A Cummins option list or option, or a CAT SIS group with its parts"></textarea></label>', { big: true, saveLabel: 'Read it', onSave: (v) => { const a = parseCummins(v.text), b = parseSIS(v.text), p = b.parts.length > a.parts.length ? b : a; if (!p.opts.length && !p.parts.length) return 'No option, group or part numbers could be read from that'; const r = fileEngine(el.dataset.id, p); closeSheet(); render(); toast(r.opts || r.parts ? [r.opts ? r.opts + (r.opts === 1 ? ' option' : ' options') : '', r.parts ? r.parts + (r.parts === 1 ? ' part' : ' parts') : ''].filter(Boolean).join(' and ') + ' added to this engine' : 'All of that was already on this engine'); } }),
   'eng-clear': (el) => { const t = DB.get(el.dataset.id); if (!t) return; const o = t.f.engOpts || [], p = t.f.engParts || []; DB.put('truck', t.id, { engOpts: [], engParts: [] }); S.f.eq = ''; render(); toast('Engine parts cleared', () => { DB.put('truck', t.id, { engOpts: o, engParts: p }); render(); }); },
   // a part on the engine list that is not in your parts yet: opening it puts it there and reads Blaze for it
   eopen: (el) => { const t = DB.get(el.dataset.id), pn = el.dataset.pn; if (!t || !pn) return; let p = partIndex().byPn.get(normPn(pn));

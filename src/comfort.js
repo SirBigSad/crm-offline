@@ -3,6 +3,7 @@ let LOOK = { size: 1, hc: false, dense: false, zebra: false }, SEEN_BUILD = '';
 const BUILD_NO = '__BUILD__';
 // what changed lately, newest first: shown once after an update
 const WHATS_NEW = [
+  'CAT engines: the Engine parts section now reads CAT SIS. Open SIS from the truck (it opens straight on that serial), open a group, copy the page and paste it in: the group and its part numbers, sizes and quantities are kept on the truck. SIS needs your own sign-in, so this is by copy and paste, not one press.',
   'Notes can now have a title and a full body. Full note opens a page with a title and room to type as much as you need. The pencil on any note opens it to read in full and edit, title and text. Quick one-line notes still work as before.',
   'Engine parts in one press. On a truck with a Cummins engine serial, Get from Cummins asks the Cummins parts site for that serial and files every option and part number under the truck, with the engine model, CPL and build date. No copying and pasting. Only when you press it, one engine at a time.',
   'Blaze: when the app says Blaze does not have a number, a What Blaze answered button now shows exactly what was asked and what came back, to copy or screenshot. The part inquiry is also tried with any customer account already matched to Blaze when no trade account is set.',
