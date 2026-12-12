@@ -282,7 +282,7 @@ const secondBlock = (async () => {
     assert.equal(by('1322BN103-41').group, 'E1322I LIGHT-WEIGHT AXLE - 3.5" DROP'); assert.equal(by('1322BN103-41').sys, 'FRONT AXLE'); assert.equal(by('CD50').qty, 16);
     assert.equal(by('G64-1022-0011').desc, 'Junction Block Assembly, Firewall'); assert.equal(by('G92-1011').desc, 'Air Hose Harness Assembly, Dash'); assert.equal(by('G92-1011').sys, 'AIR BRAKE PIPING'); assert.equal(by('G92-1011').where, 'DASH AIR PIPING HARNESSES');
     assert.equal(by('K129-231-0204').desc, '90° Male Fitting, J844 (1/8- 27 NPTF x 7/16-24 NF)'); assert.equal(by('K129-231-0204').qty, 6);
-    assert.equal(by('10-30').sys, 'TRANSMISSIONS'); assert.equal(by('19220-02M').sys, 'OTHER SECTIONS'); }
+    assert.equal(by('10-30').sys, 'TRANSMISSIONS'); assert.equal(by('19220-02M').sys, 'MISC REFLECTORS & LTS', 'a section the contents does not name goes with the nearest system'); }
   { // a list read the old way: note lines as headings
     const jh = X.__eval('ecatJunkHead'); for (const g of ['(1/4-18 NPTF x 7/16-24 NF)', '18 NPTF)', '17.3 DEG TIE ROD ARM ANGLE', 'STEER AXLE BEAM *1*', 'MODULE - HARDWARE *1*', 'COMPATIBLE', '#83 CONTROL VALVE TO REAR AXLE', 'THIS ORDER IS A U.S. VEHICLE', 'SALES CHANGE ORDER LEVEL 007']) assert.equal(jh(g), true, g);
     for (const g of ['CAB STRUCTURE 0067', 'TRLR LT LINES', 'CD50 SYNTHETIC LUBE', 'NYLON UNDERCAB PIPING', 'Differential', '***** CHASSIS INFORMATION SHEET *****', 'E1322I LIGHT-WEIGHT AXLE - 3.5" DROP', 'Parts', 'CIRCUIT BREAKER (20 AMP)']) assert.equal(jh(g), false, g);

@@ -10,7 +10,7 @@ if (typeof window !== 'undefined' && window.Android && !window.CRMHost) {
   window.CRMHost = {
     // web requests the page itself is not allowed to make (Notion)
     http: (url, o) => new Promise((res) => { const id = String(++n); waiting[id] = res; window.Android.http(id, (o && o.method) || 'GET', url, JSON.stringify((o && o.headers) || {}), (o && o.body) || ''); }),
-    saveFile: (name, text) => { window.Android.saveFile(name, /\.csv$/.test(name) ? 'text/csv' : 'application/json', text); },
+    saveFile: (name, text) => { window.Android.saveFile(name, /\.csv$/.test(name) ? 'text/csv' : /\.txt$/.test(name) ? 'text/plain' : 'application/json', text); },
     copy: (text) => { window.Android.copyText(text); return true; },
     fontScale: window.Android.fontScale ? () => { try { return parseFloat(window.Android.fontScale()) || 1; } catch (_) { return 1; } } : null,
     print: (title) => { window.Android.printPage(title); },
@@ -33,6 +33,13 @@ if (typeof window !== 'undefined' && window.Android && !window.CRMHost) {
     sis: window.Android.sisLoad ? {
       load: (url) => { window.Android.sisLoad(url); return Promise.resolve(true); },
       eval: (js) => new Promise((res) => { const id = String(++n); waiting[id] = (r) => res([r && r.status === 200 ? r.json : null]); window.Android.sisEval(id, js); }),
+      info: () => new Promise((res) => { const id = String(++n); waiting[id] = (r) => res((r && r.json) || {}); window.Android.pcInfo(id); }),
+      show: (on) => { window.Android.pcShow(!!on); },
+    } : null,
+    // parts sites (Automann, Fleetguard) share that window too; the phone side only loads those sites and runs steps on them
+    site: window.Android.siteLoad ? {
+      load: (url) => { window.Android.siteLoad(url); return Promise.resolve(true); },
+      eval: (js) => new Promise((res) => { const id = String(++n); waiting[id] = (r) => res([r && r.status === 200 ? r.json : null]); window.Android.siteEval(id, js); }),
       info: () => new Promise((res) => { const id = String(++n); waiting[id] = (r) => res((r && r.json) || {}); window.Android.pcInfo(id); }),
       show: (on) => { window.Android.pcShow(!!on); },
     } : null,

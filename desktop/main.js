@@ -242,6 +242,30 @@ ipcMain.handle('sis-load', (e, url) => { try { const u = new URL(String(url)); i
 ipcMain.handle('sis-eval', async (e, js) => { if (!sis || sis.isDestroyed() || !sisOn()) return [null]; try { return [await sis.webContents.executeJavaScript(String(js), true)]; } catch (err) { return [null]; } });
 ipcMain.handle('sis-info', () => (sis && !sis.isDestroyed() ? { open: true, loading: sis.webContents.isLoading(), url: sis.webContents.getURL() } : { open: false, loading: false, url: '' }));
 ipcMain.on('sis-show', (e, on) => { if (on) sisOpen(false); else if (sis && !sis.isDestroyed()) sis.hide(); });
+// Parts sites (Automann, Fleetguard): a window of their own, with its own sign-in. Only those sites' https pages open in it, and the app's
+// reading steps run only on them; on Automann the login from the Logins page is typed in once per run.
+let site = null;
+const SITE_HOST = /(^|\.)(automann|fleetguard)\.com$/i;
+const siteOk = (to) => { try { const u = new URL(String(to)); return u.protocol === 'https:' && SITE_HOST.test(u.hostname); } catch (e) { return false; } };
+function siteOpen(hidden) {
+  if (site && !site.isDestroyed()) { if (!hidden) { site.show(); site.focus(); } return; }
+  site = new BrowserWindow({ width: 1300, height: 900, show: !hidden, title: 'Parts sites', icon: path.join(__dirname, 'icon.png'), webPreferences: { partition: 'persist:sites', sandbox: true, contextIsolation: true, nodeIntegration: false, backgroundThrottling: false } });
+  site.setMenu(Menu.buildFromTemplate([
+    { label: 'Back', click: () => { if (site.webContents.canGoBack()) site.webContents.goBack(); } },
+    { label: 'Reload', click: () => site.webContents.reload() },
+    { label: 'Sign out and forget', click: async () => { await site.webContents.session.clearStorageData(); site.destroy(); } },
+  ]));
+  site.webContents.setWindowOpenHandler(({ url: to }) => (siteOk(to) ? { action: 'allow' } : { action: 'deny' }));
+  site.webContents.on('will-navigate', (e, to) => { if (!siteOk(to)) e.preventDefault(); });
+  site.webContents.session.setPermissionRequestHandler((w, perm, cb) => cb(false));
+  site.webContents.session.on('will-download', (e) => e.preventDefault());
+  site.on('close', (e) => { if (!quitting && win && !win.isDestroyed()) { e.preventDefault(); site.hide(); } });
+  site.on('closed', () => { site = null; });
+}
+ipcMain.handle('site-load', (e, url) => { if (!siteOk(url)) return false; siteOpen(true); site.webContents.loadURL(String(url)).catch(() => {}); return true; });
+ipcMain.handle('site-eval', async (e, js) => { if (!site || site.isDestroyed() || !siteOk(site.webContents.getURL())) return [null]; try { return [await site.webContents.executeJavaScript(String(js), true)]; } catch (err) { return [null]; } });
+ipcMain.handle('site-info', () => (site && !site.isDestroyed() ? { open: true, loading: site.webContents.isLoading(), url: site.webContents.getURL() } : { open: false, loading: false, url: '' }));
+ipcMain.on('site-show', (e, on) => { if (on) siteOpen(false); else if (site && !site.isDestroyed()) site.hide(); });
 let pcCreds = null, pcAuthTries = 0;
 ipcMain.handle('pc-load', (e, url) => { paccarOpen(true); try { const u = new URL(String(url)); if (u.protocol !== 'https:' || !PACCAR_HOST.test(u.hostname)) return false; } catch (err) { return false; } paccar.webContents.loadURL(String(url)).catch(() => {}); return true; });
 ipcMain.handle('pc-eval', async (e, js) => { if (!paccar || paccar.isDestroyed()) return []; const out = []; for (const f of paccar.webContents.mainFrame.framesInSubtree) { try { out.push(await f.executeJavaScript(String(js), true)); } catch (err) { out.push(null); } } return out; });
@@ -293,7 +317,7 @@ function create() {
     else if (k.key === 'F11') { e.preventDefault(); win.setFullScreen(!win.isFullScreen()); }
     else if (c && k.shift && k.key.toLowerCase() === 'i' && !app.isPackaged) wc.toggleDevTools();
   });
-  win.on('closed', () => { if (scout && !scout.isDestroyed()) scout.destroy(); if (blaze && !blaze.isDestroyed()) blaze.destroy(); if (paccar && !paccar.isDestroyed()) paccar.destroy(); });
+  win.on('closed', () => { if (scout && !scout.isDestroyed()) scout.destroy(); if (blaze && !blaze.isDestroyed()) blaze.destroy(); if (paccar && !paccar.isDestroyed()) paccar.destroy(); if (site && !site.isDestroyed()) site.destroy(); if (sis && !sis.isDestroyed()) sis.destroy(); });
   win.on('close', (e) => { if (SMOKE) return; if (running && !quitting) { e.preventDefault(); trayOn('Looking up parts. Click to open.'); win.hide(); return; } cfg.maximized = win.isMaximized(); if (!win.isMaximized() && !win.isFullScreen()) cfg.bounds = win.getBounds(); writeCfg(cfg); });
   win.loadFile(path.join(__dirname, 'app', 'index.html'));
   if (SMOKE) smoke();

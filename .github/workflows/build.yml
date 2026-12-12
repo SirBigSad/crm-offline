@@ -460,7 +460,7 @@ jobs:
               // PACCAR Parts in its own browser inside the app: kept out of sight while the app works a lookup, shown when the user has to do something
               private WebView pc;
               private android.widget.LinearLayout pcWrap;
-              private boolean pcLoading, pcSis;
+              private boolean pcLoading, pcSis, pcSite;
               private String pcUser = "", pcPass = "";
               private int pcAuthTries;
               private final ArrayList<String[]> scoutQueue = new ArrayList<>();
@@ -706,10 +706,20 @@ jobs:
                           }).start();
                       }
                       @JavascriptInterface
-                      public void pcLoad(final String url) { runOnUiThread(() -> { if (!paccarHost(url)) return; pcMake(); pcSis = false; pcLoading = true; pc.loadUrl(url); }); }
+                      public void pcLoad(final String url) { runOnUiThread(() -> { if (!paccarHost(url)) return; pcMake(); pcSis = false; pcSite = false; pcLoading = true; pc.loadUrl(url); }); }
                       // CAT SIS in the same window: only sis2.cat.com is loaded from here; CAT's own sign-in pages may then open in it while the user signs in
                       @JavascriptInterface
-                      public void sisLoad(final String url) { runOnUiThread(() -> { if (!sisHost(url)) return; pcMake(); pcSis = true; pcLoading = true; pc.loadUrl(url); }); }
+                      public void sisLoad(final String url) { runOnUiThread(() -> { if (!sisHost(url)) return; pcMake(); pcSis = true; pcSite = false; pcLoading = true; pc.loadUrl(url); }); }
+                      // parts sites (Automann, Fleetguard) in the same window: only their own https pages load, and steps run only on them
+                      @JavascriptInterface
+                      public void siteLoad(final String url) { runOnUiThread(() -> { if (!siteHost(url)) return; pcMake(); pcSis = false; pcSite = true; pcLoading = true; pc.loadUrl(url); }); }
+                      @JavascriptInterface
+                      public void siteEval(final String id, final String js) {
+                          runOnUiThread(() -> {
+                              if (pc == null || !pcSite || !siteHost(pc.getUrl())) { web.evaluateJavascript("window.__httpDone&&__httpDone(" + JSONObject.quote(id) + ",200,\"null\")", null); return; }
+                              pc.evaluateJavascript(js, v -> web.evaluateJavascript("window.__httpDone&&__httpDone(" + JSONObject.quote(id) + ",200," + JSONObject.quote(v == null ? "null" : v) + ")", null));
+                          });
+                      }
                       // a reading step runs only while the window shows sis2.cat.com, never on a sign-in page
                       @JavascriptInterface
                       public void sisEval(final String id, final String js) {
@@ -826,6 +836,9 @@ jobs:
               private boolean paccarHost(String url) {
                   try { Uri u = Uri.parse(url); String h = u.getHost(); return "https".equals(u.getScheme()) && h != null && (h.equals("paccar.net") || h.endsWith(".paccar.net") || h.equals("paccar.com") || h.endsWith(".paccar.com")); } catch (Exception e) { return false; }
               }
+              private boolean siteHost(String url) {
+                  try { Uri u = Uri.parse(url); String h = u.getHost(); if (!"https".equals(u.getScheme()) || h == null) return false; h = h.toLowerCase(); return h.equals("automann.com") || h.endsWith(".automann.com") || h.equals("fleetguard.com") || h.endsWith(".fleetguard.com"); } catch (Exception e) { return false; }
+              }
               // CAT's own https pages: SIS and CAT's sign-in pages (the steps there type the CAT login from the Logins page)
               private boolean catHost(String url) {
                   try { Uri u = Uri.parse(url); String h = u.getHost(); return "https".equals(u.getScheme()) && h != null && (h.equalsIgnoreCase("cat.com") || h.toLowerCase().endsWith(".cat.com")); } catch (Exception e) { return false; }
@@ -861,7 +874,7 @@ jobs:
                   });
                   pc.setWebViewClient(new WebViewClient() {
                       @Override
-                      public boolean shouldOverrideUrlLoading(WebView v, WebResourceRequest r) { String to = r.getUrl().toString(); return !(paccarHost(to) || (pcSis && "https".equals(r.getUrl().getScheme()))); }
+                      public boolean shouldOverrideUrlLoading(WebView v, WebResourceRequest r) { String to = r.getUrl().toString(); return !(paccarHost(to) || (pcSis && "https".equals(r.getUrl().getScheme())) || (pcSite && siteHost(to))); }
                       @Override
                       public void onPageStarted(WebView v, String url, android.graphics.Bitmap icon) { pcLoading = true; }
                       @Override
