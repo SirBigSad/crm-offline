@@ -405,3 +405,76 @@ Object.assign(ACT, {
   'xr-copy': () => { const text = XR.rows.map((r) => r.pn + (r.brand ? ' (' + r.brand + ')' : '')).join('\n'); try { navigator.clipboard.writeText(text); toast('Copied'); } catch (_) { toast('Could not copy on this device'); } },
 });
 { const row = ['xref', 'Cross reference a part number', 'Type a number and find every other number it is sold as, from the web', 'part', 'search']; TOOL_GROUPS[2][1].splice(1, 0, row); TOOL_BY_ID.xref = row; }
+
+// ---------- TRP and Fleetguard crosses, from the part page ----------
+// TRP: its own catalogue search (trpparts.com) is asked for the number; each TRP part it lists is opened to see that its page names the number.
+// Fleetguard: pages that cross the number to Fleetguard are found, and each Fleetguard number they give is checked on fleetguard.com.
+// Only when you press the button, one page at a time.
+const FG_PN = /^(LF|FF|FS|AF|AH|WF|HF|CS|CV|CC|DF|ES|FK|LK|FH|SF|UF|MCV)\d{3,6}[A-Z]{0,4}$/;
+const FG_IN = /(?<![A-Za-z0-9])((?:LF|FF|FS|AF|AH|WF|HF|CS|CV|CC|DF|ES|FK|LK|FH|SF|UF|MCV)\d{3,6}[A-Z]{0,4})(?![A-Za-z0-9])/g;
+const FILTER_BRANDS = /^(fleetguard|donaldson|baldwin|wix|luber-?finer|racor|cummins filtration|hastings|mann|fram)/i;
+const isFilter = (p) => /filter|filtr|separator|breather|strainer|\belement\b|cartridge/i.test((p.f.desc || '') + ' ' + (p.f.category || '')) || FILTER_BRANDS.test(p.f.brand || '') || FG_PN.test(normPn(p.f.pn));
+const crossList = (p) => { const by = new Map(); for (const c of p.f.crosses || []) by.set(normPn(c.pn), c); for (const x of String(p.f.xref || '').split(/[,;]\s*/).filter(Boolean)) if (!by.has(normPn(x))) by.set(normPn(x), { pn: x.trim() }); return [...by.values()]; };
+const pageTitle = (html) => { const h = /<h1[^>]*>([\s\S]*?)<\/h1>/i.exec(html) || /<title[^>]*>([\s\S]*?)<\/title>/i.exec(html); return h ? htmlToText(h[1]).replace(/\s+/g, ' ').trim().slice(0, 120) : ''; };
+const pageStart = (html) => htmlToText(html).replace(/\s+/g, ' ').trim().slice(0, 200);
+function trpLinks(html) {
+  const out = new Map(), re = /<a\b[^>]*?href=["']([^"']*\/parts\/part\/[^"'#?]+)[^"']*["'][^>]*>([\s\S]*?)<\/a>/gi; let m;
+  const take = (href, label) => { let u; try { u = new URL(href.replace(/&amp;/g, '&'), 'https://www.trpparts.com/'); } catch (_) { return; } if (!/(^|\.)trpparts\.com$/i.test(u.hostname)) return;
+    const seg = decodeURIComponent(u.pathname.replace(/\/+$/, '').split('/').pop() || '').toUpperCase(); if (!/^[A-Z0-9][A-Z0-9.\-]{2,30}$/.test(seg) || !/\d/.test(seg)) return;
+    const name = htmlToText(label || '').replace(/\s+/g, ' ').trim(), had = out.get(seg); if (!had) out.set(seg, { pn: seg, name, url: 'https://www.trpparts.com' + u.pathname }); else if (name.length > had.name.length) had.name = name; };
+  while ((m = re.exec(html))) take(m[1], m[2]);
+  const canon = /<link[^>]+rel=["']canonical["'][^>]*href=["']([^"']*\/parts\/part\/[^"']+)["']/i.exec(html) || /<meta[^>]+property=["']og:url["'][^>]*content=["']([^"']*\/parts\/part\/[^"']+)["']/i.exec(html); if (canon) take(canon[1], pageTitle(html));
+  return [...out.values()];
+}
+async function trpCross(pn, say) {
+  const own = normPn(pn), url = 'https://www.trpparts.com/parts?keyword=' + encodeURIComponent(String(pn).trim()) + '&searchType=Keyword';
+  say('Searching TRP for ' + pn); const r = await politeGet(url, true);
+  if (!r.status || r.status >= 400 || looksBlocked(r.status, r.text)) return { rows: [], url, note: 'TRP\'s site did not answer' + (r.status ? ' (it said ' + r.status + ')' : '') + '.' };
+  const found = trpLinks(r.text).filter((x) => normPn(x.pn) !== own);
+  if (!found.length) return { rows: [], url, note: 'TRP\'s search lists no TRP part for ' + pn + '.', saw: pageTitle(r.text) + ' | ' + pageStart(r.text) };
+  const rows = [];
+  for (const x of found.slice(0, 5)) { say('Opening TRP ' + x.pn); let pg = { status: 0, text: '' }; try { pg = await politeGet(x.url, true); } catch (_) {}
+    const ok = pg.status && pg.status < 400 && !looksBlocked(pg.status, pg.text), named = ok && pnRegex(pn).test(htmlToText(pg.text));
+    rows.push({ pn: x.pn, brand: 'TRP', desc: (ok && pageTitle(pg.text)) || x.name, sure: !!named, why: named ? 'its TRP page names ' + pn : ok ? 'TRP\'s search lists it, but its page does not name ' + pn : 'TRP\'s search lists it; its page did not open', url: x.url }); }
+  return { rows, url, more: Math.max(0, found.length - 5) };
+}
+async function fleetguardCross(pn, say) {
+  const own = normPn(pn), tally = new Map(); if (FG_PN.test(own)) return { rows: [], note: pn + ' is a Fleetguard number already.' };
+  const add = (x, w, from) => { const k = normPn(x); if (!FG_PN.test(k) || k === own) return; const e = tally.get(k) || { pn: k, score: 0, from: new Set() }; e.score += w; e.from.add(from); tally.set(k, e); };
+  let refused = 0;
+  for (const q of ['"' + pn + '" fleetguard', '"' + pn + '" fleetguard cross reference']) { say('Searching for the Fleetguard number for ' + pn);
+    let s = { links: [], refused: 0 }; try { s = await webSearch(q, pn); } catch (_) {} refused += s.refused ? 1 : 0;
+    for (const u of s.links) { const m = /fleetguard\.com\/product\/([A-Za-z0-9-]+)/i.exec(u); if (m) add(m[1], 3, 'fleetguard.com'); }
+    for (const u of s.links.filter((u) => !/fleetguard\.com/i.test(u)).slice(0, 3)) { say('Reading ' + siteName(u)); let r = { status: 0, text: '' }; try { r = await politeGet(u); } catch (_) {}
+      if (!r.status || r.status >= 400 || looksBlocked(r.status, r.text)) continue; const text = htmlToText(r.text), re = pnRegex(pn, 'gi'); let m, n = 0;
+      while ((m = re.exec(text)) && n++ < 8) { const win = text.slice(Math.max(0, m.index - 400), m.index + 400); let f; FG_IN.lastIndex = 0; while ((f = FG_IN.exec(win))) add(f[1], /fleetguard/i.test(win) ? 2 : 1, siteName(u)); } }
+    if (tally.size >= 2) break; }
+  const best = [...tally.values()].sort((a, b) => b.score - a.score || a.pn.localeCompare(b.pn)).slice(0, 4), rows = [];
+  for (const c of best) { say('Checking ' + c.pn + ' on fleetguard.com'); const url = 'https://www.fleetguard.com/product/' + c.pn; let pg = { status: 0, text: '' }; try { pg = await politeGet(url); } catch (_) {}
+    const ok = pg.status && pg.status < 400 && !looksBlocked(pg.status, pg.text) && !/not found|\b404\b|no longer available|no results/i.test(pageTitle(pg.text)) && pnRegex(c.pn).test(htmlToText(pg.text).slice(0, 20000)), named = ok && pnRegex(pn).test(htmlToText(pg.text));
+    rows.push({ pn: c.pn, brand: 'Fleetguard', desc: ok ? pageTitle(pg.text).replace(new RegExp('^' + c.pn + '\\s*[-|:]?\\s*', 'i'), '') : '', sure: !!ok && c.score >= 2, why: (named ? 'fleetguard.com names ' + pn + ' on its page' : ok ? 'on fleetguard.com; crossed by ' : 'not found on fleetguard.com; crossed by ') + (named ? '' : [...c.from].slice(0, 3).join(', ')), url }); }
+  return { rows, note: rows.length ? '' : refused ? 'The search engines turned the app away for now. Try again in a while.' : 'No Fleetguard number for ' + pn + ' was found.' };
+}
+let CROSS = { id: '', step: '' };
+function crossReview(p, kind, got) {
+  const rows = got.rows; CROSS.last = { id: p.id, kind, rows };
+  sheet((kind === 'trp' ? 'TRP' : 'Fleetguard') + ' cross for ' + p.f.pn, (rows.length ? '<div class="muted">' + (kind === 'trp' ? 'TRP parts that TRP\'s own catalogue gives for ' : 'Fleetguard numbers given for ') + esc(p.f.pn) + '. The ticked ones are added to its cross reference. Untick any that are wrong.' + (got.more ? ' TRP listed ' + got.more + ' more; open TRP to see them.' : '') + '</div>' : '<div class="banner">' + esc(got.note || 'Nothing found.') + '</div>' + (got.saw ? '<div class="muted small">What the page showed: ' + esc(got.saw) + '</div>' : '')) +
+    '<div class="list">' + rows.map((r, i) => '<label class="row" style="cursor:pointer"><input type="checkbox" name="x' + i + '"' + (r.sure ? ' checked' : '') + ' style="width:20px;height:20px;flex:none"><span class="grow"><div class="t pn">' + esc(r.pn) + '</div><div class="s two">' + esc(r.desc || '') + '</div><div class="s">' + esc(r.why) + '</div></span></label>').join('') + '</div>' +
+    (got.url ? '<div class="row-btns"><a class="btn" href="' + esc(got.url) + '" target="_blank" rel="noopener">Open TRP\'s search</a></div>' : ''), rows.length ? { saveLabel: 'Add to the cross', onSave: (v) => {
+      const pick = rows.filter((r, i) => v['x' + i] === true); if (!pick.length) { closeSheet(); return; } const cur = DB.get(p.id); if (!cur) return;
+      const crosses = (cur.f.crosses || []).filter((c) => !pick.some((r) => normPn(r.pn) === normPn(c.pn))).concat(pick.map((r) => ({ pn: r.pn, brand: r.brand, desc: r.desc || '', at: Date.now() })));
+      const xs = String(cur.f.xref || '').split(/[,;]\s*/).filter(Boolean); for (const r of pick) if (!xs.some((x) => normPn(x) === normPn(r.pn))) xs.push(r.pn);
+      DB.put('part', p.id, { crosses, xref: xs.join(', ') }); closeSheet(); render(); toast(pick.length + (pick.length === 1 ? ' cross' : ' crosses') + ' added to ' + p.f.pn); } } : {});
+}
+async function runCross(id, kind) {
+  const p = DB.get(id); if (!p || CROSS.id) return; if (!canFetch()) return toast('Checking TRP and Fleetguard works in the installed phone and PC apps.');
+  CROSS = { id, kind, step: 'Starting' }; render(); const say = (m) => { CROSS.step = m; const e = $('cross-step'); if (e) e.textContent = m + '…'; };
+  let got = { rows: [], note: '' }; try { got = await (kind === 'trp' ? trpCross(p.f.pn, say) : fleetguardCross(p.f.pn, say)); } catch (e) { got = { rows: [], note: 'The check stopped: ' + ((e && e.message) || e) }; }
+  CROSS = { id: '', step: '' }; render(); const cur = DB.get(id); if (cur) crossReview(cur, kind, got);
+}
+Object.assign(ACT, { 'cross-trp': (el) => runCross(el.dataset.id, 'trp'), 'cross-fg': (el) => runCross(el.dataset.id, 'fg') });
+// on the part page: its crosses, and the buttons that look for more
+SECTIONS.part.splice(1, 0, (p) => { if (partTab() !== 'overview') return ''; const list = crossList(p), ix = partIndex().byPn, busy = CROSS.id === p.id, filt = isFilter(p);
+  return '<section class="col" style="gap:8px"><h2>Cross reference' + (list.length ? ' <span class="muted">' + list.length + '</span>' : '') + '</h2>' +
+    (list.length ? '<div class="chips" style="flex-wrap:wrap">' + list.map((c) => { const lab = esc(c.pn) + (c.brand ? ' <span class="muted">' + esc(c.brand) + '</span>' : ''), in_ = ix.get(normPn(c.pn)); return in_ ? '<button class="chip" data-a="open-pn" data-pn="' + esc(c.pn) + '" title="' + esc(c.desc || '') + '">' + lab + '</button>' : '<span class="pill" title="' + esc(c.desc || '') + '">' + lab + '</span>'; }).join('') + '</div>' : '<div class="muted small">No other numbers saved for this part yet.</div>') +
+    (busy ? '<div class="bar"><span class="muted small grow" id="cross-step">' + esc(CROSS.step || 'Looking') + '…</span></div>' : canFetch() ? '<div class="row-btns"><button class="btn" data-a="cross-trp" data-id="' + p.id + '"' + (CROSS.id ? ' disabled' : '') + '>' + ic('search') + 'Check for TRP cross</button>' + (filt ? '<button class="btn" data-a="cross-fg" data-id="' + p.id + '"' + (CROSS.id ? ' disabled' : '') + '>' + ic('search') + 'Check for Fleetguard cross</button>' : '') + '</div>' : '') + '</section>'; });
