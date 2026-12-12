@@ -845,7 +845,16 @@ jobs:
                   s.setLoadWithOverviewMode(true);
                   android.webkit.CookieManager.getInstance().setAcceptCookie(true);
                   android.webkit.CookieManager.getInstance().setAcceptThirdPartyCookies(pc, true);
-                  pc.setWebChromeClient(new WebChromeClient());
+                  pc.setWebChromeClient(new WebChromeClient() {
+                      // while the window is out of sight, a message the site shows ("Your session information is missing...") is answered OK and passed to the app, so a run does not sit behind it
+                      @Override
+                      public boolean onJsAlert(WebView v, String url, String message, android.webkit.JsResult r) {
+                          if (pcWrap != null && pcWrap.getVisibility() == View.VISIBLE) return false;
+                          r.confirm();
+                          web.evaluateJavascript("window.__pcSaid&&__pcSaid(" + JSONObject.quote(message == null ? "" : message) + ")", null);
+                          return true;
+                      }
+                  });
                   pc.setWebViewClient(new WebViewClient() {
                       @Override
                       public boolean shouldOverrideUrlLoading(WebView v, WebResourceRequest r) { String to = r.getUrl().toString(); return !(paccarHost(to) || (pcSis && "https".equals(r.getUrl().getScheme()))); }

@@ -149,7 +149,8 @@ Object.assign(ACT, {
     ECAT_BUSY = t.id; ECAT_STEP = ''; render(); toast('Asking ECAT for ' + serial + '…');
     const say = (m) => { ECAT_STEP = m; const e = $('ecat-step'); if (e) e.textContent = m; };
     try { const got = await ecatFetch(t, say, serial); ECAT_BUSY = ''; ECAT_STEP = ''; render(); ecatReview(t.id, parseEcat(got.text), 'ECAT, serial ' + got.serial); }
-    catch (e) { ECAT_BUSY = ''; ECAT_STEP = ''; render(); toast(String((e && e.message) || e)); } },
+    catch (e) { ECAT_BUSY = ''; ECAT_STEP = ''; render(); const m = String((e && e.message) || e); if (/^Stopped\.?$/.test(m)) toast('ECAT read stopped'); else ecatTraceSheet(m); } },
+  'ecat-trace-copy': () => { try { navigator.clipboard.writeText(ECAT_TRACE_TEXT); toast('Copied'); } catch (_) { toast('Could not copy on this device. Take a screenshot instead.'); } },
   'ecat-stop': () => { ECAT_STOP = true; toast('Stopping the ECAT read'); },
   'ecat-file': (el) => { closeSheet(); pickFiles('ecat', { truck: el.dataset.id }); },
   'ecat-paste': (el) => sheet('Paste the list from ECAT', '<label class="field"><span>The copied list</span><textarea name="text" style="min-height:40vh" placeholder="Part number, description, quantity on each line"></textarea></label>', { big: true, saveLabel: 'Read it', onSave: (v) => { if (!v.text.trim()) return 'Paste the list first'; ecatReview(el.dataset.id, parseEcat(v.text), 'what you pasted'); } }),
@@ -165,34 +166,51 @@ Object.assign(ACT, {
 function ecatReader(serial) {
   if (window !== window.top) return null;
   if (window.__ecatRun && window.__ecatRun.on) return 'busy';
-  const R = window.__ecatRun = { on: true, step: 'search', err: '', said: '', text: '', n: 0 };
+  const R = window.__ecatRun = { on: true, step: 'search', err: '', said: '', text: '', n: 0, log: [] };
+  const note = (m) => { R.log.push(String(m).slice(0, 300)); if (R.log.length > 40) R.log.shift(); };
   const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
   const waitFor = async (fn, ms) => { const t = Date.now(); while (Date.now() - t < ms) { let v = null; try { v = fn(); } catch (e) {} if (v) return v; await sleep(300); } return null; };
   const frames = (w, out) => { out.push(w); try { for (let i = 0; i < w.frames.length; i++) frames(w.frames[i], out); } catch (e) {} return out; };
-  const quiet = (w) => { try { w.alert = (m) => { R.said = String(m || '').slice(0, 200); }; w.confirm = () => false; w.print = () => {}; } catch (e) {} };
+  const quiet = (w) => { try { if (w.__crmQuiet) return; w.__crmQuiet = 1; w.alert = (m) => { R.said = String(m || '').slice(0, 200); note('ECAT said: ' + R.said); }; w.confirm = () => false; w.print = () => {}; } catch (e) {} };
+  const words = (w) => { try { const b = w.document.body; return b ? (b.innerText || b.textContent || '') : ''; } catch (e) { return ''; } };
+  const where = (w) => { try { return w.location.pathname.split('/').pop(); } catch (e) { return '?'; } };
   const digits = String(serial).replace(/\D/g, '').slice(-6);
+  const txt = (e) => String(e.textContent || '').replace(/\s+/g, ' ').trim();
+  // the print as the saved PDF lays it out: headings and notes at the left, a part as its number, a wide gap, the description and the quantity
+  const lay = (doc) => { const out = []; let n = 0; for (const k of Array.from(doc.body ? doc.body.children : [])) { const c = String(k.className || '');
+      if (c === 'BOM' || c === 'Remark') { const t = txt(k); if (t) out.push('     ' + t); }
+      else if (c === 'row') { const q = Array.from(k.children).map(txt); if (q[0]) { out.push('     ' + q[0] + ' '.repeat(Math.max(2, 24 - q[0].length)) + (q[1] || '') + (q[2] ? '  ' + q[2] : '')); n++; } } }
+    return { text: out.join('\n'), n, bom: doc.querySelectorAll('div.BOM').length }; };
   (async () => {
     try {
       frames(window, []).forEach(quiet);
       const d = await waitFor(() => { const x = window.frames.data && window.frames.data.document; return x && x.querySelector('[name=serial0]') ? x : null; }, 20000);
-      if (!d) { R.err = 'nosearch'; return; }
+      if (!d) { R.err = 'nosearch'; note('no search box; frames: ' + frames(window, []).map(where).join(', ')); return; }
       const box = d.querySelector('[name=serial0]'); box.value = serial;
       const btn = Array.from(d.querySelectorAll('input[type=button],button')).find((b) => /^search$/i.test(String(b.value || b.textContent || '').trim()));
       if (btn) btn.click(); else if (box.form.requestSubmit) box.form.requestSubmit(); else box.form.submit();
+      note('searched ' + serial + (btn ? ' with the Search button' : ' by the form'));
       R.step = 'chassis';
       // the chassis is open when one of ECAT's frames names it, and its parts list frame has loaded
-      const bt = await waitFor(() => { frames(window, []).forEach(quiet); if (R.said) return 'said'; const all = frames(window, []); const named = all.some((w) => { try { return new RegExp('Chassis:\\s*0*' + digits + '\\b').test(w.document.body.innerText); } catch (e) { return false; } });
-        const toc = all.find((w) => { try { return /BOMTOC/i.test(w.location.pathname); } catch (e) { return false; } }); return named && toc ? toc : null; }, 40000);
-      if (!bt || bt === 'said') { R.err = R.said ? 'said' : 'nochassis'; return; }
+      const bt = await waitFor(() => { frames(window, []).forEach(quiet); if (R.said) return 'said'; const all = frames(window, []); const named = all.some((w) => new RegExp('Chassis:\\s*0*' + digits + '\\b').test(words(w)));
+        const toc = all.find((w) => /BOMTOC/i.test(where(w))); return named && toc ? toc : null; }, 40000);
+      if (!bt || bt === 'said') { R.err = R.said ? 'said' : 'nochassis'; note('chassis not shown; frames: ' + frames(window, []).map((w) => where(w) + ' ' + words(w).replace(/\s+/g, ' ').slice(0, 60)).join(' | ')); return; }
+      note('chassis open');
       R.step = 'print';
-      const html = await (await bt.fetch(bt.location.pathname.replace(/[^/]*$/, '') + 'PrintChassis.asp', { credentials: 'include' })).text();
-      const doc = new DOMParser().parseFromString(html, 'text/html'), txt = (e) => String(e.textContent || '').replace(/\s+/g, ' ').trim(), out = [];
-      // the print as the saved PDF lays it out: headings and notes at the left, a part as its number, a wide gap, the description and the quantity
-      for (const k of Array.from(doc.body ? doc.body.children : [])) { const c = String(k.className || '');
-        if (c === 'BOM' || c === 'Remark') { const s = txt(k); if (s) out.push('     ' + s); }
-        else if (c === 'row') { const p = Array.from(k.children).map(txt); if (p[0]) { out.push('     ' + p[0] + ' '.repeat(Math.max(2, 24 - p[0].length)) + (p[1] || '') + (p[2] ? '  ' + p[2] : '')); R.n++; } } }
-      R.text = out.join('\n'); if (!R.n) R.err = 'empty';
-    } catch (e) { R.err = String((e && e.message) || e).slice(0, 200); } finally { R.on = false; }
+      const url = bt.location.pathname.replace(/[^/]*$/, '') + 'PrintChassis.asp';
+      // 1. the page as it comes from ECAT
+      const r = await bt.fetch(url, { credentials: 'include' }), html = await r.text(), doc = new DOMParser().parseFromString(html, 'text/html'); let got = lay(doc);
+      note('print page: ' + r.status + ', ' + html.length + ' characters, ' + got.bom + ' sections, ' + got.n + ' parts' + (got.n ? '' : '; it starts: ' + txt(doc.body || doc.documentElement).slice(0, 160)));
+      // 2. when the parts are put in by the page's own scripts: open it out of sight, where it cannot print or show messages, and read it once it settles
+      if (!got.n && bt.document.body) {
+        const f = bt.document.createElement('iframe'); f.setAttribute('sandbox', 'allow-same-origin allow-scripts'); f.style.cssText = 'position:absolute;left:-10000px;top:0;width:1000px;height:800px;border:0'; f.src = url; bt.document.body.appendChild(f);
+        let last = -1, same = 0; const t0 = Date.now();
+        while (Date.now() - t0 < 90000) { await sleep(1000); let n = -2; try { const fd = f.contentDocument; n = fd && fd.readyState === 'complete' ? fd.querySelectorAll('div.row, div.BOM').length : -2; } catch (e) { n = -3; } if (n > 0 && n === last) { if (++same >= 2) break; } else same = 0; last = n; }
+        try { got = lay(f.contentDocument); note('print page opened out of sight: ' + got.bom + ' sections, ' + got.n + ' parts' + (got.n ? '' : '; it shows: ' + txt(f.contentDocument.body || f.contentDocument.documentElement).slice(0, 160))); } catch (e) { note('print page out of sight could not be read: ' + e.message); }
+        try { f.remove(); } catch (e) {}
+      }
+      R.text = got.text; R.n = got.n; if (!R.n) R.err = 'empty';
+    } catch (e) { R.err = String((e && e.message) || e).slice(0, 200); note('stopped: ' + R.err); } finally { R.on = false; }
   })();
   return 'started';
 }
@@ -204,43 +222,76 @@ const ecatSerial = (t) => { const v = normPn(t.f.vin); return v.length === 17 ? 
 const pcWithin = (pr, ms) => Promise.race([pr, new Promise((res) => setTimeout(() => res(null), ms))]);
 let ECAT_STOP = false;
 async function pcEvalTop(js) { const r = await pcWithin(HOST.pc.eval(js), 20000); const a = (Array.isArray(r) ? r : [r]).filter((x) => x != null); return a.length ? a[0] : null; }
+// what the last ECAT run saw, step by step, to show when it does not work (addresses without their query, no logins, no codes)
+let ECAT_TRACE = [];
+const ecatNote = (m) => { ECAT_TRACE.push(new Date().toTimeString().slice(0, 8) + '  ' + String(m).slice(0, 400)); if (ECAT_TRACE.length > 80) ECAT_TRACE.shift(); };
+let ECAT_RESET = false;
+if (typeof window !== 'undefined') window.__pcSaid = (m) => { ecatNote('The PACCAR window said: ' + m); if (/session|logged back/i.test(m)) ECAT_RESET = true; };
+// PACCAR's code from Microsoft Authenticator: asked of you in the app, typed into PACCAR's page, never kept
+function ecatAskCode(again) {
+  return new Promise((res) => {
+    const o = { saveLabel: 'Send the code', onSave: (v) => { const c = String(v.code || '').replace(/\D/g, ''); if (c.length < 6) return 'Type the 6-digit code from Microsoft Authenticator'; closeSheet(); res(c); } };
+    sheet('Code for PACCAR', '<div class="muted">' + (again ? 'PACCAR did not take that code. ' : '') + 'PACCAR wants a code from Microsoft Authenticator. Open Authenticator and type the 6-digit code for PACCAR here.</div>' + field({ k: 'code', label: 'Code', ph: '123456' }), o);
+    setTimeout(() => { const i = document.querySelector('#sheet [name=code]'); if (i) { i.setAttribute('inputmode', 'numeric'); i.setAttribute('autocomplete', 'one-time-code'); try { i.focus(); } catch (_) {} } }, 50);
+    const watch = setInterval(() => { if (SHEET !== o || ECAT_STOP) { clearInterval(watch); res(null); } }, 400);
+  });
+}
 async function ecatFetch(t, say, asked) {
   const pc = HOST && HOST.pc; if (!pc) throw new Error('Getting the list straight from ECAT works in the installed phone and PC apps. Here, save the Chassis Print as a PDF and add that.');
   const serial = normPn(asked || '') || ecatSerial(t); if (!serial) throw new Error('This truck needs its VIN, or the last 8 of it, before ECAT can be asked.');
-  ECAT_STOP = false;
-  const nap = (ms) => new Promise((r) => setTimeout(r, ms)), t0 = Date.now(), creds = await paccarCreds(); let shown = false, started = false, onEcat = 0, p = null, loginAt = 0;
+  ECAT_STOP = false; ECAT_RESET = false; ECAT_TRACE = []; ecatNote('Get from ECAT for serial ' + serial);
+  const nap = (ms) => new Promise((r) => setTimeout(r, ms)), t0 = Date.now(), creds = await paccarCreds(); let shown = false, p = null, loginAt = 0, chose = 0, codes = 0, codeAt = 0, lastSt = '';
+  const show = (m) => { if (!shown) { pc.show(true); shown = true; } say(m); ecatNote('Window shown: ' + m); };
+  ecatNote(creds ? 'Login to use: ' + (creds.from || 'the PACCAR login saved on this device') : 'No PACCAR login saved');
   if (creds && pc.creds) pc.creds(creds.user, creds.pass);
-  await pc.load(ecatHome());
   try {
-    while (!started) {
-      if (Date.now() - t0 > 6 * 60000) throw new Error(shown ? 'ECAT was not signed in within a few minutes. Press Get from ECAT again when you are ready.' : 'ECAT did not open. Check the connection.');
-      if (ECAT_STOP) throw new Error('Stopped.');
-      await nap(1500); const info = (await pcWithin(pc.info(), 15000)) || { loading: true, url: '' }; if (info.loading) continue;
-      const host = (() => { try { return new URL(info.url).hostname.toLowerCase(); } catch (_) { return ''; } })();
-      const st = host === 'ecat.lob.paccar.net' ? await pcEvalTop("(function(){if(window!==window.top)return null;try{var d=window.frames.data&&window.frames.data.document;if(d&&d.querySelector('[name=serial0]'))return 'search';}catch(e){}return 'wait';})()") : 'away';
-      if (st === 'search') { const r = await pcEvalTop('(' + ecatReader.toString() + ')(' + JSON.stringify(serial) + ')'); if (r === 'started' || r === 'busy') { started = true; if (shown) { pc.show(false); shown = false; } } continue; }
-      if (!onEcat) onEcat = Date.now();
-      // PACCAR's sign-in page: typed in once with the PACCAR PORTAL login from the Logins page, never again in the same run, so a wrong password cannot lock the account
-      if (!shown) { const login = (await pcIn(PCX.STATE)).some((x) => x && x.login);
-        if (login && creds && !loginAt) { say('Signing in to PACCAR with ' + (creds.from ? 'the ' + creds.from + ' login' : 'the saved login')); await pcIn(PCX.LOGIN, [creds.user, creds.pass]); loginAt = Date.now(); onEcat = Date.now(); continue; }
-        if (login && loginAt && Date.now() - loginAt > 15000) { pc.show(true); shown = true; say('PACCAR did not take the ' + (creds.from || 'saved') + ' login. Sign in in the window that opened, and check the login on the Logins page. The app carries on by itself once ECAT is open.'); continue; }
-        if (login && !creds) { pc.show(true); shown = true; say('Sign in to PACCAR in the window that opened. A login named PACCAR PORTAL on the Logins page lets the app sign in by itself.'); continue; }
-        if (loginAt && Date.now() - loginAt < 20000) continue; }
-      if (!shown && Date.now() - onEcat > (st === 'away' ? 8000 : 20000)) { pc.show(true); shown = true; say('Sign in to PACCAR in the window that opened. The app carries on by itself once ECAT is open.'); }
+    for (let attempt = 1; ; attempt++) {
+      await pc.load(ecatHome()); ecatNote('Opened ECAT' + (attempt > 1 ? ' again' : ''));
+      let started = false, onEcat = 0;
+      while (!started) {
+        if (Date.now() - t0 > 8 * 60000) throw new Error(shown ? 'ECAT was not open within a few minutes. Press Get from ECAT again when you are ready.' : 'ECAT did not open. Check the connection.');
+        if (ECAT_STOP) throw new Error('Stopped.');
+        await nap(1500); const info = (await pcWithin(pc.info(), 15000)) || { loading: true, url: '' }; if (info.loading) continue;
+        const where = (() => { try { const u = new URL(info.url); return u.hostname.toLowerCase() + u.pathname; } catch (_) { return ''; } })(), host = where.split('/')[0];
+        const st = host === 'ecat.lob.paccar.net' ? await pcEvalTop("(function(){if(window!==window.top)return null;try{var d=window.frames.data&&window.frames.data.document;if(d&&d.querySelector('[name=serial0]'))return 'search';}catch(e){}return 'wait';})()") : 'away';
+        if (st + where !== lastSt) { lastSt = st + where; ecatNote('Window at ' + where + ' (' + (st === 'search' ? 'ECAT search page' : st === 'wait' ? 'ECAT, not ready' : 'not ECAT') + ')'); }
+        if (st === 'search') { const r = await pcEvalTop('(' + ecatReader.toString() + ')(' + JSON.stringify(serial) + ')'); if (r === 'started' || r === 'busy') { started = true; ecatNote('Reading started'); if (shown) { pc.show(false); shown = false; } } continue; }
+        if (!onEcat) onEcat = Date.now();
+        if (shown) continue;
+        // PACCAR's sign-in, then its second step: the authenticator app is chosen, and its code asked of you here
+        const mfa = (await pcIn(PCX.MFA)).find(Boolean) || '', login = !mfa && (await pcIn(PCX.STATE)).some((x) => x && x.login);
+        if (mfa === 'choose') { if (chose < 2) { chose++; ecatNote('Chose Authenticator App'); say('Choosing the authenticator app for PACCAR'); await pcIn(PCX.MFA_CHOOSE); onEcat = Date.now(); } else show('Choose Authenticator App in the window that opened. The app carries on by itself after.'); continue; }
+        if (mfa === 'code') { if (codeAt && Date.now() - codeAt < 12000) continue; if (codes < 2) { say('Waiting for your code from Microsoft Authenticator'); ecatNote('Asked you for the code'); const code = await ecatAskCode(codes > 0); if (!code) throw new Error('Stopped.'); codes++; codeAt = Date.now(); say('Sending the code to PACCAR'); ecatNote('Typed the code in'); await pcIn(PCX.MFA_CODE, [code]); onEcat = Date.now(); } else show('PACCAR did not take the codes. Finish signing in in the window that opened. The app carries on by itself after.'); continue; }
+        // typed in once with the PACCAR PORTAL login from the Logins page, never again in the same run, so a wrong password cannot lock the account
+        if (login && creds && !loginAt) { say('Signing in to PACCAR with ' + (creds.from ? 'the ' + creds.from + ' login' : 'the saved login')); ecatNote('Typed the login in'); await pcIn(PCX.LOGIN, [creds.user, creds.pass]); loginAt = Date.now(); onEcat = Date.now(); continue; }
+        if (login && loginAt && Date.now() - loginAt > 15000) { show('PACCAR did not take the ' + (creds.from || 'saved') + ' login. Sign in in the window that opened, and check the login on the Logins page. The app carries on by itself once ECAT is open.'); continue; }
+        if (login && !creds) { show('Sign in to PACCAR in the window that opened. A login named PACCAR PORTAL on the Logins page lets the app sign in by itself.'); continue; }
+        if (Date.now() - onEcat > (st === 'away' ? 20000 : 30000)) show('Sign in to PACCAR in the window that opened. The app carries on by itself once ECAT is open.');
+      }
+      while (true) {
+        if (ECAT_STOP) throw new Error('Stopped.');
+        await nap(1500); say(p && p.step === 'print' ? 'Reading the Chassis Print' : 'Opening ' + serial + ' in ECAT');
+        const j = await pcEvalTop('(function(){if(window!==window.top)return null;var R=window.__ecatRun;return R?JSON.stringify({on:R.on,step:R.step,err:R.err,said:R.said,n:R.n,len:R.text.length,log:R.log}):""})()');
+        try { p = JSON.parse(j || 'null'); } catch (_) { p = null; }
+        if (!p) { if (Date.now() - t0 > 8 * 60000) throw new Error('Lost track of the ECAT page.'); continue; }
+        if (!p.on) break;
+      }
+      for (const l of p.log || []) ecatNote('ECAT page: ' + l);
+      // "Your session information is missing. You will be logged back into ECAT": ECAT starts itself over, so the app does too, once
+      if (attempt < 2 && ((p.err === 'said' && /session|logged back|log ?in/i.test(p.said || '')) || p.err === 'empty' || (p.err === 'nochassis' && ECAT_RESET))) { ecatNote('ECAT ' + (p.err === 'empty' ? 'gave an empty print' : 'started its session over') + '; trying once more'); ECAT_RESET = false; continue; }
+      if (p.err) throw new Error(p.err === 'said' ? 'ECAT said: ' + p.said : p.err === 'nochassis' ? 'ECAT did not open serial ' + serial + '. Check the VIN on this truck.' : p.err === 'empty' ? 'ECAT\'s Chassis Print for ' + serial + ' came back without parts.' : p.err === 'nosearch' ? 'ECAT\'s search page did not open.' : 'ECAT: ' + p.err);
+      let text = ''; for (let i = 0; i < p.len; i += 60000) text += (await pcEvalTop('(function(){if(window!==window.top)return null;return window.__ecatRun.text.slice(' + i + ',' + (i + 60000) + ')})()')) || '';
+      ecatNote('Read ' + p.n + ' parts'); return { text, n: p.n, serial };
     }
-    while (true) {
-      if (ECAT_STOP) throw new Error('Stopped.');
-      await nap(1500); say(p && p.step === 'print' ? 'Reading the Chassis Print' : 'Opening ' + serial + ' in ECAT');
-      const j = await pcEvalTop('(function(){if(window!==window.top)return null;var R=window.__ecatRun;return R?JSON.stringify({on:R.on,step:R.step,err:R.err,said:R.said,n:R.n,len:R.text.length}):""})()');
-      try { p = JSON.parse(j || 'null'); } catch (_) { p = null; }
-      if (!p) { if (Date.now() - t0 > 4 * 60000) throw new Error('Lost track of the ECAT page.'); continue; }
-      if (!p.on) break;
-    }
-    if (p.err) throw new Error(p.err === 'said' ? 'ECAT said: ' + p.said : p.err === 'nochassis' ? 'ECAT did not open serial ' + serial + '. Check the VIN on this truck.' : p.err === 'empty' ? 'ECAT\'s Chassis Print for ' + serial + ' had no parts in it.' : p.err === 'nosearch' ? 'ECAT\'s search page did not open.' : 'ECAT: ' + p.err);
-    let text = ''; for (let i = 0; i < p.len; i += 60000) text += (await pcEvalTop('(function(){if(window!==window.top)return null;return window.__ecatRun.text.slice(' + i + ',' + (i + 60000) + ')})()')) || '';
-    return { text, n: p.n, serial };
-  } finally { if (shown) { try { pc.show(false); } catch (_) {} } }
+  } catch (e) { ecatNote('Stopped: ' + ((e && e.message) || e)); throw e; } finally { if (shown) { try { pc.show(false); } catch (_) {} } }
 }
+// shown when Get from ECAT does not work: what it saw, to copy or screenshot
+function ecatTraceSheet(msg) {
+  const text = 'Get from ECAT, build ' + (typeof BUILD_NO !== 'undefined' ? BUILD_NO : '?') + '\n' + msg + '\n\n' + ECAT_TRACE.join('\n');
+  sheet('Get from ECAT stopped', '<div class="banner">' + esc(msg) + '</div><div class="muted small">What the app saw in the PACCAR window, step by step. Copy it or take a screenshot to show what happened. No passwords or codes are in it.</div><pre class="small" style="white-space:pre-wrap;word-break:break-word;user-select:text">' + esc(ECAT_TRACE.join('\n')) + '</pre><div class="row-btns"><button class="btn" data-a="ecat-trace-copy">Copy</button></div>');
+  ECAT_TRACE_TEXT = text;
+}
+let ECAT_TRACE_TEXT = '';
 // on the truck: its parts as looked up in ECAT. They stay on the truck; a part joins your parts list only with its own button.
 // A long list opens as its sections (like ECAT's own index): tap one to see its parts. Searching looks through all of them.
 const B_FOLD = { id: '', open: new Set() }, B_PICK = { id: '', pns: [] };

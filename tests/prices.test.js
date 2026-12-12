@@ -320,6 +320,24 @@ const secondBlock = (async () => {
           if (/return 'search'/.test(js)) return ['search']; if (/^\(function ecatReader/.test(js)) return ['started']; if (/len:R\.text\.length/.test(js)) { n2++; return [JSON.stringify({ on: n2 < 2, step: 'print', err: '', said: '', n: 6, len: 10 })]; } const m = js.match(/slice\((\d+),(\d+)\)/); if (m) return ['0123456789'.slice(+m[1], +m[2])]; return [null]; } });
       const r2 = await X.__eval('ecatFetch')({ f: { vin: '1XKDDB0X87J173210' } }, () => {});
       assert.equal(r2.text, '0123456789'); assert.deepEqual(typed.filter((x) => /^typed|^auth/.test(x)), ['auth kw-rep', 'typed kw-rep/pw-1']); assert.ok(!typed.includes('show true'), typed.join(' | ')); D.del(lg.id); }
+    // PACCAR's second step: Authenticator App is chosen, the code asked of you and typed in; ECAT then resets its session once and the read starts over
+    { const D = X.__eval('DB'), lg = D.put('login', null, { name: 'PACCAR PORTAL', username: 'kw-rep', password: 'pw-1' }), did = []; let stage = 'login', url3 = 'https://fs.paccar.com/adfs/ls', n3 = 0, reads = 0, asked = 0;
+      const realAsk = X.__eval('ecatAskCode'); X.__eval('(f) => { ecatAskCode = f; }')(async (again) => { asked++; did.push('asked' + (again ? ' again' : '')); return '123456'; });
+      X.__eval('(h) => { HOST = { pc: h }; }')({ load: async () => { did.push('load'); return true; }, creds: () => {}, info: async () => ({ open: true, loading: false, url: url3 }), show: (on) => did.push('show ' + on),
+        eval: async (js) => {
+          if (/function \(code\)/.test(js)) { did.push('code ' + (js.match(/\)\("(\d+)"\)/) || [])[1]); stage = 'ecat'; url3 = 'https://ecat.lob.paccar.net/webecat/kw/webecat.cfm'; return [true]; }
+          if (/authenticator app\/i/.test(js)) { did.push('chose'); stage = 'code'; return [true]; }
+          if (/choose an authentication method/.test(js)) return [stage === 'choose' ? 'choose' : stage === 'code' ? 'code' : null];
+          if (/function \(user, pass\)/.test(js)) { did.push('typed login'); stage = 'choose'; return [true]; }
+          if (/PRICE AND AVAILABILITY INQUIRY/.test(js) && /login:/.test(js)) return [{ login: stage === 'login', inquiry: false, note: false, text: '' }];
+          if (/return 'search'/.test(js)) return [stage === 'ecat' ? 'search' : 'wait']; if (/^\(function ecatReader/.test(js)) { reads++; n3 = 0; return ['started']; }
+          if (/len:R\.text\.length/.test(js)) { n3++; if (reads === 1) return [JSON.stringify({ on: n3 < 2, step: 'chassis', err: n3 < 2 ? '' : 'said', said: 'Your session information is missing. You will be logged back into ECAT.1', n: 0, len: 0, log: ['searched 7J173210'] })]; return [JSON.stringify({ on: n3 < 2, step: 'print', err: '', said: '', n: 6, len: 10, log: ['print page: 200, 5000 characters, 3 sections, 6 parts'] })]; }
+          const m = js.match(/slice\((\d+),(\d+)\)/); if (m) return ['0123456789'.slice(+m[1], +m[2])]; return [null]; } });
+      const r3 = await X.__eval('ecatFetch')({ f: { vin: '1XKDDB0X87J173210' } }, () => {});
+      assert.equal(r3.text, '0123456789'); assert.equal(reads, 2, 'started over once after ECAT reset its session');
+      assert.deepEqual(did.filter((x) => /typed|chose|asked|code/.test(x)), ['typed login', 'chose', 'asked', 'code 123456']); assert.ok(!did.includes('show true'), did.join(' | '));
+      const tr = X.__eval('ECAT_TRACE').join('\n'); assert.match(tr, /Chose Authenticator App/); assert.match(tr, /Typed the code in/); assert.match(tr, /started its session over/); assert.match(tr, /ECAT page: print page: 200/); assert.ok(!/123456|pw-1/.test(tr), 'no code or password in the trace');
+      X.__eval('(f) => { ecatAskCode = f; }')(realAsk); D.del(lg.id); }
     X.__eval('HOST = null'); X.__eval('(f) => { setTimeout = f; }')(global.setTimeout); ok('ECAT in one press: the truck\'s serial is searched and its Chassis Print read and sorted by system'); }
   { const cf = X.__eval('cumminsFetch'); X.__eval("HOST = { cummins: async (n) => ({ status: 200, text: n === '70000001' ? JSON.stringify({ status: 200, esn: n, model: 'ISX15 CM2350 X101', cpl: '4587', built: '2016-12-19 00:00:00.0', opts: [{ no: 'BB1922-11', name: 'Cylinder Block', parts: [['3093932', 'Hexagon Flange Head Cap Screw'], ['3678555', 'Main Bearing']] }, { no: 'AP8143-00', name: 'Agency Approval', parts: [] }] }) : n === '70000002' ? JSON.stringify({ status: 403 }) : JSON.stringify({ status: 404 }) }) }");
     const got = await (cf('7000-0001')); assert.deepEqual([got.opts.length, got.parts.length, got.model, got.cpl, got.built], [2, 2, 'ISX15 CM2350 X101', '4587', '2016-12-19']); assert.deepEqual(got.parts[1], { pn: '3678555', desc: 'Main Bearing', ref: '', opt: 'BB1922-11' });
