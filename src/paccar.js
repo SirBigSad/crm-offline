@@ -124,7 +124,7 @@ async function paccarDrive(pn, creds) {
 async function paccarOne(pn) { const r = await paccarDrive(pn, await paccarLogin()); if (!r || !r.ok) return { err: (r && r.step) || 'PACCAR did not answer.' }; const got = paccarTake(r.text); if (!got) return { err: 'PACCAR answered, but not with a page the app can read.' }; if (r.note) paccarTake(r.note); return { part: DB.get(got.part.id) }; }
 let _pcFor = '';
 async function paccarAuto(pn) {
-  if (_pcRunning) return toast('A PACCAR lookup is already running'); _pcRunning = true; _pcFor = normPn(pn); PC_ERR = null; if (typeof renderDetail === 'function') renderDetail(); toast('Asking PACCAR for ' + pn + '\u2026');
+  if (_pcRunning) return toast('A PACCAR lookup is already running'); if (typeof ECAT_BUSY !== 'undefined' && ECAT_BUSY) return toast('ECAT is using the PACCAR window. Try again in a moment.'); _pcRunning = true; _pcFor = normPn(pn); PC_ERR = null; if (typeof renderDetail === 'function') renderDetail(); toast('Asking PACCAR for ' + pn + '\u2026');
   try {
     const a = await paccarOne(pn); if (a.err) { PC_ERR = { k: normPn(pn), msg: a.err }; return toast('PACCAR: ' + a.err); }
     const use = a.part.f.pc && a.part.f.pc.use; let b = null; if (use) { toast(pn + ' says use ' + use + '. Asking PACCAR for that\u2026'); b = await paccarOne(use); }
@@ -171,7 +171,7 @@ function paccarQueue(scope) {
 }
 async function paccarToday() { const d = (await DISK.kvGet('paccarDay')) || {}; return d.day === today() ? num(d.n) : 0; }
 async function paccarRun(scope, cap) {
-  if (_pcRunning || PCRUN.on) return toast('A PACCAR lookup is already running');
+  if (_pcRunning || PCRUN.on) return toast('A PACCAR lookup is already running'); if (typeof ECAT_BUSY !== 'undefined' && ECAT_BUSY) return toast('ECAT is using the PACCAR window. Try again in a moment.');
   const used = await paccarToday(), room = Math.max(0, cap - used), list = paccarQueue(scope).slice(0, room);
   if (!room) return toast('Today\'s limit of ' + cap + ' PACCAR lookups is used up. It carries on tomorrow.'); if (!list.length) return toast('Every part in that group has a PACCAR reading from the last 30 days');
   _pcRunning = true; Object.assign(PCRUN, { on: true, done: 0, total: list.length, stop: false, err: '', hit: 0, miss: 0, t0: Date.now(), now: '' }); let bad = 0, n = used;
