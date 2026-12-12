@@ -274,14 +274,15 @@ const ecatNote = (m) => { ECAT_TRACE.push(new Date().toTimeString().slice(0, 8) 
 let ECAT_RESET = false;
 if (typeof window !== 'undefined') window.__pcSaid = (m) => { ecatNote('The PACCAR window said: ' + m); if (/session|logged back/i.test(m)) ECAT_RESET = true; };
 // PACCAR's code from Microsoft Authenticator: asked of you in the app, typed into PACCAR's page, never kept
-function ecatAskCode(again) {
+function askSiteCode(title, text, stopped) {
   return new Promise((res) => {
-    const o = { saveLabel: 'Send the code', onSave: (v) => { const c = String(v.code || '').replace(/\D/g, ''); if (c.length < 6) return 'Type the 6-digit code from Microsoft Authenticator'; closeSheet(); res(c); } };
-    sheet('Code for PACCAR', '<div class="muted">' + (again ? 'PACCAR did not take that code. ' : '') + 'PACCAR wants a code from Microsoft Authenticator. Open Authenticator and type the 6-digit code for PACCAR here.</div>' + field({ k: 'code', label: 'Code', ph: '123456' }), o);
+    const o = { saveLabel: 'Send the code', onSave: (v) => { const c = String(v.code || '').replace(/\s/g, ''); if (c.length < 4) return 'Type the code'; closeSheet(); res(c); } };
+    sheet(title, '<div class="muted">' + esc(text) + '</div>' + field({ k: 'code', label: 'Code', ph: '123456' }), o);
     setTimeout(() => { const i = document.querySelector('#sheet [name=code]'); if (i) { i.setAttribute('inputmode', 'numeric'); i.setAttribute('autocomplete', 'one-time-code'); try { i.focus(); } catch (_) {} } }, 50);
-    const watch = setInterval(() => { if (SHEET !== o || ECAT_STOP) { clearInterval(watch); res(null); } }, 400);
+    const watch = setInterval(() => { if (SHEET !== o || stopped()) { clearInterval(watch); res(null); } }, 400);
   });
 }
+function ecatAskCode(again) { return askSiteCode('Code for PACCAR', (again ? 'PACCAR did not take that code. ' : '') + 'PACCAR wants a code from Microsoft Authenticator. Open Authenticator and type the 6-digit code for PACCAR here.', () => ECAT_STOP); }
 async function ecatFetch(t, say, asked) {
   const pc = HOST && HOST.pc; if (!pc) throw new Error('Getting the list straight from ECAT works in the installed phone and PC apps. Here, save the Chassis Print as a PDF and add that.');
   const serial = normPn(asked || '') || ecatSerial(t); if (!serial) throw new Error('This truck needs its VIN, or the last 8 of it, before ECAT can be asked.');
@@ -641,10 +642,20 @@ function sisFiled(groups) {
     for (const r of g.rows || []) { const pn = String((r && r[1]) || '').trim(), desc = String(r[2] || '').trim(); if (pn && desc && pn !== g.pn) parts.push(Object.assign({ pn, desc, ref: String(r[0] || ''), opt: g.pn }, +r[4] ? { qty: +r[4] } : {}, r[3] ? { dim: String(r[3]) } : {})); } }
   return { opts, parts };
 }
+// the CAT login on the Logins page: one named CAT SIS, SIS, CAT or Caterpillar (never a PACCAR or ECAT one)
+function catLogin() { const all = DB.all('login').filter((l) => l.f.username && l.f.password && !/paccar|ecat/i.test(l.f.name || '')); for (const re of [/\bcat\s*sis\b/i, /\bsis\b/i, /\bcat\b/i, /caterpillar/i]) { const l = all.find((x) => re.test(x.f.name || '')); if (l) return { user: String(l.f.username), pass: String(l.f.password), from: l.f.name }; } return null; }
+// CAT's sign-in pages: which step is showing, the login typed in, a code typed in; each one does nothing off CAT's own https pages
+const CATX = {
+  STATE: function () { if (location.protocol !== 'https:' || !/(^|\.)cat\.com$/i.test(location.hostname)) return null; const ins = [...document.querySelectorAll('input')].filter(vis), pw = ins.find((e) => e.type === 'password'); const un = ins.find((e) => /^(email|text|)$/i.test(e.getAttribute('type') || '') && /user|login|e-?mail|signin|logon|identifier|account/i.test((e.name || '') + ' ' + (e.id || '') + ' ' + (e.getAttribute('autocomplete') || '') + ' ' + (e.placeholder || '') + ' ' + (e.getAttribute('aria-label') || ''))); if (pw) return 'password'; if (un) return 'user'; const t = document.body ? document.body.innerText : ''; return codeBox() && /verification code|one-time|security code|authenticator|enter (the|your) code|passcode/i.test(t) ? 'code' : 'other'; },
+  FILL: function (user, pass) { if (location.protocol !== 'https:' || !/(^|\.)cat\.com$/i.test(location.hostname)) return false; const ins = [...document.querySelectorAll('input')].filter(vis), pw = ins.find((e) => e.type === 'password'); const un = ins.find((e) => /^(email|text|)$/i.test(e.getAttribute('type') || '') && /user|login|e-?mail|signin|logon|identifier|account/i.test((e.name || '') + ' ' + (e.id || '') + ' ' + (e.getAttribute('autocomplete') || '') + ' ' + (e.placeholder || '') + ' ' + (e.getAttribute('aria-label') || ''))); if (un) setv(un, user); if (pw) setv(pw, pass); if (!un && !pw) return false; const form = (pw || un).form || document; const isGo = (b) => /^(sign ?in|log ?in|next|continue|submit)$/i.test((b.innerText || b.value || '').trim()); const go = form.querySelector('#next, button[type=submit], input[type=submit]') || [...form.querySelectorAll('button, input[type=button], a, [role=button]')].filter(vis).find(isGo) || [...document.querySelectorAll('button, input[type=submit], input[type=button], [role=button]')].filter(vis).find(isGo); setTimeout(() => { if (go) go.click(); else if ((pw || un).form) { const f = (pw || un).form; if (f.requestSubmit) f.requestSubmit(); else f.submit(); } }, 300); return pw ? 'password' : 'user'; },
+  CODE: function (code) { if (location.protocol !== 'https:' || !/(^|\.)cat\.com$/i.test(location.hostname)) return false; const box = codeBox(); if (!box) return false; box.focus(); setv(box, code); const go = [...document.querySelectorAll('button, input[type=submit], input[type=button], a, [role=button]')].filter(vis).find((b) => /^(verify|verify code|submit|continue|next|sign ?in)$/i.test((b.innerText || b.value || '').trim())); setTimeout(() => { if (go) go.click(); else if (box.form) { if (box.form.requestSubmit) box.form.requestSubmit(); else box.form.submit(); } }, 300); return true; },
+};
+async function sisIn(fn, args) { return sisEval('(() => { ' + PCX_SET + ' return (' + fn.toString() + ')(' + (args || []).map((a) => JSON.stringify(a)).join(',') + '); })()'); }
 async function sisFetch(esn, say) {
   const s = HOST && HOST.sis; if (!s) throw new Error('Getting the list straight from CAT SIS works in the installed phone and PC apps. Here, open SIS and paste a group instead.');
   const n = String(esn || '').toUpperCase().replace(/[^A-Z0-9]/g, ''); if (!/^[A-Z0-9]{3}\d{3,}$/.test(n)) throw new Error('"' + esn + '" does not look like a CAT serial number (three letters or digits, then numbers).');
-  const nap = (ms) => new Promise((r) => setTimeout(r, ms)), t0 = Date.now(); let shown = false, started = false, lastLoad = Date.now(), onDetail = 0, p = null;
+  const nap = (ms) => new Promise((r) => setTimeout(r, ms)), t0 = Date.now(); let shown = false, started = false, lastLoad = Date.now(), onDetail = 0, p = null, authAt = 0, codes = 0, codeAt = 0;
+  const creds = catLogin(), typed = new Set(), show = (m) => { if (!shown) { s.show(true); shown = true; } say(m); };
   SIS_STOP = false; await s.load(SIS_DETAIL(n));
   try {
     // 1. wait for this engine's parts tree; if CAT wants a sign-in, show the window and wait for it
@@ -652,7 +663,22 @@ async function sisFetch(esn, say) {
       if (SIS_STOP) throw new Error('Stopped.');
       if (Date.now() - t0 > 6 * 60000) throw new Error(shown ? 'SIS was not signed in within a few minutes. Press Get from SIS again when you are ready.' : 'SIS did not open this engine. Check the serial number and the connection.');
       await nap(1500); const info = await s.info(); if (info.loading) continue;
-      if (sisHostOf(info.url) !== 'sis2.cat.com') { if (!shown && Date.now() - lastLoad > 4000) { s.show(true); shown = true; say('Sign in to CAT in the window that opened. The app carries on by itself once you are in.'); } continue; }
+      if (sisHostOf(info.url) !== 'sis2.cat.com') {
+        if (shown) continue;
+        // CAT's sign-in: the CAT login from the Logins page is typed in, each step once per run, so a wrong password cannot lock the account
+        const st = /(^|\.)cat\.com$/.test(sisHostOf(info.url)) ? await sisIn(CATX.STATE) : null;
+        if (st === 'user' || st === 'password') {
+          if (!creds) { show('Sign in to CAT in the window that opened. A login named CAT on the Logins page lets the app sign in by itself.'); continue; }
+          if (!typed.has(st)) { typed.add(st); say('Signing in to CAT with the ' + creds.from + ' login'); await sisIn(CATX.FILL, [creds.user, creds.pass]); authAt = Date.now(); lastLoad = Date.now(); continue; }
+          if (Date.now() - authAt > 15000) show('CAT did not take the ' + creds.from + ' login. Sign in in the window that opened, and check that login on the Logins page. The app carries on by itself once you are in.');
+          continue; }
+        if (st === 'code') {
+          if (codeAt && Date.now() - codeAt < 12000) continue;
+          if (codes < 2) { say('Waiting for your code for CAT'); const code = await askSiteCode('Code for CAT', (codes ? 'CAT did not take that code. ' : '') + 'CAT wants a verification code to sign in. Type the code CAT sent you, or the one from your authenticator app.', () => SIS_STOP); if (!code) throw new Error('Stopped.'); codes++; codeAt = Date.now(); say('Sending the code to CAT'); await sisIn(CATX.CODE, [code]); lastLoad = Date.now(); }
+          else show('CAT did not take the codes. Finish signing in in the window that opened. The app carries on by itself after.');
+          continue; }
+        if (Date.now() - lastLoad > (st ? 20000 : 4000)) show('Sign in to CAT in the window that opened. The app carries on by itself once you are in.');
+        continue; }
       const st = await sisEval("(function(){if(document.querySelector('nav [role=tree] [role=treeitem]'))return 'tree';return location.hash.indexOf('detail')>=0&&location.hash.indexOf(" + JSON.stringify(n) + ")>=0?'detail':'other';})()");
       if (st === 'tree') { const r = await sisEval('(' + sisWalker.toString() + ')(' + JSON.stringify(n) + ')'); if (r === 'started' || r === 'busy') { started = true; if (shown) { s.show(false); shown = false; } } continue; }
       if (st === 'other') { onDetail = 0; if (Date.now() - lastLoad > 8000) { await s.load(SIS_DETAIL(n)); lastLoad = Date.now(); } continue; }
@@ -704,7 +730,7 @@ SECTIONS.truck.splice(1, 0, (t) => {
   const opts = t.f.engOpts || [], parts = t.f.engParts || [], mk = engineMaker(t.f.engine, t.f.esn), cat = mk === 'cat'; if (!opts.length && !parts.length && !String(t.f.esn || '').trim() && !mk) return '';
   return '<section class="col" style="gap:8px"><div class="bar"><h2 class="grow">Engine parts <span class="muted">' + parts.length + '</span></h2>' + (ENG_BUSY.has(t.id) ? '<span class="muted small" id="eng-step">' + esc(ENG_STEP || (cat ? 'Asking CAT SIS…' : 'Asking Cummins…')) + '</span>' + (cat ? '<button class="btn sm quiet" data-a="eng-stop">Stop</button>' : '') : (cat && HOST && HOST.sis && String(t.f.esn || '').trim() ? '<button class="btn sm go" data-a="eng-get" data-id="' + t.id + '">' + ic('sync') + (parts.length ? 'Get again' : 'Get from SIS') + '</button>' : '') + (cat && String(t.f.esn || '').trim() ? '<button class="btn sm" data-a="engine-go" data-id="' + t.id + '" data-maker="cat">' + ic('next') + 'Open SIS</button>' : '') + (!cat && HOST && HOST.cummins && String(t.f.esn || '').replace(/\D/g, '').length >= 5 ? '<button class="btn sm go" data-a="eng-get" data-id="' + t.id + '">' + ic('sync') + (parts.length ? 'Get again' : 'Get from Cummins') + '</button>' : '') + '<button class="btn sm" data-a="eng-add" data-id="' + t.id + '">' + ic('plus') + 'Paste</button>') + '</div>' +
     (t.f.engModel || t.f.engCpl ? '<div class="muted small">' + esc([t.f.engModel, t.f.engCpl ? 'CPL ' + t.f.engCpl : '', t.f.engBuilt ? 'built ' + t.f.engBuilt : ''].filter(Boolean).join('  •  ')) + '</div>' : '') +
-    (!opts.length && !parts.length ? '<div class="muted small">' + (cat ? (HOST && HOST.sis ? 'Get from SIS opens this engine in CAT SIS, in a window of the app\'s own, and reads every group on it into this truck. The first time, sign in to CAT in that window. It takes a few minutes; you can keep working.' : 'Open SIS on this serial, open a group (Camshaft GP, Water Pump GP and so on), select all and copy, then press Paste. Each group and its part numbers are kept on this truck.') : HOST && HOST.cummins ? 'Get from Cummins asks the Cummins parts site for this engine serial and keeps every option and part number on this truck.' : 'Look the engine up on the Cummins parts site by its serial number, copy the page and paste it here. The option list and each option\'s parts are kept on this truck.') + '</div>' :
+    (!opts.length && !parts.length ? '<div class="muted small">' + (cat ? (HOST && HOST.sis ? 'Get from SIS opens this engine in CAT SIS, in a window of the app\'s own, and reads every group on it into this truck. ' + (catLogin() ? 'It signs in to CAT by itself with the ' + esc(catLogin().from) + ' login from the Logins page.' : 'Save your CAT login on the Logins page, named CAT, and it signs in by itself; otherwise sign in to CAT in that window the first time.') + ' It takes a few minutes; you can keep working.' : 'Open SIS on this serial, open a group (Camshaft GP, Water Pump GP and so on), select all and copy, then press Paste. Each group and its part numbers are kept on this truck.') : HOST && HOST.cummins ? 'Get from Cummins asks the Cummins parts site for this engine serial and keeps every option and part number on this truck.' : 'Look the engine up on the Cummins parts site by its serial number, copy the page and paste it here. The option list and each option\'s parts are kept on this truck.') + '</div>' :
       '<input class="inp" data-i="eq" id="eq" value="' + esc(S.f.eq || '') + '" placeholder="Find an engine part, by any name for it" aria-label="Find an engine part" autocomplete="off"><div class="list" id="engine-list">' + engineRows(t) + '</div>' +
       '<div class="bar"><span class="muted small grow">' + opts.length + (cat ? ' groups, ' : ' options, ') + parts.length + ' parts, from ' + (cat ? 'CAT SIS' : 'Cummins') + (t.f.engAt ? ', last on ' + niceDate(dstr(new Date(t.f.engAt))) : '') + '.</span><button class="btn sm quiet" data-a="eng-clear" data-id="' + t.id + '">Clear this list</button></div>') + '</section>';
 });

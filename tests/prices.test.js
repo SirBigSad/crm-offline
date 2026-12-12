@@ -361,6 +361,22 @@ const secondBlock = (async () => {
     assert.equal(got.model, 'C-12 Truck Engine'); assert.equal(got.built, '1999-06-23'); assert.ok(said.some((m) => /Sign in to CAT/.test(m)), said.join(' | '));
     assert.ok(calls.includes('show true') && calls.includes('show false') && calls.includes('walk'), calls.join(' | ')); assert.ok(calls.filter((c) => /^load https:\/\/sis2\.cat\.com\/#\/detail\?serialNumber=2KS16108&tab=parts$/.test(c)).length >= 2);
     let said2 = ''; try { await X.__eval('sisFetch')('12', () => {}); } catch (e) { said2 = e.message; } assert.match(said2, /does not look like a CAT serial/);
+    // CAT's sign-in: the CAT login from the Logins page is typed in, the user name and the password each once, and a code asked of you
+    { const D = X.__eval('DB'), lgs = [D.put('login', null, { name: 'PACCAR PORTAL', username: 'kw', password: 'p1' }), D.put('login', null, { name: 'ECAT', username: 'ec', password: 'p2' }), D.put('login', null, { name: 'Cat SIS', username: 'cat-rep@palmer.example', password: 'c-pass' })];
+      assert.deepEqual(X.__eval('catLogin')(), { user: 'cat-rep@palmer.example', pass: 'c-pass', from: 'Cat SIS' });
+      const did = []; let stage = 'user', url4 = '', n4 = 0; const realAsk = X.__eval('askSiteCode'); X.__eval('(f) => { askSiteCode = f; }')(async (title) => { did.push('asked ' + title); return '9876'; });
+      X.__eval('(h) => { HOST = { sis: h }; }')({ load: async (u) => { url4 = stage === 'in' ? u : 'https://signin.cat.com/b2c/authorize'; return true; }, info: async () => ({ open: true, loading: false, url: url4 }), show: (on) => did.push('show ' + on),
+        eval: async (js) => {
+          if (/function \(user, pass\)/.test(js)) { const m = js.match(/\)\("([^"]*)","([^"]*)"\)/) || []; did.push('fill ' + stage + ' ' + m[1] + '/' + m[2]); stage = stage === 'user' ? 'password' : 'code'; return [stage]; }
+          if (/function \(code\)/.test(js)) { did.push('code ' + (js.match(/\)\("([^"]+)"\)/) || [])[1]); stage = 'in'; url4 = 'https://sis2.cat.com/#/detail?serialNumber=2KS16108&tab=parts'; return [true]; }
+          if (/return 'password'; if \(un\) return 'user'/.test(js)) return [stage];
+          if (/nav \[role=tree\] \[role=treeitem\]'\)\)return 'tree'/.test(js)) return [url4.includes('detail') ? 'tree' : 'other']; if (/^\(function sisWalker/.test(js)) return ['started'];
+          if (/R\.groups\.length/.test(js)) { n4++; return [JSON.stringify({ on: false, phase: 'done', done: 1, total: 1, opened: 1, comps: 1, err: '', head: 'C-12', built: '', n: 2 })]; }
+          const m = js.match(/slice\((\d+),(\d+)\)/); if (m) return [JSON.stringify(groups.slice(+m[1], +m[2]))]; return [null]; } });
+      const said3 = [], got3 = await X.__eval('sisFetch')('2KS16108', (m) => said3.push(m));
+      assert.equal(got3.parts.length, 4); assert.deepEqual(did, ['fill user cat-rep@palmer.example/c-pass', 'fill password cat-rep@palmer.example/c-pass', 'asked Code for CAT', 'code 9876']);
+      assert.ok(said3.some((m) => /Signing in to CAT with the Cat SIS login/.test(m)), said3.join(' | '));
+      X.__eval('(f) => { askSiteCode = f; }')(realAsk); for (const l of lgs) D.del(l.id); assert.equal(X.__eval('catLogin')(), null); }
     X.__eval('HOST = null'); X.__eval('(f) => { setTimeout = f; }')(global.setTimeout); ok('engine parts: CAT SIS in one press waits for a sign-in, walks the engine and files every group'); }
   // stock pictures and the cross-reference tool
   { const keep = X.__eval('DB'); X.setDB(new X.Store('xr', new X.MemDisk())); const D = X.__eval('DB'), stock = X.__eval('stockPhotos'), drop = X.__eval('dropStockPhotos'), near = X.__eval('xrefsNear');

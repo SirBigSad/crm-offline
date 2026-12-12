@@ -214,12 +214,13 @@ function paccarOpen(hidden) {
 ipcMain.on('paccar-open', () => paccarOpen());
 // The app works the PACCAR window a step at a time through these: load a page, run a step in every frame, say what is loaded, show or hide.
 // A sign-in box the site itself raises is answered once with the login the app handed over, never retried, so a wrong password cannot lock the account.
-// CAT SIS: a separate window with its own sign-in, which the user does themselves; the app never sees the password. When the user presses
-// Get from SIS on a truck, the app opens that one engine's Parts tab here and runs its reading steps in the page. Scripts only ever run
-// on sis2.cat.com, never on the sign-in pages CAT passes through.
+// CAT SIS: a separate window with its own sign-in. When the user presses Get from SIS on a truck, the app opens that one engine's Parts tab
+// here and runs its reading steps in the page. Scripts only run on CAT's own https pages (*.cat.com): SIS, and CAT's sign-in pages, where
+// the CAT login from the Logins page is typed in once per run.
 let sis = null;
 const SIS_HOST = /^sis2\.cat\.com$/i;
-const sisOn = () => { try { return SIS_HOST.test(new URL(sis.webContents.getURL()).hostname); } catch (e) { return false; } };
+// steps run on CAT's own https pages: SIS itself, and CAT's sign-in pages, where the CAT login from the Logins page is typed in
+const sisOn = () => { try { const u = new URL(sis.webContents.getURL()); return u.protocol === 'https:' && /(^|\.)cat\.com$/i.test(u.hostname); } catch (e) { return false; } };
 function sisOpen(hidden) {
   if (sis && !sis.isDestroyed()) { if (!hidden) { sis.show(); sis.focus(); } return; }
   sis = new BrowserWindow({ width: 1400, height: 900, show: !hidden, title: 'CAT SIS', icon: path.join(__dirname, 'icon.png'), webPreferences: { partition: 'persist:sis', sandbox: true, contextIsolation: true, nodeIntegration: false, backgroundThrottling: false } });
