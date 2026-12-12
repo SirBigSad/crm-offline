@@ -213,14 +213,47 @@ function ecatReader(serial) {
       R.st = 'Reading the Chassis Print (' + Math.round(html.length / 1024) + ' KB)';
       const doc = new DOMParser().parseFromString(html, 'text/html'); let got = lay(doc);
       note('print page: ' + r.status + ', ' + html.length + ' characters, ' + got.bom + ' sections, ' + got.n + ' parts' + (got.n ? '' : '; it starts: ' + txt(doc.body || doc.documentElement).slice(0, 160)));
-      // 2. when the parts are put in by the page's own scripts: open it out of sight, where it cannot print or show messages, and read it once it settles
+      // 2. ECAT's print is put together by its own script (PrintDetail, a line at a time): how it is built, for the record
+      if (!got.n) {
+        const re = /(function\s+)?PrintDetail\s*\(/g; let mm, calls = 0, first = -1; while ((mm = re.exec(html))) if (!mm[1]) { calls++; if (first < 0) first = mm.index; }
+        note('the print is built by its own script: ' + (html.match(/<script/gi) || []).length + ' scripts, ' + calls + ' PrintDetail lines, document.write ' + (/document\.write/i.test(html) ? 'yes' : 'no') + (first >= 0 ? '; the first: ' + html.slice(first, first + 200).replace(/\s+/g, ' ') : ''));
+      }
+      // 3. let its script build it out of sight: a closed-off copy that cannot load pictures, print, show messages or reach the ECAT window, and hands back only its lines
       if (!got.n && bt.document.body) {
-        R.st = 'Opening the Chassis Print out of sight';
-        const f = bt.document.createElement('iframe'); f.setAttribute('sandbox', 'allow-same-origin allow-scripts'); f.style.cssText = 'position:absolute;left:-10000px;top:0;width:1000px;height:800px;border:0'; f.src = url; bt.document.body.appendChild(f);
-        let last = -1, same = 0; const t0 = Date.now();
-        while (Date.now() - t0 < 90000) { await sleep(1000); let n = -2; try { const fd = f.contentDocument; n = fd && fd.readyState === 'complete' ? fd.querySelectorAll('div.row, div.BOM').length : -2; } catch (e) { n = -3; } R.st = 'Chassis Print out of sight: ' + (n > 0 ? n + ' lines so far' : 'still loading') + ', ' + Math.round((Date.now() - t0) / 1000) + ' s'; if (n > 0 && n === last) { if (++same >= 2) break; } else same = 0; last = n; }
-        try { got = lay(f.contentDocument); note('print page opened out of sight: ' + got.bom + ' sections, ' + got.n + ' parts' + (got.n ? '' : '; it shows: ' + txt(f.contentDocument.body || f.contentDocument.documentElement).slice(0, 160))); } catch (e) { note('print page out of sight could not be read: ' + e.message); }
-        try { f.remove(); } catch (e) {}
+        R.st = 'Putting the Chassis Print together out of sight';
+        const tok = 'e' + Math.random().toString(36).slice(2), org = bt.location.origin, abs = org + url; let seen = null;
+        const head = '<meta http-equiv="Content-Security-Policy" content="default-src \'none\'; script-src \'unsafe-inline\' ' + org + '; style-src \'unsafe-inline\' ' + org + '"><base href="' + abs + '">';
+        const tail = '<scr' + 'ipt>(function(){var txt=' + txt.toString() + ';var lay=' + lay.toString() + ';var last=-1,k=0;function go(){var g;try{g=lay(document)}catch(e){g={text:"",n:0,bom:0}}var rd=document.readyState;parent.postMessage({crm:"' + tok + '",n:g.n,bom:g.bom,rd:rd,text:(g.n>0&&g.n===last&&rd!=="loading")?g.text:"",shows:g.n?"":String((document.body&&document.body.textContent)||"").replace(/\\s+/g," ").slice(0,160)},"*");last=g.n;if(++k<90)setTimeout(go,1000)}setTimeout(go,300)})();</scr' + 'ipt>';
+        const hear = (e) => { const d = e.data; if (d && d.crm === tok) seen = d; }; bt.addEventListener('message', hear);
+        const f = bt.document.createElement('iframe'); f.setAttribute('sandbox', 'allow-scripts'); f.style.cssText = 'position:absolute;left:0;top:0;width:1000px;height:800px;border:0;opacity:0;pointer-events:none;z-index:-1'; f.srcdoc = head + html + tail; bt.document.body.appendChild(f);
+        const t1 = Date.now(); let idle = 0;
+        while (Date.now() - t1 < 60000) { await sleep(1000); const d = seen; R.st = 'Chassis Print out of sight: ' + (d && d.n ? d.n + ' parts so far' : 'putting it together') + ', ' + Math.round((Date.now() - t1) / 1000) + ' s';
+          if (d && d.text) { got = { text: d.text, n: d.n, bom: d.bom }; break; } if (d && !d.n && d.rd === 'complete') { if (++idle >= 6) break; } else idle = 0; }
+        bt.removeEventListener('message', hear); try { f.remove(); } catch (e) {}
+        note('print put together out of sight in ' + Math.round((Date.now() - t1) / 1000) + ' s: ' + (seen ? seen.bom + ' sections, ' + seen.n + ' parts, ' + seen.rd + (seen.n ? '' : '; it shows: ' + seen.shows) : 'no answer from it'));
+      }
+      // 4. still nothing: read the lines straight out of its script, the text of each PrintDetail line and whether it is a heading or a part
+      if (!got.n) {
+        const yes = (a) => !!a && /^(true|1|-1)$/i.test(a.raw);
+        const plain = (s) => { const d = doc.createElement('div'); d.innerHTML = String(s).replace(/<\/(div|td|th|span|p|li)>/gi, '$&   ').replace(/<br\s*\/?>/gi, '   '); return String(d.textContent || '').replace(/ /g, ' '); };
+        const args = (s, i) => { const out = []; let str = '', raw = '', depth = 0;
+          while (i < s.length) { const c = s[i];
+            if (c === '"' || c === "'") { let j = i + 1, v = ''; while (j < s.length && s[j] !== c) { if (s[j] === '\\') { const e = s[j + 1]; if (e === 'x') { v += String.fromCharCode(parseInt(s.substr(j + 2, 2), 16)); j += 4; } else if (e === 'u') { v += String.fromCharCode(parseInt(s.substr(j + 2, 4), 16)); j += 6; } else { v += e === 'n' ? '\n' : e === 't' ? '\t' : e === 'r' ? '' : e; j += 2; } } else v += s[j++]; } str += v; raw += s.slice(i, j + 1); i = j + 1; continue; }
+            if (c === '(' || c === '[') depth++;
+            else if (c === ')' || c === ']') { if (depth === 0) { out.push({ str, raw: raw.trim() }); return out; } depth--; }
+            else if (c === ',' && depth === 0) { out.push({ str, raw: raw.trim() }); str = ''; raw = ''; i++; continue; }
+            raw += c; i++; }
+          return null; };
+        const out = []; let n = 0, bom = 0; const re = /(function\s+)?PrintDetail\s*\(/g; let mm;
+        while ((mm = re.exec(html))) { if (mm[1]) continue; const a = args(html, re.lastIndex); if (!a || !a.length) continue; const t = plain(a[0].str).trim(); if (!t) continue;
+          if (yes(a[1])) { out.push('     ' + t); bom++; }
+          else if (yes(a[2])) { let pn, desc, qty = ''; const seg = t.split(/\s{2,}|\s*[|\t~]\s*/).filter(Boolean);
+            if (seg.length >= 2) { pn = seg[0]; if (seg.length >= 3 && /^\d{1,4}$/.test(seg[seg.length - 1])) qty = seg.pop(); desc = seg.slice(1).join(' '); }
+            else { const w = t.split(/\s+/); pn = w.shift(); if (w.length >= 2 && /^\d{1,4}$/.test(w[w.length - 1])) qty = w.pop(); desc = w.join(' '); }
+            out.push('     ' + pn + ' '.repeat(Math.max(2, 24 - pn.length)) + desc + (qty ? '  ' + qty : '')); n++; }
+          else out.push('     ' + t); }
+        note('read straight from its script: ' + bom + ' sections, ' + n + ' parts');
+        if (n) got = { text: out.join('\n'), n, bom };
       }
       R.text = got.text; R.n = got.n; if (!R.n) R.err = 'empty';
     } catch (e) { R.err = String((e && e.message) || e).slice(0, 200); note('stopped: ' + R.err); } finally { R.on = false; }
