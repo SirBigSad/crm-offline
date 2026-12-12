@@ -169,7 +169,7 @@ async function locateCompany(id) {
 }
 
 // ---------- search across everything ----------
-const SEARCH = [['company', (f) => [f.name, f.city, f.phone, f.account, f.address]], ['contact', (f) => [f.name, f.phone, f.email, f.role]], ['part', (f) => [f.pn, f.desc, f.aka, f.brand, f.xref]], ['invoice', (f) => [f.number]], ['quote', (f) => [f.title]], ['truck', (f) => [f.esn, f.vin, f.unit, f.make, f.model]], ['note', (f) => [f.text]], ['activity', (f) => [f.text]],
+const SEARCH = [['company', (f) => [f.name, f.city, f.phone, f.account, f.address]], ['contact', (f) => [f.name, f.phone, f.email, f.role]], ['part', (f) => [f.pn, f.desc, f.aka, f.brand, f.xref]], ['invoice', (f) => [f.number]], ['quote', (f) => [f.title]], ['truck', (f) => [f.esn, f.vin, f.unit, f.make, f.model]], ['note', (f) => [f.title, f.text]], ['activity', (f) => [f.text]],
   // what you know: knowledge pages and your other lists, but never the logins list
   ['misc', (f) => /login|password/i.test(f.db || '') ? [] : [f.name, f.notes].concat(Object.values(f.x || {}).filter((v) => typeof v === 'string'))]];
 // a few words around the place a search matched, for results whose title does not show why they are there

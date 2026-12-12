@@ -842,3 +842,13 @@ html.face-jakarta { --display: 'Plus Jakarta Sans', system-ui, -apple-system, 'S
 html.face-inter { --display: 'Inter', system-ui, -apple-system, 'Segoe UI', Roboto, sans-serif; --body: 'Inter', system-ui, -apple-system, 'Segoe UI', Roboto, sans-serif; font-feature-settings: 'tnum' 1, 'cv11' 1, 'ss01' 1; letter-spacing: -0.006em; }
 html:not(.desk) .chips.scroll, html:not(.desk) #set-jump { padding-block: 7px; margin-block: -7px; } html:not(.desk) .chips:not(.scroll) { row-gap: 14px; } html:not(.desk) .row-btns { row-gap: 12px; }
 html:not(.desk) :is(.watch-head button, [data-a=stop-brief]) { position: relative; } html:not(.desk) :is(.watch-head button, [data-a=stop-brief])::after { content: ''; position: absolute; left: 0; right: 0; top: 50%; height: 48px; transform: translateY(-50%); }
+/* a note with a title: its body under it, up to six lines; the editor is tall enough to write in */
+.note-text { white-space: pre-wrap; overflow-wrap: anywhere; color: var(--muted); display: -webkit-box; -webkit-line-clamp: 6; -webkit-box-orient: vertical; overflow: hidden; }
+.note-area { min-height: 46vh; line-height: 1.5; }
+/* on a phone a note's words get the full width; its buttons sit on a line of their own under them */
+html:not(.desk) .note-row { flex-wrap: wrap; row-gap: 0; }
+html:not(.desk) .note-row .note-body { flex: 1 1 70%; min-width: 0; }
+html:not(.desk) .note-row .note-body + .icon-btn { margin-left: auto; }
+html:not(.desk) .note-bar { flex-wrap: wrap; }
+html:not(.desk) .note-bar .inp { flex: 1 1 100%; }
+html:not(.desk) .note-bar .btn { flex: 1 1 0; }
