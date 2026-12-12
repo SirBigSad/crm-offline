@@ -453,17 +453,24 @@ async function sisFetch(esn, say) {
     return Object.assign(sisFiled(groups), { model: String(p.head || '').trim(), built: sisDate(p.built), stopped: SIS_STOP, err: p.err || '' });
   } finally { if (shown) { try { s.show(false); } catch (_) {} } }
 }
+const E_FOLD = { id: '', open: new Set() };
+const redrawEngine = (id) => { const t = DB.get(id), box = $('engine-list'); if (t && box) box.innerHTML = engineRows(t); };
 function engineRows(t) {
   const opts = t.f.engOpts || [], parts = t.f.engParts || [], q = (S.f.eq || '').trim(), words = q.toLowerCase().split(/\s+/).filter(Boolean), alts = words.length ? termAlts(q) : [], used = new Set(), ix = partIndex();
   const nameOf = new Map(opts.map((o) => [o.opt, o.name])), label = (opt) => (opt ? (nameOf.get(opt) || 'Option') + '  ' + opt : 'Other parts');
   const hit = (text) => { text = text.toLowerCase(); if (words.every((w) => text.includes(w))) return true; for (const a of alts) if (textHasWords(text, a.words)) { used.add(a); return true; } return false; };
   const rows = words.length ? parts.filter((p) => hit(p.pn + ' ' + p.desc + ' ' + (nameOf.get(p.opt) || '') + ' ' + p.opt)) : parts;
   const by = new Map(); for (const p of rows) { if (!by.has(p.opt)) by.set(p.opt, []); by.get(p.opt).push(p); }
-  let out = '', shown = 0; const cap = words.length ? 200 : 400;
-  for (const [opt, list] of [...by].sort((a, b) => label(a[0]).localeCompare(label(b[0])))) { out += '<div class="group"><span>' + esc(label(opt)) + '</span><span>' + list.length + '</span></div>';
+  // like the parts on the truck: each group (a Cummins option, a CAT group) folds, closed to start; a search opens what matches
+  if (E_FOLD.id !== t.id) { E_FOLD.id = t.id; E_FOLD.open = new Set(); }
+  const groups = [...by].sort((a, b) => label(a[0]).localeCompare(label(b[0]))), folding = !words.length && groups.length > 1;
+  let out = folding ? '<div class="group"><span>' + parts.length + ' parts, in ' + groups.length + ' groups</span><button class="btn sm quiet" data-a="egroup-all" data-id="' + t.id + '">' + (E_FOLD.open.size ? 'Close all' : 'Open all') + '</button></div>' : '', shown = 0; const cap = words.length ? 200 : 400;
+  for (const [opt, list] of groups) { const isOpen = !folding || E_FOLD.open.has(opt);
+    out += folding ? '<button class="group fold' + (isOpen ? ' open' : '') + '" data-a="egroup" data-id="' + t.id + '" data-g="' + esc(opt) + '" aria-expanded="' + isOpen + '"><span>' + esc(label(opt)) + '</span><span>' + list.length + '</span></button>' : '<div class="group"><span>' + esc(label(opt)) + '</span><span>' + list.length + '</span></div>';
+    if (!isOpen) continue;
     for (const p of list) { if (shown >= cap) break; shown++; const mine = ix.byPn.get(normPn(p.pn));
       out += '<button class="row" data-a="eopen" data-id="' + t.id + '" data-pn="' + esc(p.pn) + '" data-opt="' + esc(p.opt) + '"><span class="grow"><div class="t">' + esc(p.pn) + '</div><div class="s">' + esc(p.desc + (p.dim ? '  •  ' + p.dim : '') + (p.qty ? '  •  Qty ' + p.qty : '') + (p.ref ? '  •  Ref ' + p.ref : '')) + '</div></span>' + (mine ? '<span class="r">' + pill('in my parts', 'steel') + '</span>' : '') + '</button>'; } }
-  if (rows.length > shown) out += '<div class="muted small">' + (rows.length - shown) + ' more. Search to narrow it down.</div>';
+  if (!folding && rows.length > shown) out += '<div class="muted small">' + (rows.length - shown) + ' more. Search to narrow it down.</div>';
   // options whose parts have not been brought in yet: named, so you can see what the engine has and which to open on the Cummins site
   const empty = opts.filter((o) => !parts.some((p) => p.opt === o.opt) && (!words.length || hit(o.opt + ' ' + o.name)));
   if (empty.length) out += '<div class="group"><span>Options with no parts brought in yet</span><span>' + empty.length + '</span></div><div class="muted small">' + empty.slice(0, 80).map((o) => esc((o.name || 'Option') + ' ' + o.opt)).join('  •  ') + (empty.length > 80 ? '  •  and ' + (empty.length - 80) + ' more' : '') + '</div>';
@@ -489,6 +496,8 @@ Object.assign(ACT, {
       ENG_BUSY.delete(t.id); ENG_STEP = ''; render(); const word = cat ? ' groups and ' : ' options and ';
       toast((got.stopped ? 'Stopped. ' : '') + (r.opts || r.parts ? got.opts.length + word + got.parts.length + ' parts on this engine' + (r.parts < got.parts.length ? ', ' + r.parts + ' new' : '') : 'Nothing new: this engine\'s list was already complete')); }
     catch (e) { ENG_BUSY.delete(t.id); ENG_STEP = ''; render(); toast(String((e && e.message) || e)); } },
+  egroup: (el) => { const g = el.dataset.g; if (E_FOLD.open.has(g)) E_FOLD.open.delete(g); else E_FOLD.open.add(g); redrawEngine(el.dataset.id); },
+  'egroup-all': (el) => { const t = DB.get(el.dataset.id); if (!t) return; if (E_FOLD.open.size) E_FOLD.open.clear(); else for (const p of t.f.engParts || []) E_FOLD.open.add(p.opt); redrawEngine(t.id); },
   'eng-stop': () => { SIS_STOP = true; toast('Stopping after this group. What was read so far is kept.'); },
   'eng-add': (el) => { const t = DB.get(el.dataset.id); if (!t) return; const cat = engineMaker(t.f.engine, t.f.esn) === 'cat'; sheet(cat ? 'Engine parts from CAT SIS' : 'Engine parts from Cummins', '<div class="muted">' + (cat ? '1. Open SIS on this engine and sign in if it asks. 2. Open a group in the Parts tab. 3. Select all, copy, and paste it here. Its part numbers are added under that group. Repeat for each group you want.' : '1. Open the Cummins parts site and enter the engine serial number. 2. On the option list, select all and copy. 3. Paste it here. Do the same on any option you open, and its part numbers are added under that option.') + '</div><div class="tiles">' + (String(t.f.esn || '').trim() ? '<button class="tile" data-a="engine-go" data-id="' + t.id + '" data-maker="' + (cat ? 'cat' : 'cummins') + '">' + ic('next') + (cat ? 'Copy the serial and open SIS' : 'Copy the serial and open Cummins') + '</button>' : '') + '<button class="tile" data-a="eng-paste" data-id="' + t.id + '">' + ic('copy') + 'Paste a copied page</button></div>'); },
   'eng-paste': (el) => sheet('Paste the copied page', '<label class="field"><span>The copied page</span><textarea name="text" style="min-height:40vh" placeholder="A Cummins option list or option, or a CAT SIS group with its parts"></textarea></label>', { big: true, saveLabel: 'Read it', onSave: (v) => { const a = parseCummins(v.text), b = parseSIS(v.text), p = b.parts.length > a.parts.length ? b : a; if (!p.opts.length && !p.parts.length) return 'No option, group or part numbers could be read from that'; const r = fileEngine(el.dataset.id, p); closeSheet(); render(); toast(r.opts || r.parts ? [r.opts ? r.opts + (r.opts === 1 ? ' option' : ' options') : '', r.parts ? r.parts + (r.parts === 1 ? ' part' : ' parts') : ''].filter(Boolean).join(' and ') + ' added to this engine' : 'All of that was already on this engine'); } }),
