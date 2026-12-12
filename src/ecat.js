@@ -77,7 +77,7 @@ function parseEcat(text) {
   // a section the contents does not name goes to the nearest system in the same hundred (2804 sits beside BRAKE AIR PIPING 2810-2879), then to PACCAR's usual ranges
   const sysOf = (code) => { const n = +String(code).slice(0, 4); if (!n && /^0000/.test(code)) return 'CHASSIS INFORMATION'; const e = toc.find((x) => x.lo === n && x.hi === n) || toc.find((x) => n >= x.lo && n <= x.hi); if (e) return e.name;
     const near = toc.filter((x) => Math.floor(x.lo / 100) === Math.floor(n / 100) || Math.floor(x.hi / 100) === Math.floor(n / 100)).map((x) => ({ x, d: n < x.lo ? x.lo - n : n - x.hi })).sort((a, b) => a.d - b.d)[0];
-    if (near && near.d <= 60) return near.x.name; const d = ECAT_RANGES.find(([lo, hi]) => n >= lo && n <= hi); return d ? d[2] : toc.length ? 'OTHER SECTIONS' : ''; };
+    if (near && near.d <= 60) return near.x.name; if (!toc.length) return ''; const d = ECAT_RANGES.find(([lo, hi]) => n >= lo && n <= hi); return d ? d[2] : 'OTHER SECTIONS'; };
   const out = [], seen = new Map(); let group = '', where = '', prevRow = null, sys = '', sec = '', descCol = -1;
   for (const r of rows) {
     const line = r.raw.trim(); if (!line) continue; const c = cand(r);
