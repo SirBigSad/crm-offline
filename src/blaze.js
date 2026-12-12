@@ -49,10 +49,18 @@ function blazePick(list, pn) {
 const BZ_TRACE = new Map(); let _bzSaidText = '';
 function bzTrace(pn, line) { const k = normPn(pn); if (!BZ_TRACE.has(k)) BZ_TRACE.set(k, []); const a = BZ_TRACE.get(k); a.push(line); if (a.length > 14) a.shift(); if (BZ_TRACE.size > 40) BZ_TRACE.delete(BZ_TRACE.keys().next().value); }
 const bzShow = (s) => String(s == null ? '' : s).replace(/ý/g, ' | ').replace(/[þü]/g, ' ~ ');
+// CAT numbers are written 249-0709 but Blaze keeps them as 2490709: the forms of a number to ask Blaze for, the one it most likely uses first
+const CAT_PN = /^\d{1,3}[A-Z]?-\d{4}$/i;
+const blazeForms = (pn) => { const s = String(pn || '').trim(); return CAT_PN.test(s) ? [s.replace('-', ''), s] : [s]; };
 async function blazeStock(pn) {
-  const j = await blazeGet('/api/list/PIV1?limit=100&q=' + encodeURIComponent(pn) + '&skipAttachments=true&skipNotes=true&skipOnHandBoost=false&skipPageMeta=true&cs=1');
+  const forms = blazeForms(pn); let got = null;
+  for (const q of forms) { got = await blazeStockAs(q, pn); if (got) break; }
+  return got;
+}
+async function blazeStockAs(q, pn) {
+  const j = await blazeGet('/api/list/PIV1?limit=100&q=' + encodeURIComponent(q) + '&skipAttachments=true&skipNotes=true&skipOnHandBoost=false&skipPageMeta=true&cs=1');
   const got = blazePick(j.list, pn), list = (j && j.list) || [];
-  bzTrace(pn, 'Stock list, searched "' + pn + '": ' + list.length + ' rows' + (list.length ? ' (' + list.slice(0, 6).map((x) => String((x && x.itemid) || '?')).join(', ') + (list.length > 6 ? ', …' : '') + ')' : '') + (got ? '. Matched ' + got.id : '. None is this number') + (j && !Array.isArray(j.list) ? '. Answer had no list; it had: ' + Object.keys(j || {}).slice(0, 8).join(', ') : ''));
+  bzTrace(pn, 'Stock list, searched "' + q + '": ' + list.length + ' rows' + (list.length ? ' (' + list.slice(0, 6).map((x) => String((x && x.itemid) || '?')).join(', ') + (list.length > 6 ? ', …' : '') + ')' : '') + (got ? '. Matched ' + got.id : '. None is this number') + (j && !Array.isArray(j.list) ? '. Answer had no list; it had: ' + Object.keys(j || {}).slice(0, 8).join(', ') : ''));
   return got;
 }
 function blazeSeenSave() { clearTimeout(_bzSaveT); _bzSaveT = setTimeout(() => { DISK.kvSet('blazeSeen', BLAZE_SEEN); }, 3000); }
@@ -70,7 +78,7 @@ function blazeDiv() { const n = new Map(); for (const p of DB.all('part')) { con
 function blazeAnyAcct() { if (BLAZE.tradeAcct) return BLAZE.tradeAcct; const c = DB.all('company').find((x) => x.f.bzCust); return c ? c.f.bzCust : ''; }
 async function blazeCatalog(pn, acct) {
   acct = acct || blazeAnyAcct(); const isTrade = acct === BLAZE.tradeAcct;
-  const div = blazeDiv()[0] || 'P', tries = [div + ':' + pn, pn];
+  const div = blazeDiv()[0] || 'P', tries = [...new Set(blazeForms(pn).flatMap((f) => [div + ':' + f, f]))];
   for (const id of tries) { const fl = await blazeAsk(acct, id); if (!fl) continue;
     const realId = /:/.test(fl[0] || '') ? fl[0] : id, words = fl.slice(1).find((v) => /[A-Za-z]{3}/.test(String(v)) && !/^[A-Z]:/.test(String(v)) && String(v).length < 80) || '';
     // an answer with no description is not taken as a real part: Blaze can echo back a number it has never heard of
@@ -105,7 +113,7 @@ function blazeQueue(maxAgeMs) { return DB.all('part').filter((p) => p.f.pn && no
 // and it gives up after three failures in a row.
 function blazeGroups(parts) {
   const by = new Map(); for (const p of parts) { const k = normPn(p.f.pn), g = k.length >= 5 ? k.slice(0, 4) : ''; if (!by.has(g)) by.set(g, []); by.get(g).push(p); }
-  const groups = [], singles = by.get('') || []; for (const [g, list] of by) { if (!g) continue; if (list.length >= 2) groups.push({ q: String(list[0].f.pn).replace(/[^a-z0-9]/gi, '').length >= 4 ? blazePrefix(list[0].f.pn, 4) : g, list }); else singles.push(list[0]); }
+  const groups = [], singles = by.get('') || []; for (const [g, list] of by) { if (!g) continue; if (list.length >= 2) groups.push({ q: String(list[0].f.pn).replace(/[^a-z0-9]/gi, '').length >= 4 ? blazePrefix(blazeForms(list[0].f.pn)[0], 4) : g, list }); else singles.push(list[0]); }
   return { groups, singles };
 }
 // the first n letters and digits of a part number as it is written, dashes included, so Blaze's search sees what a person would type

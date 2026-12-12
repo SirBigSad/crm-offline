@@ -55,6 +55,17 @@ X.__eval('(f) => { window.CRMHost = { http: async (url, o) => f(url, o) }; }')(a
     asked.length = 0; await X.__eval('blazeOne')(dc.put('part', null, { pn: 'BULK-1' }), undefined, true); assert.deepEqual(asked, [], 'a many-part run does not ask the inquiry for every miss');
     X.__eval("BLAZE.ppc = ''; BLAZE.tradeAcct = ''; BLAZE_SLOT = null;"); X.__eval('(f) => { window.CRMHost = { http: async (url, o) => f(url, o) }; }')(answer);
     console.log('  ok a number missing from the stock list is found through the part inquiry when read by hand'); }
+  // CAT numbers: 249-0709 in the app, 2490709 in Blaze
+  { const dc = new X.Store('catpn', new X.MemDisk()); X.setDB(dc); const asked = [];
+    X.__eval('(f) => { window.CRMHost = { http: async (url, o) => f(url, o) }; }')((url) => { if (url.endsWith('/auth/login')) return { status: 200, json: { token: 'T' } }; const q = new URL(url).searchParams.get('q') || ''; asked.push(q);
+      return { status: 200, json: { list: q === '2490709' ? [{ itemid: 'C:2490709', Description: 'SEAL-O-RING', 'On Hand': '6', Net: '4.10', Trade: '7.25' }] : [] } }; });
+    const part = dc.put('part', null, { pn: '249-0709' }), r = await X.__eval('blazeOne')(part, undefined, true), f = dc.get(part.id).f;
+    assert.deepEqual(asked, ['2490709']); assert.equal(f.bzId, 'C:2490709'); assert.equal(f.bzOn, 6); assert.equal(f.pn, '249-0709', 'the number keeps its dash in the app');
+    assert.deepEqual(X.__eval('blazeForms')('6V-5217'), ['6V5217', '6V-5217']); assert.deepEqual(X.__eval('blazeForms')('K066-296'), ['K066-296']); assert.deepEqual(X.__eval('blazeForms')('Q21-1077-3-103'), ['Q21-1077-3-103']);
+    asked.length = 0; await X.__eval('blazeOne')(dc.put('part', null, { pn: '123-4567' }), undefined, true); assert.deepEqual(asked, ['1234567', '123-4567'], 'a miss is asked again with the dash');
+    const g = X.blazeGroups(['249-0709', '249-0710'].map((pn) => ({ f: { pn } }))); assert.equal(g.groups[0].q, '2490');
+    X.__eval('(f) => { window.CRMHost = { http: async (url, o) => f(url, o) }; }')(answer);
+    console.log('  ok CAT numbers are asked for in Blaze without the dash'); }
 })().catch((e) => { console.error(e); process.exit(1); });
 function ok1() { console.log('  ok the whole Blaze list is downloaded whichever way Blaze pages it'); }
 { const d3 = new X.Store('lq', new X.MemDisk()); X.setDB(d3); d3.put('part', null, { pn: 'BZ-ONLY-1', src: 'blaze', bzOn: 0 }); d3.put('part', null, { pn: 'BZ-SHELF-2', src: 'blaze', bzOn: 3 });
