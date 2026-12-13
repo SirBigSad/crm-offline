@@ -214,14 +214,29 @@ function orbitTruckMore(t) {
 }
 
 // ---------- home ----------
-let O_WAS_HOME = false;
+let O_WAS_HOME = false, O_PER = 0;   // which way the headline last changed, for its slide
+const O_PERS = [['day', 'Today', 'Invoiced today'], ['week', 'Week', 'Invoiced this week'], ['month', 'Month', 'Invoiced this month']];
+const oPer = () => (['day', 'week'].includes(S.f.tper) ? S.f.tper : 'month');
+// what was invoiced so far in the period, and over the same stretch of the one before it
+function oSales(per) {
+  const t = today(), all = DB.all('invoice'), wd = new Date(t + 'T12:00:00').toLocaleDateString('en-US', { weekday: 'long' }); let now = 0, was = 0, vs;
+  if (per === 'month') { const ym = ymOf(t), pm = shiftMonth(ym, -1), cap = +t.slice(8, 10); for (const i of all) { const d = String(i.f.date || '').slice(0, 10); if (!d) continue; if (ymOf(d) === ym && d <= t) now += num(i.f.total); else if (ymOf(d) === pm && +d.slice(8, 10) <= cap) was += num(i.f.total); } vs = new Date(pm + '-15T12:00:00').toLocaleDateString('en-US', { month: 'long' }) + ' to date'; }
+  else { const dow = (new Date(t + 'T12:00:00').getDay() + 6) % 7, a0 = per === 'day' ? t : shiftDate(t, -dow), b0 = shiftDate(a0, -7), n = per === 'day' ? 1 : dow + 1;
+    for (const i of all) { const d = String(i.f.date || '').slice(0, 10); if (!d) continue; const ka = daysBetween(a0, d), kb = daysBetween(b0, d); if (ka >= 0 && ka < n && d <= t) now += num(i.f.total); if (kb >= 0 && kb < n) was += num(i.f.total); }
+    vs = per === 'day' ? 'last ' + wd : 'last week to ' + wd; }
+  return { now, was, vs };
+}
 function orbitHome() {
   const day = stopsOn(today()), next = day.find((s) => !s.f.status), left = day.filter((s) => !s.f.status).length, done = day.filter((s) => s.f.status === 'done').length;
   const it = oFuItems(), pulls = it.fu.length + it.qs.length + it.ml.length, fu = followUps(), due = fu.filter((x) => x.late >= 0), oq = oQuotesOpen();
-  const big = day.length ? [left, left === 1 ? 'stop left' : 'stops left'] : [due.length, due.length === 1 ? 'call due' : 'calls due'], [sc, st] = syncChip();
+  const per = oPer(), sl = oSales(per), cap = O_PERS.find((x) => x[0] === per)[2], big = cash0(sl.now), diff = sl.now - sl.was, up = diff >= 0, [sc, st] = syncChip();
+  const size = big.length <= 5 ? '' : big.length <= 6 ? ' m' : big.length <= 8 ? ' l' : ' xl', shortDay = new Date(today() + 'T12:00:00').toLocaleDateString('en-US', { weekday: 'short', month: 'short', day: 'numeric' });
   const line = pulls ? '<button class="o-newline" data-a="go" data-tab="follow">' + ic('down') + pulls + ' follow-up' + (pulls === 1 ? '' : 's') + ', swipe down</button>' : '<button class="o-newline calm" data-a="go" data-tab="follow">' + ic('check') + 'All caught up</button>';
   const top = '<div class="o-trow"><button class="o-tlabel sync ' + sc + '" data-a="sync" title="Sync status">' + esc(st) + '</button><span class="grow"></span><button class="o-round" data-a="scan" aria-label="Scan a label, barcode or VIN">' + ic('cam') + '</button><button class="o-round" data-a="go" data-tab="settings" aria-label="Settings">' + ic('gear') + '</button></div>' +
-    '<div class="o-clock"><div class="o-time"><b>' + big[0] + '</b><span>' + big[1] + '</span></div><div class="o-date">' + esc(dayLabel(today())) + '</div>' + line + '</div>';
+    '<div class="o-clock"><button class="o-time' + size + (O_PER ? ' chg' : '') + '" style="--dx:' + (O_PER * 26) + 'px" data-a="go" data-tab="todayfull" aria-label="' + esc(cap + ': ' + big + '. Open My day for the charts') + '"><b>' + big + '</b></button>' +
+      '<div class="o-cap"><span>' + esc(cap) + '</span>' + (sl.was > 0 ? '<span class="o-delta ' + (up ? 'up' : 'down') + '">' + (up ? '+' : '−') + cash0(Math.abs(diff)) + ', ' + (up ? '+' : '−') + pct1(Math.abs(diff) / sl.was) + ' on ' + esc(sl.vs) + '</span>' : !sl.now ? '<span class="o-delta">Nothing invoiced yet</span>' : '') + '</div>' +
+      '<div class="o-per"><div class="o-seg" role="group" aria-label="Headline for">' + O_PERS.map(([v, l]) => '<button data-a="orbit-per" data-v="' + v + '" aria-pressed="' + (per === v) + '">' + l + '</button>').join('') + '</div><span class="o-sday">' + esc(shortDay) + '</span></div>' + line + '</div>';
+  O_PER = 0;
   let card = '';
   if (next && S.f.ohide !== next.id) {
     const c = next.f.company && DB.get(next.f.company), addr = c ? addrOf(c) : '', dest = [next.f.name, addr].filter(Boolean).join(', '), trk = next.f.company ? DB.all('truck').find((x) => x.f.company === next.f.company) : null, owed = c && typeof coresOwed === 'function' ? coresOwed(c.id) : [];
@@ -335,6 +350,7 @@ Object.assign(ACT, {
   'orbit-home': () => { O_BACK = true; if (S.sel || S.tab !== 'today' || S.q || S.searching) { S.searching = false; go('today'); } else render(); },
   'orbit-grp': (el) => oGroup(+el.dataset.v),
   'orbit-tips': () => { setSetting({ orbitTips: 1 }); render(); },
+  'orbit-per': (el) => { const all = O_PERS.map((x) => x[0]), a = all.indexOf(oPer()), b = all.indexOf(el.dataset.v); if (b < 0 || a === b) return; O_PER = b > a ? -1 : 1; S.f.tper = el.dataset.v; oFeel('tick'); renderMain(); if (typeof saveUi === 'function') saveUi(); },
   'orbit-sclose': () => { S.searching = false; S.q = ''; O_BACK = true; render(); },
   'orbit-set': (el) => { setSetting({ orbit: el.dataset.v }); wheelClose(); render(); toast(el.dataset.v === 'off' ? 'Classic tabs on the phone' : 'The wheel on the phone: swipe up for everything, down for the follow-ups'); },
   'orbit-fix': () => { go('knowledge'); if (ACT['fix-open']) ACT['fix-open'](); },
@@ -389,6 +405,7 @@ function wireOrbit() {
       const a = abs(), card = t.closest('.o-mcard[data-stop]');
       pt = { x0: e.clientX, y0: e.clientY, t0: Date.now(), kind: 'screen', moved: false };
       if (card) { pt.kind = 'card'; pt.el = card; return; }
+      if (t.closest('.o-clock')) { pt.kind = 'clock'; return; }
       if (a) { const dd = Math.hypot(e.clientX - a.x, e.clientY - a.y); if (dd > a.c.r1 + 30 && dd < a.c.r3 - 20 && !t.closest('.o-chip2, .o-hub, .o-dock')) { pt.kind = 'spin'; pt.a0 = Math.atan2(e.clientY - a.y, e.clientX - a.x); pt.off0 = OR.off; return; } }
       if (t.closest('#o-wheel button')) pt.kind = 'button';
       return;
@@ -427,7 +444,8 @@ function wireOrbit() {
         else { el.style.transition = 'transform .3s cubic-bezier(.2,.9,.3,1.25), opacity .2s ease'; el.style.transform = ''; el.style.opacity = ''; }
         down = null; return; }
       const dx = e.clientX - p.x0, dy = e.clientY - p.y0;
-      if ((p.kind === 'screen' || p.kind === 'card') && Math.abs(dy) > 70 && Math.abs(dy) > Math.abs(dx) * 1.3 && Date.now() - p.t0 < 800) { eat(); oFeel('click'); if (dy < 0) { S.f.oallq = ''; go('more'); } else go('follow'); down = null; return; }
+      if (p.kind === 'clock' && Math.abs(dx) > 50 && Math.abs(dx) > Math.abs(dy) * 1.3) { eat(); const all = O_PERS.map((x) => x[0]), k = all.indexOf(oPer()) + (dx < 0 ? 1 : -1); if (k >= 0 && k < all.length) ACT['orbit-per']({ dataset: { v: all[k] } }); else oFeel('err'); down = null; return; }
+      if ((p.kind === 'screen' || p.kind === 'card' || p.kind === 'clock') && Math.abs(dy) > 70 && Math.abs(dy) > Math.abs(dx) * 1.3 && Date.now() - p.t0 < 800) { eat(); oFeel('click'); if (dy < 0) { S.f.oallq = ''; go('more'); } else go('follow'); down = null; return; }
       down = null; return; }
     if (dial) { const d = dial; dial = null; O_GRAB = false; if (!d.drag) { const b = e.target.closest && e.target.closest('[data-osys]'); if (b) { oDialPick(d.kind, b.dataset.osys); oFeel('tick'); } } eat(); down = null; return; }
     if (sw) { const s = sw; sw = null; O_GRAB = false; const c = s.el.querySelector('.o-fucard'); if (s.live) { eat();

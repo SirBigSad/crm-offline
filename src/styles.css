@@ -911,10 +911,18 @@ body.orbit { --ink2: #C7CFDA; --line2: #2B3644; --deep: #06080C; --o-blue: #6EA8
   .o-round svg.i { width: 20px; height: 20px; }
   .o-round:last-child { margin-right: -6px; }
   .o-clock { display: flex; flex-direction: column; gap: 8px; margin-top: 4px; }
-  .o-time { display: flex; align-items: baseline; gap: 10px; }
-  .o-time b { font: 600 108px/.86 var(--display); letter-spacing: -5px; font-variant-numeric: tabular-nums; }
-  .o-time span { font-size: 24px; font-weight: 600; color: var(--muted); }
-  .o-date { font-size: 18px; color: var(--muted); }
+  .o-time { align-self: flex-start; max-width: 100%; display: flex; align-items: baseline; padding: 0 0 6px; text-align: left; }
+  .o-time b { font: 600 108px/.86 var(--display); letter-spacing: -5px; font-variant-numeric: tabular-nums; white-space: nowrap; }
+  .o-time.m b { font-size: 90px; letter-spacing: -4px; } .o-time.l b { font-size: 74px; letter-spacing: -3px; } .o-time.xl b { font-size: 60px; letter-spacing: -2px; }
+  .o-time.chg b { animation: o-slide .32s var(--spring); }
+  @keyframes o-slide { from { transform: translateX(var(--dx, 0)); opacity: .2; } to { transform: none; opacity: 1; } }
+  .o-cap { display: flex; flex-direction: column; gap: 2px; font-size: 18px; color: var(--muted); }
+  .o-delta { font-size: 14px; font-weight: 600; color: var(--muted); } .o-delta.up { color: var(--ok); } .o-delta.down { color: var(--bad); }
+  .o-per { display: flex; align-items: center; gap: 12px; }
+  .o-seg { display: flex; gap: 2px; padding: 3px; border-radius: 20px; background: var(--surface); border: 1px solid var(--line2); }
+  .o-seg button { height: 32px; padding: 0 12px; border-radius: 16px; color: var(--ink2); font-size: 13px; font-weight: 600; transition: background-color .18s, color .18s; }
+  .o-seg button[aria-pressed="true"] { background: var(--ink); color: var(--bg); font-weight: 700; }
+  .o-sday { font-size: 14px; color: var(--muted); white-space: nowrap; }
   .o-newline { align-self: flex-start; display: flex; align-items: center; gap: 6px; height: 28px; padding: 0; color: var(--o-blue); font-size: 14px; font-weight: 600; }
   .o-newline svg.i { width: 16px; height: 16px; stroke-width: 2.4; }
   .o-newline.calm { color: var(--muted); }
@@ -970,7 +978,7 @@ body.orbit { --ink2: #C7CFDA; --line2: #2B3644; --deep: #06080C; --o-blue: #6EA8
   .o-hub svg.i { width: 30px; height: 30px; stroke-width: 2.4; }
   .o-hub:active { transform: translate(-50%, -50%) scale(.92); }
   .o-home.enter .o-time b { animation: o-pop .5s var(--spring) both; }
-  .o-home.enter .o-time span, .o-home.enter .o-date, .o-home.enter .o-newline { animation: o-up .4s ease-out both; animation-delay: .06s; }
+  .o-home.enter .o-cap, .o-home.enter .o-per, .o-home.enter .o-newline { animation: o-up .4s ease-out both; animation-delay: .06s; }
   .o-home.enter .o-mcard { animation: o-drop .42s var(--spring) both; animation-delay: .1s; }
   .o-home.enter .o-tips > *, .o-home.enter .o-due > * { animation: o-up .4s ease-out both; animation-delay: .16s; }
   .o-home.enter .o-chip2 { animation: o-popc .36s var(--spring) both; animation-delay: calc(.12s + var(--i) * 40ms); }
