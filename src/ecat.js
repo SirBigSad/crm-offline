@@ -753,7 +753,7 @@ function engineRows(t) {
   const empty = opts.filter((o) => !parts.some((p) => p.opt === o.opt) && (!words.length || hit(o.opt + ' ' + o.name)));
   if (empty.length) out += '<div class="group"><span>Options with no parts brought in yet</span><span>' + empty.length + '</span></div><div class="muted small">' + empty.slice(0, 80).map((o) => esc((o.name || 'Option') + ' ' + o.opt)).join('  •  ') + (empty.length > 80 ? '  •  and ' + (empty.length - 80) + ' more' : '') + '</div>';
   if (!out) out = '<div class="muted small">' + (words.length ? 'Nothing on this engine matches that.' : '') + '</div>';
-  return (words.length && typeof altsHint === 'function' ? altsHint([...used]) : '') + out;
+  return (words.length && typeof altsHint === 'function' ? altsHint(alts, used) : '') + out;
 }
 INPUT.eq = (el) => { S.f.eq = el.value; const t = S.sel && DB.get(S.sel.id), box = $('engine-list'); if (t && box) box.innerHTML = engineRows(t); };
 SECTIONS.truck.splice(1, 0, (t) => {

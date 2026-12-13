@@ -1104,9 +1104,18 @@ body.orbit { --ink2: #C7CFDA; --line2: #2B3644; --deep: #06080C; --o-blue: #6EA8
   .o-parts { display: flex; flex-direction: column; gap: 8px; }
   .o-pbar { display: flex; align-items: center; gap: 8px; min-height: 44px; }
   .o-pbar h2 { margin: 0; min-width: 0; font-size: 20px; font-weight: 600; letter-spacing: 0; color: var(--ink); } .o-pbar h2 span { color: var(--muted); font-weight: 500; }
-  .o-find { display: flex; gap: 6px; align-items: center; } .o-find .inp { flex: 1; min-width: 0; }
+  .o-tsearch { height: 46px; display: flex; align-items: center; gap: 10px; padding: 0 6px 0 14px; border-radius: 23px; background: var(--surface); border: 1px solid var(--line2); color: var(--muted); }
+  .o-tsearch:focus-within { border-color: var(--go); }
+  .o-tsearch svg.i { width: 18px; height: 18px; flex: none; }
+  .o-tsearch input { flex: 1; min-width: 0; height: 100%; border: 0; outline: 0; background: none; color: var(--ink); font: 500 16px var(--body); }
+  .o-tsearch input::-webkit-search-cancel-button { -webkit-appearance: none; width: 28px; height: 28px; border-radius: 14px; cursor: pointer; background: var(--sunk) center / 14px no-repeat url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%238B97A7' stroke-width='2.6' stroke-linecap='round'%3E%3Cpath d='M6 6l12 12M18 6L6 18'/%3E%3C/svg%3E"); }
+  .o-none { padding: 18px 2px; font-size: 15px; color: var(--muted); }
+  .o-morehint { padding: 10px 0; }
+  .o-mine { font-style: normal; font-size: 11px; font-weight: 700; letter-spacing: .4px; text-transform: uppercase; color: var(--o-blue); margin-left: 6px; vertical-align: 2px; }
+  .o-sys.on b { text-decoration: underline; text-decoration-color: var(--go); text-underline-offset: 5px; }
+  body.orbit .o-eparts .bar h2 { margin: 0; font-size: 20px; font-weight: 600; letter-spacing: 0; color: var(--ink); text-transform: none; } body.orbit .o-eparts .bar h2 span { font-weight: 500; }
   .o-get { min-height: 40px; height: 40px; padding: 0 12px; background: var(--sunk); font-size: 15px; }
-  body.orbit .o-blist:has(> .o-build) { background: none; border: 0; border-radius: 0; overflow: visible; }
+  body.orbit .o-blist:has(> .o-build), body.orbit .o-blist:has(> .o-none) { background: none; border: 0; border-radius: 0; overflow: visible; }
   .o-build { display: grid; grid-template-columns: minmax(0, 1fr) 100px; align-items: start; margin-right: -20px; }
   .o-list { display: flex; flex-direction: column; min-width: 0; }
   .o-list.swap .o-row { animation: o-up .3s ease-out both; animation-delay: calc(var(--i) * 18ms); }

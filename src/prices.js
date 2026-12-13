@@ -162,7 +162,8 @@ async function lookupPart(pn, deep, onStep, bulk) {
   const listed = () => sites.filter(statedNew).length;
   // up to three shops at a time (never two requests to one shop at once); on a quick check, stop as soon as enough shops state a price
   // no shop is waited on for long: a catalogue that has not answered in 9 seconds, or a page in 25, counts as no answer and the lookup moves on
-  const within = (p, ms) => { let t; return Promise.race([p, new Promise((_, no) => { t = setTimeout(() => no(new Error('slow')), ms); })]).finally(() => clearTimeout(t)); };
+  // timed by the phone itself where it can: a page that is not on screen has its own timers slowed right down, and a shop that never answers would hold the run up for minutes
+  const within = (p, ms) => { const t0 = Date.now(); return Promise.race([p, pause(ms).then(async () => { const left = ms - (Date.now() - t0); if (left > 50) await new Promise((r) => setTimeout(r, left)); throw new Error('slow'); })]); };
   const run = async (jobs, enough, lanes) => { total += jobs.length; const worker = async () => { while (jobs.length) { if (enough && listed() >= enough) { total -= jobs.length; jobs.length = 0; break; } const [name, url, pb] = jobs.shift(); try { const res = url.startsWith('shop:') ? await within(shopSite(name, url.slice(5), pn, alt), 9000) : await within(checkSite(name, url, pn, pb, alt), pb ? 45000 : 25000); shopSeen(name, res.state); if (res.shopify) learnShop(url); sites.push(res); } catch (_) { sites.push({ site: name, state: 'no answer', offers: [] }); } if (onStep) onStep(++done, total, name); } }; await Promise.all(Array.from({ length: lanes || 3 }, worker)); };
   // 1. parts shops whose own catalogue answers directly: the surest and quickest source, asked first; the ones that have had your numbers before go first
   // every catalogue is a different shop, so they are all asked at once; a shop that never answers rests for a week, on full checks too
@@ -248,8 +249,8 @@ async function priceRun(pns, scope) {
   if (RUN.on || !canFetch() || !pns.length) return; Object.assign(RUN, { on: true, stop: false, done: 0, total: pns.length, now: '', scope: scope || '', t0: Date.now() }); if (scope === 'all') DISK.kvSet('lookupAll', 1);
   let refusedRow = 0;
   try { if (scope !== 'modelcat') { try { await fillTrucks(scope === 'auto' ? 5 : 25); } catch (_) {} }
-    // two parts at a time: they ask different shops for the most part, and each shop's own pacing still holds
-    const list = pns.slice(), lanes = list.length > 3 && !Array.isArray(list[0]) ? 2 : 1;
+    // three parts at a time on a long run: they ask different shops for the most part, and each shop's own pacing (and the search engines') still holds
+    const list = pns.slice(), lanes = Array.isArray(list[0]) || list.length <= 3 ? 1 : list.length > 30 ? 3 : 2;
     const lane = async () => { while (list.length && !RUN.stop) { const pn = list.shift(); RUN.now = Array.isArray(pn) ? pn.join(', ') : pn; paintRun(); try { const s = Array.isArray(pn) ? await discoverType(pn[0], pn[1]) : await lookupPart(pn, false, null, pns.length > 3); refusedRow = s.refused ? refusedRow + 1 : 0; } catch (e) { ERRORS.push('lookup ' + pn + ': ' + (e && e.message)); } RUN.done++; paintRun();
       if (refusedRow >= 5 && !RUN.stop) { refusedRow = 0; RUN.rest = Date.now() + 10 * 60000; paintRun(); await nap(10 * 60000); RUN.rest = 0; } while (RUN.rest && !RUN.stop) await pause(1000); } };
     await Promise.all(Array.from({ length: lanes }, lane)); } finally { RUN.on = false; tellHost(false); job('lookup', ''); DB.flush(); }
@@ -327,7 +328,7 @@ function flyerLinks(html, pageUrl) {
   return out;
 }
 async function flyerDeals(who, link) {
-  const host = new URL(link).host, wait = 1300 - (Date.now() - (_lastHit.get(host) || 0)); if (wait > 0) await new Promise((r) => setTimeout(r, wait)); _lastHit.set(host, Date.now());
+  const host = new URL(link).host, wait = 1300 - (Date.now() - (_lastHit.get(host) || 0)); if (wait > 0) await pause(wait); _lastHit.set(host, Date.now());
   const r = await HOST.webBytes(link); if (!r || r.status !== 200 || !r.text) return null;
   const buf = b64buf(r.text); let text = await pdfToText(buf.slice(0)); if (text.replace(/\s/g, '').length < 40) text = await pdfOcrText(buf.slice(0));     // a flyer that is only a picture: the phone can still read the print
   return findDeals(text, who, link).map((d) => Object.assign(d, { flyer: true }));

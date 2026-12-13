@@ -144,7 +144,7 @@ function petalCard(pn, id, truck) {
 }
 function petalsOpen(info, x, y) {
   const W = window.innerWidth, H = window.innerHeight, s = Math.min(1, W / 390), R = 150 * s, c = { x: Math.round(W / 2), y: Math.round(H * 0.782) };
-  const items = petalItems(info.pn, info.id, info.truck), n = items.length, ang = items.map((_, i) => (n > 1 ? 190 + 160 * i / (n - 1) : 270));
+  const items = info.eng != null && !info.id ? [['Copy number', 'copy', { text: info.pn }], ['Look it up', 'eopen', { id: info.truck, pn: info.pn, opt: info.eng }], ['Quote it', 'qm-quote-part', { pn: info.pn }], ['Add to a truck', 'orbit-to-truck', { pn: info.pn }]] : petalItems(info.pn, info.id, info.truck), n = items.length, ang = items.map((_, i) => (n > 1 ? 190 + 160 * i / (n - 1) : 270));
   PET = Object.assign({}, info, { items, ang, c, hot: null, moved: false, x0: x, y0: y });
   let box = document.getElementById('petals'); if (!box) { box = document.createElement('div'); box.id = 'petals'; document.body.appendChild(box); }
   box.innerHTML = '<div class="pet-top">' + petalCard(info.pn, info.id, info.truck) + '<div class="pet-hint">' + ic('hold') + 'Slide to an action and let go. Anywhere else cancels.</div></div>' +
@@ -164,53 +164,90 @@ function petalHot(x, y) {
   if (i === PET.hot) return; PET.hot = i; for (const el of document.querySelectorAll('#petals .petal')) el.classList.toggle('hot', +el.dataset.pi === i); if (i != null) oFeel('tick');
 }
 
-// ---------- a dial at the right edge: a truck's systems, or the sections of Everything ----------
-function dialHtml(kind, extra, list, i) {
-  return '<div class="o-dial" data-kind="' + kind + '" ' + extra + ' role="listbox"><span class="o-arc"></span><span class="o-arc2"></span><span class="o-ptr"></span>' + [-2, -1, 0, 1, 2].map((d) => { const x = list[i + d]; return x ? '<button class="o-dl' + (d ? '' : ' on') + '" role="option" aria-selected="' + !d + '" data-osys="' + esc(x.name) + '" title="' + esc(oNice(x.name)) + '" style="--d:' + d + ';left:' + [45, 27, 16, 27, 45][d + 2] + 'px"><span>' + esc(x.short || oShort(x.name)) + '</span><small>' + x.n + '</small></button>' : ''; }).join('') + '</div>';
+// ---------- a dial at the right edge: a truck's systems, its engine's groups, or the sections of Everything ----------
+const O_DIALS = new Map();   // dial key -> the names it turns through
+function dialHtml(kind, key, list, i) {
+  O_DIALS.set(key, list.map((x) => x.name));
+  return '<div class="o-dial" data-kind="' + kind + '" data-key="' + esc(key) + '" role="listbox"><span class="o-arc"></span><span class="o-arc2"></span><span class="o-ptr"></span>' + [-2, -1, 0, 1, 2].map((d) => { const x = list[i + d]; return x ? '<button class="o-dl' + (d ? '' : ' on') + '" role="option" aria-selected="' + !d + '" data-osys="' + esc(x.name) + '" title="' + esc(x.label || oNice(x.name)) + '" style="--d:' + d + ';left:' + [45, 27, 16, 27, 45][d + 2] + 'px"><span>' + esc(x.short || oShort(x.name)) + '</span><small>' + x.n + '</small></button>' : ''; }).join('') + '</div>';
 }
-const O_SYS = new Map(), O_FIND = new Set();   // truck id -> the system shown; trucks with the find box open
-function oSystems(t) { const seen = new Map(); for (const b of t.f.build || []) { const k = b.sys || 'OTHER SECTIONS'; seen.set(k, (seen.get(k) || 0) + 1); } return [...seen].map(([name, n]) => ({ name, n })); }
+const O_SYS = new Map(), O_ENG = new Map();   // truck id -> the system shown; truck id -> the engine group shown
 const oNice = (s) => { s = String(s || '').trim().toLowerCase(); return s ? s.charAt(0).toUpperCase() + s.slice(1) : ''; };
 const oShort = (s) => String(s || '').replace(/^(misc|miscellaneous|other)\s+/i, '').split(/[\s/,&-]+/)[0] || s;
+const oShort2 = (s) => { const w = String(s || '').trim().split(/\s+/); let out = w[0] || ''; for (const x of w.slice(1)) { if ((out + ' ' + x).length > 10) break; out += ' ' + x; } return out; };
+// the same finding as the truck's own search: every word typed, or another name the knowledge pages give for it ("water filter" finds coolant filters)
+function oMatcher(q) {
+  const words = q.toLowerCase().split(/\s+/).filter(Boolean), alts = words.length && typeof termAlts === 'function' ? termAlts(q) : [], used = new Set(), flat = (x) => x.replace(/[^a-z0-9]/g, '');
+  return { words, alts, used, hit: (text) => { text = text.toLowerCase(); const f = flat(text); if (words.every((w) => text.includes(w) || (flat(w).length >= 3 && f.includes(flat(w))))) return true; for (const a of alts) if (textHasWords(text, a.words)) { used.add(a); return true; } return false; } };
+}
+const oHint = (m) => (m && m.used.size && typeof altsHint === 'function' ? altsHint(m.alts, m.used) : '');
+// a list beside a dial: one group at a time; while searching, every group that matches, each under its own heading, and the dial jumps between them
+function oDialList(kind, key, groups, cur, q, rowHtml, total) {
+  const i = Math.max(0, groups.findIndex((g) => g.name === cur)), g = groups[i];
+  let list;
+  if (q) { let shown = 0; list = groups.map((x) => { const rows = x.rows.slice(0, Math.max(0, 300 - shown)); shown += rows.length; return rows.length ? '<div class="o-sys' + (x.name === g.name ? ' on' : '') + '" data-sys="' + esc(x.name) + '"><b>' + esc(x.label || oNice(x.name)) + '</b><span>' + x.rows.length + '</span></div>' + rows.map(rowHtml).join('') : ''; }).join('') + (total > shown ? '<div class="muted small o-morehint">' + (total - shown) + ' more. Add a word to narrow it down.</div>' : ''); }
+  else { const rows = g.rows.slice(0, S.limit); list = '<div class="o-sys"><b>' + esc(g.label || oNice(g.name)) + '</b><span>' + g.rows.length + '</span></div>' + rows.map(rowHtml).join('') + (g.rows.length > rows.length ? '<button class="more-btn" data-a="build-more">Show more (' + (g.rows.length - rows.length) + ' left)</button>' : ''); }
+  return '<div class="o-build"><div class="o-list">' + list + '</div>' + (groups.length > 1 ? dialHtml(kind, key, groups.map((x) => ({ name: x.name, short: x.short, label: x.label, n: x.rows.length })), i) : '<div></div>') + '</div>';
+}
+const oCount2 = (n, q, total) => (q ? n.toLocaleString('en-US') + ' found' : total.toLocaleString('en-US'));
+// the search box at the top of a list on a truck
+const oFind = (i, id, v, ph) => '<label class="o-tsearch">' + ic('search') + '<input type="search" data-i="' + i + '" id="' + id + '" value="' + esc(v || '') + '" placeholder="' + esc(ph) + '" aria-label="' + esc(ph) + '" autocomplete="off" enterkeyhint="search"></label>';
 function orbitBuild(t) {
   if (B_FOLD.id !== t.id) { B_FOLD.id = t.id; B_FOLD.open = new Set(); } if (B_PICK.id !== t.id) { B_PICK.id = t.id; B_PICK.pns = []; }
-  const list = oSystems(t), cur = O_SYS.get(t.id) && list.some((x) => x.name === O_SYS.get(t.id)) ? O_SYS.get(t.id) : list[0].name, i = list.findIndex((x) => x.name === cur), ix = partIndex();
-  const rows = (t.f.build || []).filter((b) => (b.sys || 'OTHER SECTIONS') === cur), shown = rows.slice(0, S.limit), picked = B_PICK.pns;
+  const q = (S.f.bq || '').trim(), m = q ? oMatcher(q) : null, all = t.f.build || [], rows = m ? all.filter((b) => m.hit(b.pn + ' ' + b.desc + ' ' + (b.group || '') + ' ' + (b.sys || '') + ' ' + (b.where || ''))) : all, ix = partIndex(), picked = B_PICK.pns;
+  const by = new Map(); for (const b of rows) { const k = b.sys || 'OTHER SECTIONS'; if (!by.has(k)) by.set(k, []); by.get(k).push(b); }
+  const groups = [...by].map(([name, list]) => ({ name, rows: list })), cnt = document.querySelector('.o-pbar h2 span'); if (cnt) cnt.textContent = oCount2(rows.length, q, all.length);
   const bar = picked.length ? '<div class="picked-bar bar"><b>' + picked.length + ' picked</b><span class="grow"></span><button class="btn sm" data-a="bpick-clear">Clear</button><button class="btn sm ink" data-a="bquote" data-id="' + t.id + '">' + ic('quote') + 'Start a quote</button></div>' : '';
-  return bar + '<div class="o-build"><div class="o-list"><div class="o-sys"><b>' + esc(oNice(cur)) + '</b><span>' + rows.length + '</span></div>' +
-    shown.map((b, k) => { const p = ix.byPn.get(normPn(b.pn)), on = picked.includes(b.pn); return '<button class="o-row' + (on ? ' picked' : '') + '" style="--i:' + Math.min(k, 12) + '" ' + (p ? 'data-a="open" data-t="part" data-id="' + p.id + '"' : 'data-a="bopen" data-id="' + t.id + '" data-pn="' + esc(b.pn) + '"') + '><span class="grow"><span class="o-r1">' + esc(b.pn) + '</span><span class="o-r2">' + esc(b.desc) + '</span></span><span class="o-q">' + (b.qty ? '×' + esc(String(b.qty)) : '') + '</span></button>'; }).join('') +
-    (rows.length > shown.length ? '<button class="more-btn" data-a="build-more">Show more (' + (rows.length - shown.length) + ' left)</button>' : '') + '</div>' + dialHtml('truck', 'data-truck="' + t.id + '"', list, i) + '</div>';
+  if (!groups.length) return bar + '<div class="o-none">Nothing on this truck matches “' + esc(q) + '”. Try fewer words, or the number.</div>';
+  const cur = groups.some((g) => g.name === O_SYS.get(t.id)) ? O_SYS.get(t.id) : groups[0].name;
+  const row = (b, k) => { const p = ix.byPn.get(normPn(b.pn)), on = picked.includes(b.pn); return '<button class="o-row' + (on ? ' picked' : '') + '" style="--i:' + Math.min(k, 12) + '" ' + (p ? 'data-a="open" data-t="part" data-id="' + p.id + '"' : 'data-a="bopen" data-id="' + t.id + '" data-pn="' + esc(b.pn) + '"') + '><span class="grow"><span class="o-r1">' + esc(b.pn) + '</span><span class="o-r2">' + esc(b.desc) + '</span></span><span class="o-q">' + (b.qty ? '×' + esc(String(b.qty)) : '') + '</span></button>'; };
+  return bar + oHint(m) + oDialList('truck', 'truck:' + t.id, groups, cur, q, row, rows.length);
+}
+// a truck's engine parts the same way: each Cummins option or CAT group in turn on the dial
+function orbitEngine(t) {
+  const opts = t.f.engOpts || [], parts = t.f.engParts || [], q = (S.f.eq || '').trim(), m = q ? oMatcher(q) : null, ix = partIndex(), nameOf = new Map(opts.map((o) => [o.opt, o.name]));
+  const rows = m ? parts.filter((p) => m.hit(p.pn + ' ' + p.desc + ' ' + (nameOf.get(p.opt) || '') + ' ' + p.opt)) : parts, cnt = document.querySelector('.o-epbar h2 span'); if (cnt) cnt.textContent = oCount2(rows.length, q, parts.length);
+  const by = new Map(); for (const p of rows) { if (!by.has(p.opt)) by.set(p.opt, []); by.get(p.opt).push(p); }
+  const groups = [...by].map(([opt, list]) => { const name = opt ? nameOf.get(opt) || 'Option' : 'Other parts'; return { name: opt || '~', label: opt ? name + '  ' + opt : name, short: oShort2(name), rows: list }; }).sort((a, b) => a.label.localeCompare(b.label));
+  if (!groups.length) return '<div class="o-none">' + (q ? 'Nothing on this engine matches “' + esc(q) + '”.' : 'No engine parts brought in yet.') + '</div>';
+  const cur = groups.some((g) => g.name === O_ENG.get(t.id)) ? O_ENG.get(t.id) : groups[0].name;
+  const row = (p, k) => { const mine = ix.byPn.get(normPn(p.pn)); return '<button class="o-row" style="--i:' + Math.min(k, 12) + '" data-a="eopen" data-id="' + t.id + '" data-pn="' + esc(p.pn) + '" data-opt="' + esc(p.opt) + '"><span class="grow"><span class="o-r1">' + esc(p.pn) + (mine ? ' <i class="o-mine">in my parts</i>' : '') + '</span><span class="o-r2">' + esc([p.desc, p.dim, p.ref ? 'Ref ' + p.ref : ''].filter(Boolean).join(' · ')) + '</span></span><span class="o-q">' + (p.qty ? '×' + esc(String(p.qty)) : '') + '</span></button>'; };
+  return oHint(m) + oDialList('engine', 'engine:' + t.id, groups, cur, q, row, rows.length);
 }
 let O_NUDGE = 0;   // which way the dial last turned, for its little slide
-function oDialPick(kind, name, top) {
-  if (kind === 'all') { const secs = oAllSections(), a = secs.findIndex((s) => s.name === S.f.oall), b = secs.findIndex((s) => s.name === name); O_NUDGE = b > a ? 1 : -1; S.f.oall = name; oAllPaint(); return; }
-  const t = S.sel && DB.get(S.sel.id); if (!t) return; const list = oSystems(t).map((x) => x.name), a = list.indexOf(O_SYS.get(t.id) || list[0]), b = list.indexOf(name); O_NUDGE = b > a ? 1 : -1;
-  O_SYS.set(t.id, name); S.limit = 120; if (typeof redrawBuild === 'function') redrawBuild(); oNudge();
-  if (top !== false) { const h = document.querySelector('#build-list .o-build'); if (h && h.getBoundingClientRect().top < 0) h.scrollIntoView({ block: 'start' }); }
+function oDialPick(kind, key, name, top) {
+  const names = O_DIALS.get(key) || [];
+  if (kind === 'all') { const a = names.indexOf(S.f.oall), b = names.indexOf(name); O_NUDGE = b > a ? 1 : -1; S.f.oall = name; oAllPaint(); return; }
+  const t = S.sel && DB.get(S.sel.id); if (!t) return; const store = kind === 'engine' ? O_ENG : O_SYS, a = names.indexOf(store.get(t.id) || names[0]), b = names.indexOf(name); O_NUDGE = b > a ? 1 : -1;
+  store.set(t.id, name); const q = kind === 'engine' ? (S.f.eq || '').trim() : (S.f.bq || '').trim(); if (!q) S.limit = 120;
+  if (kind === 'engine') redrawEngine(t.id); else if (typeof redrawBuild === 'function') redrawBuild(); oNudge();
+  const box = document.getElementById(kind === 'engine' ? 'engine-list' : 'build-list'); if (!box) return;
+  // searching: jump to that group's heading; one group at a time: back to the top of the list if it has scrolled away
+  if (q) { const h = [...box.querySelectorAll('.o-sys[data-sys]')].find((x) => x.dataset.sys === name); if (h) h.scrollIntoView({ block: 'start', behavior: oStill() ? 'auto' : 'smooth' }); }
+  else if (top !== false) { const h = box.querySelector('.o-build'); if (h && h.getBoundingClientRect().top < 0) h.scrollIntoView({ block: 'start' }); }
 }
-function oNudge() { if (oStill() || !O_NUDGE) return; for (const d of document.querySelectorAll('.o-dial')) { d.classList.remove('nudge-up', 'nudge-down'); void d.offsetWidth; d.classList.add(O_NUDGE > 0 ? 'nudge-up' : 'nudge-down'); } const l = document.querySelector('.o-list, .o-dlist'); if (l) { l.classList.remove('swap'); void l.offsetWidth; l.classList.add('swap'); } }
-// the parts section of a truck: the heading with Get again, then the list and the dial; the rest is under More
+function oNudge() { if (oStill() || !O_NUDGE) return; for (const d of document.querySelectorAll('.o-dial')) { d.classList.remove('nudge-up', 'nudge-down'); void d.offsetWidth; d.classList.add(O_NUDGE > 0 ? 'nudge-up' : 'nudge-down'); } for (const l of document.querySelectorAll('.o-list, .o-dlist')) { l.classList.remove('swap'); void l.offsetWidth; l.classList.add('swap'); } }
+// the parts section of a truck: the heading with Get again, the search, then the list and the dial; the tidying up is under More
 function orbitPartsSec(t) {
-  const build = t.f.build || [], added = ecatAdded().length, junk = ecatJunk(t).length, busy = ECAT_BUSY === t.id, find = O_FIND.has(t.id) || !!(S.f.bq || '').trim();
+  const build = t.f.build || [], busy = ECAT_BUSY === t.id, q = (S.f.bq || '').trim();
   return '<section class="o-parts"><div class="o-pbar"><h2 class="grow">Parts on this truck <span>' + build.length.toLocaleString('en-US') + '</span></h2>' +
     (busy ? '<button class="btn sm quiet" data-a="ecat-peek">Show window</button><button class="btn sm quiet" data-a="ecat-stop">Stop</button>' : HOST && HOST.pc ? '<button class="btn o-get" data-a="ecat-get" data-id="' + t.id + '">Get again</button>' : '<button class="btn o-get" data-a="ecat-add" data-id="' + t.id + '">Add again</button>') + '</div>' +
     (busy ? '<span class="muted small" id="ecat-step">' + esc(ECAT_STEP || 'Asking ECAT…') + '</span>' : '') +
-    (ecatOld(t) ? '<div class="banner"><span class="grow">An earlier version of the reader made this list. For the list sorted by system, as in ECAT, add the same ECAT PDF again and tick Replace.</span><button class="btn sm" data-a="ecat-file" data-id="' + t.id + '">Add it again</button></div>' : '') +
-    (added ? '<div class="banner"><span class="grow">' + added + (added === 1 ? ' part from an ECAT list is' : ' parts from ECAT lists are') + ' in your parts list and never sold.</span><button class="btn sm" data-a="ecat-unadd">Take them out</button></div>' : '') +
-    (junk ? '<div class="banner"><span class="grow">' + junk + ' of these do not look like real part numbers.</span><button class="btn sm" data-a="ecat-tidy" data-id="' + t.id + '">Remove those</button></div>' : '') +
-    (ecatUnsorted(t) ? '<div class="banner"><span class="grow">Read before the app knew the newer section numbers: Get again, with Replace ticked, sorts them by system.</span></div>' : '') +
-    (find ? '<div class="o-find"><input class="inp" data-i="bq" id="bq" value="' + esc(S.f.bq || '') + '" placeholder="Find a part on this truck, by any name for it" aria-label="Find a part on this truck" autocomplete="off"><button class="icon-btn" data-a="orbit-find-x" data-id="' + t.id + '" aria-label="Close the find box">' + ic('x') + '</button></div>' : '') +
+    oFind('bq', 'bq', q, 'Find a part on this truck, by any name') +
     '<div class="list o-blist" id="build-list">' + buildRows(t) + '</div></section>';
 }
 function orbitTruckMore(t) {
-  const f = t.f, b = (a, icon, label, extra) => '<button class="row" data-a="' + a + '" ' + (extra || '') + '>' + ic(icon) + '<span class="grow"><div class="t">' + esc(label) + '</div></span></button>', has = (f.build || []).length;
-  return '<div class="list">' + (has ? b('orbit-find', 'search', 'Find a part on this truck', 'data-id="' + t.id + '"') : '') + (f.vin ? b('ecat-vin', 'next', 'ECAT in the browser', 'data-id="' + t.id + '"') + b('copy', 'copy', 'Copy VIN', 'data-text="' + esc(vin8(f.vin)) + '"') : '') +
+  const f = t.f, b = (a, icon, label, extra, sub) => '<button class="row" data-a="' + a + '" ' + (extra || '') + '>' + ic(icon) + '<span class="grow"><div class="t">' + esc(label) + '</div>' + (sub ? '<div class="s">' + esc(sub) + '</div>' : '') + '</span></button>', has = (f.build || []).length;
+  const added = has ? ecatAdded().length : 0, junk = has ? ecatJunk(t).length : 0, tidy = (ecatOld(t) ? b('ecat-file', 'plus', 'Add the ECAT PDF again', 'data-id="' + t.id + '"', 'An earlier reader made this list. Add it again with Replace ticked to sort it by system, as in ECAT.') : '') +
+    (ecatUnsorted(t) && HOST && HOST.pc ? b('ecat-get', 'sync', 'Sort the rest by system', 'data-id="' + t.id + '"', 'Read before the app knew the newer section numbers. Gets the list again with Replace ticked.') : '') +
+    (junk ? b('ecat-tidy', 'trash', 'Remove ' + junk + ' that do not look like part numbers', 'data-id="' + t.id + '"') : '') + (added ? b('ecat-unadd', 'trash', 'Take ' + added + (added === 1 ? ' ECAT part' : ' ECAT parts') + ' out of your parts list', '', 'Added from ECAT lists and never sold') : '');
+  return '<div class="list">' + (f.vin ? b('ecat-vin', 'next', 'ECAT in the browser', 'data-id="' + t.id + '"') + b('copy', 'copy', 'Copy VIN', 'data-text="' + esc(vin8(f.vin)) + '"') : '') +
     (f.esn ? b('copy', 'copy', 'Copy ESN', 'data-text="' + esc(f.esn) + '"') : b('esn-add', 'plus', 'Engine serial', 'data-id="' + t.id + '"')) +
     (f.vin && canFetch() ? b('vin-read', 'search', f.vinInfo ? 'Read the VIN again' : 'Read the VIN', 'data-id="' + t.id + '"') : '') +
     (HOST && HOST.pc ? b('ecat-get', 'sync', has ? 'Get again from ECAT' : 'Get from ECAT', 'data-id="' + t.id + '"') : '') + b('ecat-add', 'plus', 'Add from an ECAT PDF', 'data-id="' + t.id + '"') +
     (typeof ecatTextFor === 'function' && ecatTextFor(t.id) ? b('ecat-text', 'copy', 'Save ECAT\'s text', 'data-id="' + t.id + '"') : '') +
     (f.company ? b('new', 'truck', 'Add a stop', 'data-k="stop" data-co="' + f.company + '"') : '') + b('edit', 'edit', 'Edit this truck', 'data-t="truck" data-id="' + t.id + '"') +
-    (has ? b('ecat-clear', 'trash', 'Clear the parts list', 'data-id="' + t.id + '"') : '') + '</div>';
+    (has ? b('ecat-clear', 'trash', 'Clear the parts list', 'data-id="' + t.id + '"') : '') + '</div>' +
+    (tidy ? '<div class="group"><span>Tidying up the ECAT list</span></div><div class="list">' + tidy + '</div>' : '');
 }
 
 // ---------- home ----------
@@ -268,7 +305,7 @@ function oAllBody() {
   const secs = oAllSections(), q = String(S.f.oallq || '').trim().toLowerCase(), i = Math.max(0, secs.findIndex((s) => s.name === S.f.oall)), words = q.split(/\s+/).filter(Boolean);
   const hit = (r) => words.every((w) => (r.label + ' ' + r.sub).toLowerCase().includes(w)), shown = q ? secs.map((s) => Object.assign({}, s, { rows: s.rows.filter(hit) })).filter((s) => s.rows.length) : [secs[i]];
   const row = (r, k) => '<button class="o-drow" style="--i:' + Math.min(k, 14) + '" ' + r.attrs + '>' + r.bub + '<span class="o-dtx"><b>' + esc(r.label) + '</b>' + (r.sub ? '<small>' + esc(r.sub) + '</small>' : '') + '</span></button>';
-  return '<div class="o-dlist" id="o-dlist">' + (shown.length ? shown.map((s) => '<div class="o-dsec"><b>' + esc(s.name) + '</b><span>' + s.rows.length + '</span></div>' + s.rows.map(row).join('')).join('') : '<div class="o-empty">Nothing called “' + esc(S.f.oallq) + '”. Try Search for customers, parts and invoices.</div>') + '</div>' + (q ? '' : dialHtml('all', '', secs, i));
+  return '<div class="o-dlist" id="o-dlist">' + (shown.length ? shown.map((s) => '<div class="o-dsec"><b>' + esc(s.name) + '</b><span>' + s.rows.length + '</span></div>' + s.rows.map(row).join('')).join('') : '<div class="o-empty">Nothing called “' + esc(S.f.oallq) + '”. Try Search for customers, parts and invoices.</div>') + '</div>' + (q ? '' : dialHtml('all', 'all', secs, i));
 }
 function oAllPaint() { const b = document.querySelector('.o-dbody'); if (b) { b.innerHTML = oAllBody(); oNudge(); } }
 function orbitAll() {
@@ -379,8 +416,6 @@ Object.assign(ACT, {
     sheet('Add ' + pn + ' to a truck', '<div class="list">' + trucks.slice(0, 200).map((t) => '<button class="row" data-a="orbit-to-truck2" data-id="' + t.id + '" data-pn="' + esc(pn) + '">' + ic('truck') + '<span class="grow"><div class="t">' + esc(titleOf(t)) + '</div><div class="s">' + esc([coName(t.f.company), t.f.unit ? 'Unit ' + t.f.unit : ''].filter(Boolean).join(' · ')) + '</div></span></button>').join('') + '</div>', {});
   },
   'orbit-to-truck2': (el) => { const t = DB.get(el.dataset.id), pn = el.dataset.pn, p = partIndex().byPn.get(normPn(pn)); if (!t) return; const build = (t.f.build || []).slice(); if (!build.some((b) => normPn(b.pn) === normPn(pn))) build.push({ pn, desc: p ? p.f.desc || '' : '', qty: 1, group: 'ADDED BY HAND', sys: build.some((b) => b.sys) ? 'ADDED BY HAND' : '' }); DB.put('truck', t.id, { build }); closeSheet(); render(); toast(pn + ' is on ' + titleOf(t)); },
-  'orbit-find': (el) => { if (el.closest && el.closest('#sheet')) closeSheet(); O_FIND.add(el.dataset.id); renderDetail(); const i = $('bq'); if (i) { i.scrollIntoView({ block: 'center' }); i.focus(); } },
-  'orbit-find-x': (el) => { O_FIND.delete(el.dataset.id); S.f.bq = ''; S.limit = 120; renderDetail(); },
   'orbit-more': (el) => { const t = DB.get(el.dataset.id); if (t) sheet(titleOf(t), orbitTruckMore(t), {}); },
 });
 // a row in the More sheet closes the sheet first
@@ -392,13 +427,13 @@ const orbitBusy = () => !!(PET || wheelIsOpen() || O_GRAB);
 function wireOrbit() {
   if (typeof document === 'undefined') return;
   let hubT = 0, petT = 0, held = false, eatUntil = 0, down = null, dial = null, sw = null, pt = null; const eat = () => { eatUntil = Date.now() + 450; };   // the click the browser sends after a hold or a slide, not a new tap
-  const partAt = (t) => { const el = t.closest && t.closest('[data-a="open"][data-t="part"], [data-a="bopen"][data-pn]'); if (!el || t.closest('#sheet, #wheel, #petals')) return null; const id = el.dataset.a === 'open' ? el.dataset.id : '', p = id ? DB.get(id) : null, pn = p ? p.f.pn : el.dataset.pn; if (!pn) return null; return { pn, id: p ? p.id : (partIndex().byPn.get(normPn(pn)) || {}).id || '', truck: el.dataset.a === 'bopen' ? el.dataset.id : '' }; };
+  const partAt = (t) => { const el = t.closest && t.closest('[data-a="open"][data-t="part"], [data-a="bopen"][data-pn], [data-a="eopen"][data-pn]'); if (!el || t.closest('#sheet, #wheel, #petals')) return null; const id = el.dataset.a === 'open' ? el.dataset.id : '', p = id ? DB.get(id) : null, pn = p ? p.f.pn : el.dataset.pn; if (!pn) return null; return { pn, id: p ? p.id : (partIndex().byPn.get(normPn(pn)) || {}).id || '', truck: el.dataset.a === 'bopen' || el.dataset.a === 'eopen' ? el.dataset.id : '', eng: el.dataset.a === 'eopen' ? el.dataset.opt || '' : null }; };
   const homeBox = () => document.getElementById('o-wheel');
   const abs = () => { const h = document.getElementById('o-home'); if (!HOME_GEO || !h) return null; const r = h.getBoundingClientRect(); return { x: r.left + HOME_GEO.c.x, y: r.top + HOME_GEO.c.y, c: HOME_GEO.c }; };
   document.addEventListener('pointerdown', (e) => {
     held = false; eatUntil = 0; pt = null; if (!orbitOn()) return; const t = e.target; down = { x: e.clientX, y: e.clientY };
     if (t.closest && t.closest('#orbit-hub')) { clearTimeout(hubT); hubT = setTimeout(() => { hubT = 0; held = true; wheelOpen(true); }, 320); return; }
-    const d = t.closest && t.closest('.o-dial'); if (d) { const names = d.dataset.kind === 'all' ? oAllSections().map((x) => x.name) : oSystems(DB.get(d.dataset.truck) || { f: {} }).map((x) => x.name), on = d.querySelector('.o-dl.on'); dial = { kind: d.dataset.kind, names, i0: Math.max(0, names.indexOf(on ? on.dataset.osys : '')), y0: e.clientY, i: -1, drag: false }; return; }
+    const d = t.closest && t.closest('.o-dial'); if (d) { const names = O_DIALS.get(d.dataset.key) || [], on = d.querySelector('.o-dl.on'); dial = { kind: d.dataset.kind, key: d.dataset.key, names, i0: Math.max(0, names.indexOf(on ? on.dataset.osys : '')), y0: e.clientY, i: -1, drag: false }; return; }
     const s = t.closest && t.closest('.o-swipe'); if (s && e.pointerType !== 'mouse') sw = { el: s, x0: e.clientX, y0: e.clientY, live: false, dx: 0 };
     // home: the card, the ring, or the screen itself
     if (oHome() && t.closest && t.closest('#o-home') && !wheelIsOpen()) {
@@ -424,7 +459,7 @@ function wireOrbit() {
       if (pt.kind === 'card') { if (!pt.on && Math.abs(dx) > 10 && Math.abs(dx) > Math.abs(dy)) pt.on = true; if (!pt.on) return; O_GRAB = true; pt.dx = dx; pt.el.style.transition = 'none'; pt.el.style.transform = 'translateX(' + dx + 'px) rotate(' + (dx / 40) + 'deg)'; pt.el.style.opacity = String(Math.max(0.25, 1 - Math.abs(dx) / 320)); const past = Math.abs(dx) > 100; if (past !== !!pt.past) { pt.past = past; if (past) oFeel('tick'); } return; }
       return;
     }
-    if (dial) { const dy = e.clientY - dial.y0; if (Math.abs(dy) > 8) dial.drag = true; if (dial.drag) { O_GRAB = true; const k = Math.max(0, Math.min(dial.names.length - 1, dial.i0 - Math.round(dy / 36))); if (k !== dial.i) { if (dial.i !== -1 || k !== dial.i0) { oDialPick(dial.kind, dial.names[k], false); oFeel('tick'); } dial.i = k; } } return; }
+    if (dial) { const dy = e.clientY - dial.y0; if (Math.abs(dy) > 8) dial.drag = true; if (dial.drag) { O_GRAB = true; const k = Math.max(0, Math.min(dial.names.length - 1, dial.i0 - Math.round(dy / 36))); if (k !== dial.i) { if (dial.i !== -1 || k !== dial.i0) { oDialPick(dial.kind, dial.key, dial.names[k], false); oFeel('tick'); } dial.i = k; } } return; }
     if (sw) { const dx = e.clientX - sw.x0, dy = e.clientY - sw.y0; if (!sw.live) { if (Math.abs(dy) > 10 && Math.abs(dy) > Math.abs(dx)) { sw = null; return; } if (Math.abs(dx) < 14) return; sw.live = true; O_GRAB = true; sw.el.classList.add('live'); clearTimeout(petT); petT = 0; } sw.dx = Math.max(-150, Math.min(0, dx)); const c = sw.el.querySelector('.o-fucard'); if (c) { c.style.transition = 'none'; c.style.transform = 'translateX(' + sw.dx + 'px)'; } const past = sw.dx < -84; if (past !== sw.el.classList.contains('go')) { sw.el.classList.toggle('go', past); if (past) oFeel('tick'); } return; }
     if (PET && down) { if (Math.hypot(e.clientX - PET.x0, e.clientY - PET.y0) > 14) PET.moved = true; petalHot(e.clientX, e.clientY); return; }
     if (wheelIsOpen() && WHEEL.held) {
@@ -447,7 +482,7 @@ function wireOrbit() {
       if (p.kind === 'clock' && Math.abs(dx) > 50 && Math.abs(dx) > Math.abs(dy) * 1.3) { eat(); const all = O_PERS.map((x) => x[0]), k = all.indexOf(oPer()) + (dx < 0 ? 1 : -1); if (k >= 0 && k < all.length) ACT['orbit-per']({ dataset: { v: all[k] } }); else oFeel('err'); down = null; return; }
       if ((p.kind === 'screen' || p.kind === 'card' || p.kind === 'clock') && Math.abs(dy) > 70 && Math.abs(dy) > Math.abs(dx) * 1.3 && Date.now() - p.t0 < 800) { eat(); oFeel('click'); if (dy < 0) { S.f.oallq = ''; go('more'); } else go('follow'); down = null; return; }
       down = null; return; }
-    if (dial) { const d = dial; dial = null; O_GRAB = false; if (!d.drag) { const b = e.target.closest && e.target.closest('[data-osys]'); if (b) { oDialPick(d.kind, b.dataset.osys); oFeel('tick'); } } eat(); down = null; return; }
+    if (dial) { const d = dial; dial = null; O_GRAB = false; if (!d.drag) { const b = e.target.closest && e.target.closest('[data-osys]'); if (b) { oDialPick(d.kind, d.key, b.dataset.osys); oFeel('tick'); } } eat(); down = null; return; }
     if (sw) { const s = sw; sw = null; O_GRAB = false; const c = s.el.querySelector('.o-fucard'); if (s.live) { eat();
       if (s.dx < -84 && ACT['fu-done']) { if (c) { c.style.transition = oStill() ? 'none' : 'transform .2s ease-in'; c.style.transform = 'translateX(-110%)'; } oFeel('ok'); setTimeout(() => ACT['fu-done']({ dataset: { id: s.el.dataset.fu } }), oStill() ? 0 : 180); }
       else { if (c) { c.style.transition = 'transform .3s cubic-bezier(.2,.9,.3,1.25)'; c.style.transform = ''; } setTimeout(() => s.el.classList.remove('live', 'go'), 300); } } }
@@ -468,7 +503,7 @@ function wireOrbit() {
     const go1 = t.closest && t.closest('#o-home [data-a], #wheel [data-a], .o-dlist [data-a], .o-ibubs [data-a]');
     if (go1) { const r = go1.getBoundingClientRect(); O_TAP = { x: r.left + r.width / 2, y: r.top + r.height / 2, t: Date.now() }; if (go1.closest('#o-wheel, #wheel, .o-dlist')) oFeel(go1.classList.contains('o-chip2') ? 'tick' : 'click'); }
     if (wheelIsOpen()) { if (t.closest && t.closest('#wheel [data-a]')) { if (!(t.closest('[data-a="orbit-grp"]'))) setTimeout(wheelClose, 0); return; } if (!(t.closest && t.closest('#wheel .wheel-card'))) { e.stopPropagation(); wheelClose(); } }
-    const d = t.closest && t.closest('.o-dial [data-osys]'); if (d) { e.stopPropagation(); const dl = d.closest('.o-dial'); oDialPick(dl.dataset.kind, d.dataset.osys); oFeel('tick'); }
+    const d = t.closest && t.closest('.o-dial [data-osys]'); if (d) { e.stopPropagation(); const dl = d.closest('.o-dial'); oDialPick(dl.dataset.kind, dl.dataset.key, d.dataset.osys); oFeel('tick'); }
   }, true);
   document.addEventListener('keydown', (e) => { if (e.key === 'Escape') { if (PET) petalsClose(); if (wheelIsOpen()) wheelClose(); } if (e.key === 'Enter' && e.target && e.target.id === 'o-logtext') { const b = document.querySelector('[data-a="orbit-log"][data-v="text"]'); if (b) b.click(); } });
   // a held part never also opens the old press-and-hold menu
@@ -492,13 +527,17 @@ function wireOrbit() {
   SCREENS.more = () => (orbitOn() ? orbitAll() : moreOf());
   const openOf = openRec; openRec = function () { if (orbitOn()) S.searching = false; return openOf.apply(this, arguments); };
   const dockOf = dockHtml; dockHtml = function () { if (!orbitOn()) return dockOf.apply(this, arguments); if (S.sel || !(S.searching || S.q)) return ''; return '<div id="dock" class="o-sbar">' + searchBox() + '<button class="o-sclose" data-a="orbit-sclose" aria-label="Close search">' + ic('down') + '</button></div>'; };
-  const brOf = buildRows; buildRows = function (t) { return orbitOn() && (t.f.build || []).some((b) => b.sys) && !(S.f.bq || '').trim() ? orbitBuild(t) : brOf.apply(this, arguments); };
+  const brOf = buildRows; buildRows = function (t) { return orbitOn() && (t.f.build || []).some((b) => b.sys) ? orbitBuild(t) : brOf.apply(this, arguments); };
   const truckOf = DETAIL.truck;
   DETAIL.truck = (t) => { if (!orbitOn()) return truckOf(t); const f = t.f, c = f.company && DB.get(f.company), line = [f.year, f.make, f.model].filter(Boolean).join(' ');
     return '<div class="o-thead"><div class="o-top"><b class="o-vin">' + esc(vin8(f.vin) || titleOf(t)) + '</b>' + (f.unit ? '<span class="o-unit">Unit ' + esc(f.unit) + '</span>' : '') + '</div>' +
       (c ? '<button class="o-co" data-a="open" data-t="company" data-id="' + c.id + '">' + esc(c.f.name) + '</button>' : '') + ((line || f.engine || f.esn) ? '<span class="o-spec">' + esc([line, f.engine, f.esn ? 'ESN ' + f.esn : ''].filter(Boolean).join(' · ')) + '</span>' : '') + '</div>' +
       '<div class="o-tact">' + (c ? '<button class="btn go" data-a="new" data-k="quote" data-co="' + c.id + '">' + ic('quote') + 'Quote</button><button class="btn" data-a="new" data-k="log" data-co="' + c.id + '">' + ic('log') + 'Log</button>' : '<button class="btn go" data-a="new" data-k="quote">' + ic('quote') + 'Quote</button><button class="btn" data-a="new" data-k="log">' + ic('log') + 'Log</button>') + '<button class="btn" data-a="orbit-more" data-id="' + t.id + '">More</button></div>' +
       '<details class="o-details"><summary>Truck details</summary>' + truckOf(t) + '</details>'; };
+  const erOf = engineRows; engineRows = function (t) { return orbitOn() && (t.f.engParts || []).length ? orbitEngine(t) : erOf.apply(this, arguments); };
+  const ei = SECTIONS.truck.findIndex((fn) => String(fn).includes('Engine parts <span'));
+  if (ei >= 0) { const engOf = SECTIONS.truck[ei]; SECTIONS.truck[ei] = (t) => { const h = engOf(t); if (!orbitOn() || !(t.f.engParts || []).length) return h;
+    return h.replace('<section class="col" style="gap:8px"><div class="bar">', '<section class="col o-eparts" style="gap:8px"><div class="bar o-epbar">').replace(/<input class="inp" data-i="eq" id="eq" value="([^"]*)"[^>]*>/, (m0, v) => oFind('eq', 'eq', v.replace(/&quot;/g, '"').replace(/&lt;/g, '<').replace(/&gt;/g, '>').replace(/&amp;/g, '&'), 'Find an engine part, by any name')).replace('<div class="list" id="engine-list">', '<div class="list o-blist" id="engine-list">'); }; }
   const pi = SECTIONS.truck.findIndex((fn) => String(fn).includes('Parts on this truck'));
   if (pi >= 0) { const partsOf = SECTIONS.truck[pi]; SECTIONS.truck[pi] = (t) => (orbitOn() && (t.f.build || []).some((b) => b.sys) ? orbitPartsSec(t) : partsOf(t)); }
   const slideOf = slideIn; slideIn = function () { if (orbitOn()) return; return slideOf.apply(this, arguments); };   // the wheel has its own ways in and out
