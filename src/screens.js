@@ -253,7 +253,7 @@ SCREENS.settings = () => {
       '<div class="row-btns"><button class="btn ink" data-a="sync-save">' + (SY ? 'Save and sync now' : 'Turn on sync') + '</button>' + (SY ? '<button class="btn" data-a="sync-off">Turn off on this device</button>' : '') + '</div>') +
     sec('Email', mailSettings()) +
     sec('Look', '<div class="seg" style="max-width:340px">' + [['', 'Dark'], ['light', 'Light']].map(([v, l]) => '<button class="' + ((theme === 'light' ? 'light' : '') === v ? 'on' : '') + '" data-a="theme" data-v="' + v + '">' + l + '</button>').join('') + '</div>' + lookHtml()) +
-    sec('Bottom bar on the phone', tabsSetting()) +
+    sec('Bottom bar on the phone', '<div class="seg" style="max-width:340px">' + [['', 'Thumb wheel'], ['off', 'Classic tabs']].map(([v, l]) => '<button class="' + ((settings().orbit === 'off' ? 'off' : '') === v ? 'on' : '') + '" data-a="orbit-set" data-v="' + v + '">' + l + '</button>').join('') + '</div><div class="muted small">Thumb wheel: the + sits in the corner. Tap it to add something; press and hold it, slide to any screen and let go. Press and hold a part for its actions, and a truck\'s parts list gets a dial for its systems.</div>' + tabsSetting()) +
     sec('What this app can do', '<div class="muted small">Every feature on one page, with where to find it.</div><div class="row-btns"><button class="btn" data-a="guide">' + ic('book') + 'Everything this app can do</button></div>') +
     (SET_SEC ? '' : '<div class="group"><span>Advanced: set once, then left alone</span></div>') +
     sec('Route', set('startAddr', 'Where the day starts', 'Shop address') + set('endAddr', 'Where the day ends (leave empty to end where it starts)', '') + '<div class="row-btns"><button class="btn" data-a="route-find">Find these on the map</button><span class="muted small" style="align-self:center">' + (s.startLat !== '' && s.startLat != null ? 'Start position saved.' : 'Start has no map position yet.') + '</span></div>' + set('driver', 'Usual driver on new stops', 'Leave empty if it is you')) +
@@ -399,5 +399,5 @@ async function boot() {
   tidyDemo(); datelessLogs();
   DB.onChange = (r, local) => { if (local) syncSoon(); else if (typeof noteFresh === 'function') noteFresh(r); if (r.t === 'activity' || r.t === 'note' || r.t === 'invoice' || r.t === 'company' || r.t === 'truck' || r.t === 'line' || (r.t === 'quote' && local)) autoLinkSoon(); if (r.t === 'part') autoLookupSoon(); };
   autoLinkSoon(2500); autoLookupSoon(9000); setTimeout(warmScanner, 5000);
-  S.date = today(); await setupSync(); watchActions(); wire(); wireQuick(); wirePc(); wireDesk(); wireComfort(); pushHist(); render(); syncSoon(800);
+  S.date = today(); await setupSync(); watchActions(); wire(); wireQuick(); if (typeof wireOrbit === 'function') wireOrbit(); wirePc(); wireDesk(); wireComfort(); pushHist(); render(); syncSoon(800);
 }
