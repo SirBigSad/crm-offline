@@ -148,14 +148,15 @@ async function loadFeel() { wireFeel(); try { SINCE = num(DISK && await DISK.kvG
 
 // ===== small signals: a different feel for a tap, something done and something wrong; optional soft sounds; what is new since you last looked =====
 // ---------- haptics and sound by meaning ----------
-const FEEL = { soft: 3, tap: 5, firm: 13, info: 8, ok: [9, 45, 14], err: [40, 60, 40] };   // faint where there are many taps in a row, firmer on the bottom bar
+const FEEL = { soft: 3, tap: 5, firm: 13, info: 8, tick: 6, click: 10, heavy: 24, ok: [9, 45, 14], err: [40, 60, 40] };
+const FEEL_NATIVE = { soft: 'soft', tap: 'tick', tick: 'tick', info: 'tick', firm: 'click', click: 'click', heavy: 'heavy', ok: 'ok', err: 'err' };   // the phone's own crisp touch feedback, where the Android app offers it   // faint where there are many taps in a row, firmer on the bottom bar
 let _audio = null;
 function chime(kind) {
   if (!LOOK.sound || (kind !== 'ok' && kind !== 'err')) return;
   try { const AC = window.AudioContext || window.webkitAudioContext; if (!AC) return; _audio = _audio || new AC(); if (_audio.state === 'suspended') _audio.resume(); const t = _audio.currentTime;
     (kind === 'ok' ? [[660, 0], [880, 0.09]] : [[220, 0], [165, 0.12]]).forEach(([hz, at]) => { const o = _audio.createOscillator(), g = _audio.createGain(); o.type = 'sine'; o.frequency.value = hz; g.gain.setValueAtTime(0.0001, t + at); g.gain.exponentialRampToValueAtTime(0.05, t + at + 0.015); g.gain.exponentialRampToValueAtTime(0.0001, t + at + 0.16); o.connect(g); g.connect(_audio.destination); o.start(t + at); o.stop(t + at + 0.18); }); } catch (_) {}
 }
-function feel(kind) { try { if (!isWide() && navigator.vibrate && LOOK.buzz !== false) navigator.vibrate(FEEL[kind] || FEEL.info); } catch (_) {} chime(kind); }
+function feel(kind) { try { if (!isWide() && LOOK.buzz !== false) { if (typeof HOST !== 'undefined' && HOST && HOST.haptic) HOST.haptic(FEEL_NATIVE[kind] || 'tick'); else if (navigator.vibrate) navigator.vibrate(FEEL[kind] || FEEL.info); } } catch (_) {} chime(kind); }
 // what a message means decides how it feels: still working, done, or wrong
 function feelOf(msg) { const m = String(msg || ''); if (/…$|^(asking|reading|checking|looking|fetching|searching|signing)\b/i.test(m)) return 'info'; if (/^(blaze|paccar|email|sync|notion)\s*:|could not|did not|does not|cannot|can't|failed|refused|not (set up|saved|found|a |an )|^(type|pick|paste|give|add at least)\b|no longer|nothing /i.test(m)) return 'err'; return 'ok'; }
 function wireFeel() { if (typeof document === 'undefined') return; document.addEventListener('click', (e) => { const t = e.target; if (!t.closest) return; if (t.closest('#tabs .tab, .nav')) feel('firm'); else if (t.closest('[data-a=ql-step], [data-a=ql-move], input[type=checkbox], input[type=radio]')) feel('soft'); else if (t.closest('.chip, .seg button, .rtabs button, .watch-head button, [data-a=more-acts]')) feel('tap'); }, true); }

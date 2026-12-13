@@ -415,6 +415,7 @@ jobs:
           import android.print.PrintManager;
           import android.provider.OpenableColumns;
           import android.util.Base64;
+          import android.view.HapticFeedbackConstants;
           import android.view.View;
           import android.webkit.JavascriptInterface;
           import android.webkit.PermissionRequest;
@@ -528,6 +529,22 @@ jobs:
                       // the phone's own text size setting, so the app can follow it
                       @JavascriptInterface
                       public String fontScale() { try { return String.valueOf(getResources().getConfiguration().fontScale); } catch (Exception e) { return "1"; } }
+                      // touch feedback by meaning: the phone's own crisp ticks and clicks, the same feel as its keyboard and home screen
+                      @JavascriptInterface
+                      public void haptic(final String kind) {
+                          runOnUiThread(() -> {
+                              int c;
+                              String k = kind == null ? "" : kind;
+                              if ("tick".equals(k)) c = android.os.Build.VERSION.SDK_INT >= 34 ? HapticFeedbackConstants.SEGMENT_TICK : HapticFeedbackConstants.CLOCK_TICK;
+                              else if ("soft".equals(k)) c = android.os.Build.VERSION.SDK_INT >= 34 ? HapticFeedbackConstants.SEGMENT_FREQUENT_TICK : HapticFeedbackConstants.CLOCK_TICK;
+                              else if ("click".equals(k)) c = HapticFeedbackConstants.VIRTUAL_KEY;
+                              else if ("heavy".equals(k)) c = HapticFeedbackConstants.LONG_PRESS;
+                              else if ("ok".equals(k)) c = android.os.Build.VERSION.SDK_INT >= 30 ? HapticFeedbackConstants.CONFIRM : HapticFeedbackConstants.VIRTUAL_KEY;
+                              else if ("err".equals(k)) c = android.os.Build.VERSION.SDK_INT >= 30 ? HapticFeedbackConstants.REJECT : HapticFeedbackConstants.LONG_PRESS;
+                              else c = HapticFeedbackConstants.KEYBOARD_TAP;
+                              try { web.performHapticFeedback(c, HapticFeedbackConstants.FLAG_IGNORE_VIEW_SETTING); } catch (Exception e) { }
+                          });
+                      }
                       @JavascriptInterface
                       public void copyText(String text) {
                           runOnUiThread(() -> {
