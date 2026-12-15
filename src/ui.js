@@ -143,10 +143,14 @@ function field(f, v) {
   return '<label class="field"><span>' + esc(f.label) + '</span>' + inp + '</label>';
 }
 function coField(id, label) { return '<label class="field typeahead"><span>' + esc(label || 'Customer') + '</span><input id="f-co" name="companyName" value="' + esc(coName(id)) + '" data-i="co" autocomplete="off" placeholder="Start typing a name"><input type="hidden" name="company" value="' + esc(id || '') + '"><div class="opts" id="co-opts" hidden></div></label>'; }
+// a name typed but not picked from the list: exactly one customer whose name holds it is that customer; several is a question
+function coPartial(v) { const name = (v.companyName || '').trim().toLowerCase(); if (name.length < 3) return []; const cur = v.company && DB.get(v.company); if (cur && (cur.f.name || '').toLowerCase() === name) return []; const all = DB.all('company'); if (all.some((c) => (c.f.name || '').toLowerCase() === name)) return []; return all.filter((c) => (c.f.name || '').toLowerCase().includes(name)); }
+function coCheck(v) { const some = coPartial(v); return some.length > 1 ? 'More than one customer has \u201c' + (v.companyName || '').trim() + '\u201d in the name. Pick one from the list.' : ''; }
 function resolveCompany(v) {
   const name = (v.companyName || '').trim(); if (!name) return '';
   const cur = v.company && DB.get(v.company); if (cur && cur.f.name === name) return cur.id;
   const hit = DB.all('company').find((c) => (c.f.name || '').toLowerCase() === name.toLowerCase()); if (hit) return hit.id;
+  { const some = coPartial(v); if (some.length === 1) { toast('Filed under ' + some[0].f.name); return some[0].id; } }
   const c = DB.put('company', null, { name, type: 'Prospect' }); toast('Added ' + name + ' as a new prospect'); return c.id;
 }
 const FORMS = {
@@ -161,6 +165,7 @@ function editRec(t, id, preset) {
   const F = FORMS[t], r = id ? DB.get(id) : null, f = Object.assign({}, preset || {}, r ? r.f : {}); if (t === 'truck') f.vin = vin8(f.vin);
   sheet((r ? 'Edit ' : 'New ') + F.label, F.fields.map((x) => field(x, f[x.k])).join(''), {
     onSave: (v) => {
+      if (F.fields.some((x) => x.type === 'company')) { const ce = coCheck(v); if (ce) return ce; }
       const out = {}; for (const x of F.fields) { if (x.type === 'company') out.company = resolveCompany(v); else out[x.k] = x.type === 'number' ? (v[x.k] === '' ? '' : num(v[x.k])) : v[x.k]; }
       // a truck's VIN field shows its last eight; left as it was, the full VIN behind it is kept
       if (t === 'truck' && r && normPn(out.vin) && normPn(out.vin) === normPn(vin8(r.f.vin))) out.vin = r.f.vin;
@@ -185,7 +190,7 @@ function logSheet(preset) {
     '<div class="field"><span>Follow up</span><div class="chips">' + quick.map(([l, n]) => '<button type="button" class="chip" data-a="fu" data-n="' + n + '">' + l + '</button>').join('') + '</div><input name="followUp" id="f-followUp" type="date" value="' + esc((f.followUp || '').slice(0, 10)) + '" class="inp" aria-label="Follow-up date"></div>' +
     (r ? '<label class="bar"><input type="checkbox" name="done"' + (f.done ? ' checked' : '') + '> Follow-up is done</label>' : ''), {
     onSave: (v) => {
-      if (!v.text.trim() && !v.companyName.trim()) return 'Write what happened, or pick a customer';
+      if (!v.text.trim() && !v.companyName.trim()) return 'Write what happened, or pick a customer'; { const ce = coCheck(v); if (ce) return ce; }
       const out = { type: v.type, company: resolveCompany(v), text: v.text, followUp: v.followUp }; let auto = false;
       if (r) out.done = v.done; else { out.date = today(); out.done = false; }
       // you overruled an automatic link: it stays your way
@@ -226,16 +231,18 @@ function fillLine(i) {
   const have = new Set(SHEET.lines.map((x) => normPn(x.pn))); l.also = boughtWith(l.pn).filter((b) => !have.has(b.k)).slice(0, 3).map((b) => { const bp = partIndex().byPn.get(b.k); return { pn: bp ? bp.f.pn : b.k, desc: (bp && bp.f.desc) || '' }; });
 }
 function resolveQuiet() { const v = vals(); const cur = v.company && DB.get(v.company); if (cur) return cur.id; const hit = DB.all('company').find((c) => (c.f.name || '').toLowerCase() === (v.companyName || '').trim().toLowerCase()); return hit ? hit.id : ''; }
+// Q-yymmdd and the customer; a second quote for them the same day gets -2, then -3
+function quoteTitle(date, company) { const base = 'Q-' + String(date || today()).slice(2, 10).replace(/-/g, '') + ' ' + coName(company), have = new Set(DB.all('quote').map((q) => q.f.title)); let t = base, n = 1; while (have.has(t)) t = base + '-' + (++n); return t; }
 function quoteSheet(id, preset) {
   const r = id ? DB.get(id) : null, f = r ? r.f : (preset || {});
   sheet(r ? 'Edit quote' : 'New quote', coField(f.company) + '<div id="ql-hero"></div><div class="two">' + field({ k: 'date', label: 'Quoted on', type: 'date' }, (f.date || today()).slice(0, 10)) + field({ k: 'expires', label: 'Good until', type: 'date' }, (f.expires || shiftDate(today(), num(settings().quoteDays) || 30)).slice(0, 10)) + '</div><div class="field"><span>Lines</span><div class="form" id="ql" style="gap:8px"></div></div>' + field({ k: 'notes', label: 'Notes', type: 'textarea' }, f.notes), {
     big: true, extraBtn: '<button class="btn" data-a="quote-send">Save and send</button>', lines: (f.lines && f.lines.length ? f.lines : [{}]).map((l) => ({ pn: l.pn || '', desc: l.desc || '', qty: l.qty == null ? 1 : l.qty, price: l.price == null ? '' : l.price })),
     onSave: (v) => {
       const send = QSEND, lines = SHEET.lines.filter((l) => l.pn.trim() || l.desc.trim()).map((l) => ({ pn: l.pn.trim(), desc: l.desc.trim(), qty: num(l.qty) || 1, price: num(l.price) }));
-      if (!v.companyName.trim()) return 'Pick the customer this quote is for'; if (!lines.length) return 'Add at least one line';
+      if (!v.companyName.trim()) return 'Pick the customer this quote is for'; if (!lines.length) return 'Add at least one line'; { const ce = coCheck(v); if (ce) return ce; }
       const was = r && Array.isArray(f.lines) && f.lines.length ? Math.round((num(f.total) - f.lines.reduce((s, l) => s + (num(l.qty) || 1) * num(l.price), 0)) * 100) / 100 : 0;   // tax and freight on a quote read from a PDF stay
       const company = resolveCompany(v), total = Math.round((lines.reduce((s, l) => s + l.qty * l.price, 0) + (was > 0 ? was : 0)) * 100) / 100;
-      const rec = DB.put('quote', id, { company, date: v.date, expires: v.expires, lines, total, notes: v.notes, title: r && r.f.title ? r.f.title : 'Q-' + v.date.slice(2).replace(/-/g, '') + ' ' + coName(company), status: r ? r.f.status || 'Open' : 'Open' });
+      const rec = DB.put('quote', id, { company, date: v.date, expires: v.expires, lines, total, notes: v.notes, title: r && r.f.title ? r.f.title : quoteTitle(v.date, company), status: r ? r.f.status || 'Open' : 'Open' });
       closeSheet(); S.tab = 'quotes'; S.stack = []; S.sel = { t: 'quote', id: rec.id }; render(); toast('Quote saved'); if (send) sendSheet(rec.id);
     },
     onDelete: r ? () => { DB.del(id); closeSheet(); S.sel = null; render(); toast('Quote deleted', () => { DB.restore(id); render(); }); } : null,
@@ -249,7 +256,7 @@ function invoiceSheet(id, preset) {
   sheet(r ? 'Edit invoice' : 'New invoice', '<div class="two">' + field({ k: 'number', label: 'Invoice number' }, f.number) + field({ k: 'date', label: 'Date', type: 'date' }, (f.date || today()).slice(0, 10)) + '</div>' + coField(f.company) + '<div class="field"><span>Lines</span><div class="form" id="ql" style="gap:8px"></div></div>' + field({ k: 'total', label: 'Invoice total (leave empty to add up the lines' + (extra ? ' and keep ' + money(extra) + ' tax and freight' : '') + ')', type: 'number' }, old.length ? '' : f.total), {
     big: true, lines: (old.length ? old.map((l) => ({ id: l.id, pn: l.f.pn || '', desc: l.f.desc || '', qty: l.f.qty == null ? 1 : l.f.qty, price: l.f.price == null ? '' : l.f.price })) : [{ pn: '', desc: '', qty: 1, price: '' }]),
     onSave: (v) => {
-      if (!v.number.trim()) return 'Invoice number is needed';
+      if (!v.number.trim()) return 'Invoice number is needed'; { const ce = coCheck(v); if (ce) return ce; }
       const lines = SHEET.lines.filter((l) => l.pn.trim() || l.desc.trim()), company = resolveCompany(v);
       const sum = Math.round(lines.reduce((s, l) => s + (num(l.qty) || 1) * num(l.price), 0) * 100) / 100;
       const rec = DB.put('invoice', id, { number: v.number, date: v.date, company, total: v.total !== '' ? num(v.total) : Math.round((sum + extra) * 100) / 100 });
@@ -270,7 +277,7 @@ function addSheet() {
   sheet('Add', '<div class="tiles">' + T.map(([k, l, i]) => '<button class="tile" data-a="new" data-k="' + k + '" data-co="' + esc(co) + '">' + ic(i) + l + '</button>').join('') + pdfPick('tile', ic('invoice') + 'Invoice PDFs') + '<button class="tile" data-a="scan">' + ic('cam') + 'Scan</button></div>');
 }
 function stopSheet(co, date) {
-  sheet('Add a stop', coField(co) + field({ k: 'date', label: 'Day', type: 'date' }, date || S.date || today()) + field({ k: 'note', label: 'Note', ph: 'What is going, pallets, who signs' }, ''), { saveLabel: 'Add stop', onSave: (v) => { if (!v.companyName.trim()) return 'Pick a customer'; const id = resolveCompany(v); addStop(v.date, id, { note: v.note }); closeSheet(); render(); toast('Stop added for ' + relDay(v.date)); } });
+  sheet('Add a stop', coField(co) + field({ k: 'date', label: 'Day', type: 'date' }, date || S.date || today()) + field({ k: 'note', label: 'Note', ph: 'What is going, pallets, who signs' }, ''), { saveLabel: 'Add stop', onSave: (v) => { if (!v.companyName.trim()) return 'Pick a customer'; { const ce = coCheck(v); if (ce) return ce; } const id = resolveCompany(v); addStop(v.date, id, { note: v.note }); closeSheet(); render(); toast('Stop added for ' + relDay(v.date)); } });
 }
 async function copyText(text, okMsg) { if (HOST && HOST.copy && HOST.copy(text)) return toast(okMsg || 'Copied'); try { await navigator.clipboard.writeText(text); toast(okMsg || 'Copied'); } catch (_) { sheet('Copy this', '<textarea class="inp" style="min-height:240px" readonly>' + esc(text) + '</textarea>'); const ta = document.querySelector('#sheet textarea'); ta.focus(); ta.select(); } }
 

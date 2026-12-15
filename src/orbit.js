@@ -90,6 +90,11 @@ function paintHomeWheel(anim) {
   const home = document.getElementById('o-home'), box = document.getElementById('o-wheel'); if (!home || !box) return;
   const W = home.offsetWidth, H = home.offsetHeight; if (!W || !H) return;   // its own size, not as it looks part way through an animation
   const r = home.getBoundingClientRect(), k = r.width / W || 1, c = oGeo(W - 60, H - 60, W); HOME_GEO = { c };
+  // the next-stop card stays clear of the wheel: on a short screen the wheel is drawn smaller, and if it still reaches the card
+  // (a phone on its side) the card keeps to the left of it, so Navigate, Skip and Delivered are never under the wheel
+  { const media = home.querySelector('.o-media'); if (media) { media.style.maxWidth = ''; const mb = (media.getBoundingClientRect().bottom - r.top) / k + 12;
+    if (c.y - c.r3 < mb) { const s = Math.max(0.62, Math.min(c.s, (c.y - mb) / 292)); Object.assign(c, { s, r1: 118 * s, r2: 212 * s, r3: 292 * s });
+      if (c.y - c.r3 < mb && c.x - c.r3 >= 320) media.style.maxWidth = Math.round(c.x - c.r3 - 4) + 'px'; } } }
   box.innerHTML = wheelInner(c, W, H, 'home'); placeRing(box, c); if (anim && !oStill()) { const ring = box.querySelector('.o-ring'); if (ring) { ring.classList.remove('ring-in'); void ring.offsetWidth; ring.classList.add('ring-in'); } }
   // a line on the left that would run into the wheel steps aside
   for (const el of home.querySelectorAll('.o-due .o-line, .o-tips > *')) { el.hidden = false; const b = el.getBoundingClientRect(), x = (b.right - r.left) / k, y = (b.bottom - r.top) / k; if (Math.hypot(x - c.x, y - c.y) < c.r3 + 26) el.hidden = true; }
@@ -324,10 +329,10 @@ function oFuItems() {
   const ml = typeof MAIL_ST !== 'undefined' ? MAIL_ST.wait.map((w, i) => { let d = ''; try { const x = new Date(w.date); if (!isNaN(x)) d = niceDate(dstr(x)); } catch (_) {} return { k: 'mail', id: String(i), co: '', title: 'Email: ' + (typeof mailLabel === 'function' ? mailLabel(w.name) : w.name), sub: 'Waiting in your email to bring in', when: d, tone: 'steel' }; }) : [];
   return { fu, qs, ml };
 }
-const oInit = (name) => String(name || '?').replace(/[^A-Za-z0-9 ]/g, ' ').trim().split(/\s+/).slice(0, 2).map((w) => w.charAt(0).toUpperCase()).join('') || '?';
+const oInit = (name) => String(name || '?').replace(/['\u2019]/g, '').replace(/[^\p{L}\p{N} ]/gu, ' ').trim().split(/\s+/).slice(0, 2).map((w) => w.charAt(0).toUpperCase()).join('') || '?';
 function orbitFollow() {
   const { fu, qs, ml } = oFuItems(), all = fu.concat(qs, ml), due = fu.filter((x) => x.late >= 0).length;
-  const groups = new Map(); for (const it of all) { const k = it.k === 'mail' ? '~mail' : it.co || '~none'; if (!groups.has(k)) groups.set(k, []); groups.get(k).push(it); }
+  const groups = new Map(); for (const it of all) { const k = it.k === 'mail' ? '~mail' : it.co && DB.get(it.co) ? it.co : '~none'; if (!groups.has(k)) groups.set(k, []); groups.get(k).push(it); }
   const pick = S.f.ofuCo && groups.has(S.f.ofuCo) ? S.f.ofuCo : '', open = S.f.ofuOpen || [], logTo = pick && pick[0] !== '~' ? pick : [...groups.keys()].find((k) => k[0] !== '~') || '';
   const nameOf = (k) => (k === '~mail' ? 'Email' : k === '~none' ? 'No customer' : coName(k));
   const card = (it, k) => { const body = oDot(it.tone) + '<span class="grow"><b>' + esc(it.title) + '</b>' + (it.sub ? '<span>' + esc(it.sub) + '</span>' : '') + '</span><span class="o-r' + (it.tone === 'bad' ? ' bad' : '') + '">' + esc(it.when) + '</span>';
