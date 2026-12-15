@@ -233,7 +233,8 @@ function quoteSheet(id, preset) {
     onSave: (v) => {
       const send = QSEND, lines = SHEET.lines.filter((l) => l.pn.trim() || l.desc.trim()).map((l) => ({ pn: l.pn.trim(), desc: l.desc.trim(), qty: num(l.qty) || 1, price: num(l.price) }));
       if (!v.companyName.trim()) return 'Pick the customer this quote is for'; if (!lines.length) return 'Add at least one line';
-      const company = resolveCompany(v), total = Math.round(lines.reduce((s, l) => s + l.qty * l.price, 0) * 100) / 100;
+      const was = r && Array.isArray(f.lines) && f.lines.length ? Math.round((num(f.total) - f.lines.reduce((s, l) => s + (num(l.qty) || 1) * num(l.price), 0)) * 100) / 100 : 0;   // tax and freight on a quote read from a PDF stay
+      const company = resolveCompany(v), total = Math.round((lines.reduce((s, l) => s + l.qty * l.price, 0) + (was > 0 ? was : 0)) * 100) / 100;
       const rec = DB.put('quote', id, { company, date: v.date, expires: v.expires, lines, total, notes: v.notes, title: r && r.f.title ? r.f.title : 'Q-' + v.date.slice(2).replace(/-/g, '') + ' ' + coName(company), status: r ? r.f.status || 'Open' : 'Open' });
       closeSheet(); S.tab = 'quotes'; S.stack = []; S.sel = { t: 'quote', id: rec.id }; render(); toast('Quote saved'); if (send) sendSheet(rec.id);
     },
@@ -243,13 +244,15 @@ function quoteSheet(id, preset) {
 }
 function invoiceSheet(id, preset) {
   const r = id ? DB.get(id) : null, f = r ? r.f : (preset || {}), old = id ? (DB.by('line', 'invoice').get(id) || []) : [];
-  sheet(r ? 'Edit invoice' : 'New invoice', '<div class="two">' + field({ k: 'number', label: 'Invoice number' }, f.number) + field({ k: 'date', label: 'Date', type: 'date' }, (f.date || today()).slice(0, 10)) + '</div>' + coField(f.company) + '<div class="field"><span>Lines</span><div class="form" id="ql" style="gap:8px"></div></div>' + field({ k: 'total', label: 'Invoice total (leave empty to add up the lines)', type: 'number' }, old.length ? '' : f.total), {
+  // what the total holds beyond its lines (tax, freight, read from the PDF's Please Pay) stays when the lines are added up again
+  const extra = old.length ? Math.round((num(f.total) - old.reduce((s, l) => s + (l.f.total != null && l.f.total !== '' ? num(l.f.total) : (num(l.f.qty) || 1) * num(l.f.price)), 0)) * 100) / 100 : 0;
+  sheet(r ? 'Edit invoice' : 'New invoice', '<div class="two">' + field({ k: 'number', label: 'Invoice number' }, f.number) + field({ k: 'date', label: 'Date', type: 'date' }, (f.date || today()).slice(0, 10)) + '</div>' + coField(f.company) + '<div class="field"><span>Lines</span><div class="form" id="ql" style="gap:8px"></div></div>' + field({ k: 'total', label: 'Invoice total (leave empty to add up the lines' + (extra ? ' and keep ' + money(extra) + ' tax and freight' : '') + ')', type: 'number' }, old.length ? '' : f.total), {
     big: true, lines: (old.length ? old.map((l) => ({ id: l.id, pn: l.f.pn || '', desc: l.f.desc || '', qty: l.f.qty == null ? 1 : l.f.qty, price: l.f.price == null ? '' : l.f.price })) : [{ pn: '', desc: '', qty: 1, price: '' }]),
     onSave: (v) => {
       if (!v.number.trim()) return 'Invoice number is needed';
       const lines = SHEET.lines.filter((l) => l.pn.trim() || l.desc.trim()), company = resolveCompany(v);
       const sum = Math.round(lines.reduce((s, l) => s + (num(l.qty) || 1) * num(l.price), 0) * 100) / 100;
-      const rec = DB.put('invoice', id, { number: v.number, date: v.date, company, total: v.total !== '' ? num(v.total) : sum });
+      const rec = DB.put('invoice', id, { number: v.number, date: v.date, company, total: v.total !== '' ? num(v.total) : Math.round((sum + extra) * 100) / 100 });
       const keepIds = new Set(lines.map((l) => l.id).filter(Boolean)); for (const l of old) if (!keepIds.has(l.id)) DB.del(l.id);
       for (const l of lines) { const qty = num(l.qty) || 1, price = num(l.price); DB.put('line', l.id || null, { invoice: rec.id, company, pn: l.pn.trim(), desc: l.desc.trim(), qty, price, total: Math.round(qty * price * 100) / 100, date: v.date }); }
       closeSheet(); S.tab = 'invoices'; S.month = ymOf(v.date); S.stack = []; S.sel = { t: 'invoice', id: rec.id }; render(); toast('Invoice saved');

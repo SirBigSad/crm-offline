@@ -6,9 +6,9 @@ const smPad = (n) => String(n).padStart(2, '0');
 function smartPeriod(q) {
   const t = today(), y = +t.slice(0, 4), m = +t.slice(5, 7); let s = ' ' + String(q || '').toLowerCase().replace(/\s+/g, ' ') + ' ';
   const out = (from, to, label, re) => ({ from, to, label, rest: s.replace(re, ' ').replace(/\s+/g, ' ').trim() });
-  const month = (yy, mm) => [yy + '-' + smPad(mm) + '-01', yy + '-' + smPad(mm) + '-31'];
+  const month = (yy, mm) => [yy + '-' + smPad(mm) + '-01', yy + '-' + smPad(mm) + '-' + smPad(new Date(yy, mm, 0).getDate())];
   let k;
-  if ((k = s.match(/\b(?:in the |the |in )?(?:last|past) (\d{1,3}) days?\b/))) return out(shiftDate(t, -(+k[1])), t, 'the last ' + k[1] + ' days', k[0]);
+  if ((k = s.match(/\b(?:in the |the |in )?(?:last|past) (\d{1,3}) days?\b/))) return out(shiftDate(t, -Math.max(0, +k[1] - 1)), t, 'the last ' + k[1] + ' days', k[0]);
   if (/\byesterday\b/.test(s)) return out(shiftDate(t, -1), shiftDate(t, -1), 'yesterday', /\byesterday\b/);
   if (/\btoday\b/.test(s)) return out(t, t, 'today', /\btoday\b/);
   if (/\bthis week\b/.test(s)) return out(shiftDate(t, -6), t, 'the last 7 days', /\bthis week\b/);
@@ -50,7 +50,7 @@ function smartAsk(q) {
   // customers gone quiet
   if (/\b(hasn'?t|haven'?t|has not|have not|not|no)\s+(ordered|bought|orders?|invoices?)\b|\b(gone quiet|quiet|stopped (buying|ordering))\b/.test(low)) {
     const dm = low.match(/(\d{1,3})\s*(days?|weeks?|months?)/), days = dm ? +dm[1] * (/week/.test(dm[2]) ? 7 : /month/.test(dm[2]) ? 30 : 1) : 60, cut = shiftDate(today(), -days), by = new Map();
-    for (const i of DB.all('invoice')) { if (!i.f.company || !i.f.date) continue; let e = by.get(i.f.company); if (!e) by.set(i.f.company, e = { id: i.f.company, n: 0, last: '', spend: 0 }); e.n++; e.spend += num(i.f.total); if (i.f.date.slice(0, 10) > e.last) e.last = i.f.date.slice(0, 10); }
+    for (const i of DB.all('invoice')) { if (!i.f.company || !i.f.date) continue; let e = by.get(i.f.company); if (!e) by.set(i.f.company, e = { id: i.f.company, n: 0, last: '', spend: 0 }); e.spend += num(i.f.total); if (num(i.f.total) < 0) continue; e.n++; if (i.f.date.slice(0, 10) > e.last) e.last = i.f.date.slice(0, 10); }
     return { kind: 'quiet', days, rows: [...by.values()].filter((e) => DB.get(e.id) && e.n >= 2 && e.last < cut).sort((a, b) => b.spend - a.spend).slice(0, 25) };
   }
   // top customers or parts over a period

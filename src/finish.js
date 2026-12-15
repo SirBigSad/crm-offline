@@ -1,4 +1,6 @@
 // ===== finish.js — second round of finer points: the lists as watchlists, quicker quoting, tips, favourites, charts you can touch =====
+// the GP over the lines whose part has a net cost: the share, the dollars, and how many lines that covers
+const GP_SUM = (lines) => { const ix = partIndex().byPn; let rev = 0, gp = 0, n = 0, all = 0; for (const l of lines || []) { all++; const f = l.f || l, p = ix.get(normPn(f.pn || '')), q = num(f.qty) || 1, pr = num(f.price) || (num(f.total) / q) || 0; if (!p || !(num(p.f.bzNet) > 0) || !(pr > 0)) continue; n++; rev += pr * q; gp += (pr - num(p.f.bzNet)) * q; } return { share: rev > 0 ? gp / rev : 0, dollars: gp, n, all }; };
 const GP_OF = (lines) => { const ix = partIndex().byPn; let rev = 0, gp = 0; for (const l of lines || []) { const f = l.f || l, p = ix.get(normPn(f.pn || '')), q = num(f.qty) || 1, pr = num(f.price) || (num(f.total) / q) || 0; if (!p || !(num(p.f.bzNet) > 0) || !(pr > 0)) continue; rev += pr * q; gp += (pr - num(p.f.bzNet)) * q; } return rev > 0 ? gp / rev : 0; };
 
 // ---------- Settings: a section opened from the links at the top shows by itself ----------

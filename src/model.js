@@ -22,7 +22,9 @@ function agg() {
     const d = (r.f.date || '').slice(0, 10), amt = num(r.f.total);
     if (ymOf(d) === ym) { monthTotal += amt; monthCount++; } if (d === t0) todayTotal += amt;
     if (!r.f.company) continue;
-    const e = get(r.f.company); e.n++; e.total += amt;
+    const e = get(r.f.company); e.total += amt;
+    if (amt < 0) { if (d) { if (d >= cutoff) e.spend12 += amt; if (ymOf(d) === ym) e.month += amt; } continue; }   // a credit or return takes money off, but is not an order: it does not make a quiet customer look busy
+    e.n++;
     if (d) { e.dates.add(d); if (d >= cutoff) { e.spend12 += amt; e.count12++; } if (ymOf(d) === ym) e.month += amt; if (d > e.last) { e.last = d; e.lastAmt = amt; } else if (d === e.last) e.lastAmt += amt; }
   }
   for (const r of DB.all('activity')) { const d = (r.f.date || '').slice(0, 10); if (r.f.company && d) { const e = get(r.f.company); if (d > e.lastTouch) e.lastTouch = d; } }
@@ -93,6 +95,7 @@ function partIndex() {
     if (l.f.core || /[#*]$/.test(String(l.f.pn || '').trim()) || /\bCORE (CHARGE|CREDIT|DEPOSIT|RETURN)\b/i.test(l.f.desc || '')) continue;   // a core charge is not a sale of the part
     const inv = l.f.invoice ? invs.get(l.f.invoice) : null;
     const date = (l.f.date || (inv && inv.f.date) || '').slice(0, 10), company = l.f.company || (inv && inv.f.company) || '';
+    if (l.f.qty !== '' && l.f.qty != null && num(l.f.qty) === 0) continue;   // ordered but none shipped: not a sale
     const qty = l.f.qty === '' || l.f.qty == null ? 1 : num(l.f.qty) || 1;
     const price = num(l.f.price) || (num(l.f.total) / qty) || 0;
     let a = sold.get(k); if (!a) sold.set(k, a = []);
