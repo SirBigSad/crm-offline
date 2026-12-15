@@ -1192,3 +1192,9 @@ body.orbit { --ink2: #C7CFDA; --line2: #2B3644; --deep: #06080C; --o-blue: #6EA8
 @media (max-height: 760px) { .pet-card .o-xs, .pet-card .o-sold { display: none; } .pet-top { top: calc(16px + env(safe-area-inset-top, 0px)); } }
 @media (prefers-reduced-motion: reduce) { #wheel, #wheel *, #petals, #petals *, .o-home *, #app.o-reveal, #app.o-rise #main, .o-dlist *, .o-list *, .o-fulist *, body.o-search #dock, body.o-search #main > .col > *, .o-dial * { animation: none !important; } }
 html.still #wheel, html.still #wheel *, html.still #petals, html.still #petals *, html.still .o-home *, html.still #app.o-reveal, html.still #app.o-rise #main { animation: none !important; }
+
+/* the phone's bottom bar on a record: the main button takes only the room it needs, so a phone number beside it shows whole; icons never squeeze */
+html:not(.desk) .actions.trim > .keep.go, html:not(.desk) .actions.trim > .keep.ink { flex: 0 1 auto; min-width: 96px; }
+.actions.trim > .keep > svg { flex: none; } .actions.trim > .keep > span { min-width: 0; }
+.rec-pills { margin-top: -4px; }
+.actions.trim > a.keep[href^="tel:"] { padding-inline: 12px; gap: 6px; }
