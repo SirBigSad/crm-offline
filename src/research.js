@@ -187,7 +187,7 @@ async function fillTruck(id) {
   const t = DB.get(id); if (!t || !t.f.vin) return null; const d = await decodeVin(t.f.vin); if (!d) return null;
   const patch = { vinInfo: d, vinAt: Date.now() }; for (const k of ['year', 'make', 'model', 'engine']) if (!t.f[k] && d[k]) patch[k] = d[k];
   DB.put('truck', id, patch);
-  try { const now = DB.get(id).f, rc = await recallsFor(now.make || d.make, d.model || now.model, now.year || d.year); if (rc) DB.put('truck', id, { recalls: rc }); } catch (_) {}
+  if (!DB.get(id)) return null; try { const now = DB.get(id).f, rc = await recallsFor(now.make || d.make, d.model || now.model, now.year || d.year); if (rc) DB.put('truck', id, { recalls: rc }); } catch (_) {}
   return d;
 }
 // Safety recalls on record with NHTSA for a year, make and model. This is every recall for that model year, not a check of one VIN: whether a given truck had the work done is something only the dealer system knows.

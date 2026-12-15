@@ -73,7 +73,7 @@ class Clock {
   constructor(dev) { this.dev = dev; this.l = 0; this.c = 0; }
   now() {
     const p = Date.now();
-    if (p > this.l) { this.l = p; this.c = 0; } else this.c++;
+    if (p > this.l) { this.l = p; this.c = 0; } else if (++this.c > 46655) { this.l++; this.c = 0; }   // the counter keeps to three characters, so stamps always sort in order
     return Clock.fmt(this.l, this.c, this.dev);
   }
   see(stamp) {
@@ -83,6 +83,8 @@ class Clock {
     if (l > Date.now() + 86400000) return;
     if (l > this.l || (l === this.l && c > this.c)) { this.l = l; this.c = c; }
   }
+  // move past a stamp already on a field, whatever its time, so an edit made here always wins over the value it replaces
+  pass(stamp) { const l = parseInt(stamp.slice(0, 9), 36), c = parseInt(stamp.slice(10, 13), 36); if (l > this.l || (l === this.l && c > this.c)) { this.l = l; this.c = c; } }
   static fmt(l, c, dev) { return l.toString(36).padStart(9, '0') + '.' + c.toString(36).padStart(3, '0') + '.' + dev; }
   static at(ms, dev) { return Clock.fmt(Math.max(0, ms), 0, dev); }
 }
@@ -128,11 +130,12 @@ class Store {
     this.lists.delete(r.t); for (const k of this.idx.keys()) if (k.startsWith(r.t + '|')) this.idx.delete(k);
     this.rev++; this.tr[r.t] = (this.tr[r.t] || 0) + 1; this.toDisk.add(r.id);
     if (local && !Store.isSample(r.id)) { let s = this.outbox.get(r.id); if (!s) this.outbox.set(r.id, s = new Set()); for (const k of fields) s.add(k); }
-    if (!this.timer && this.disk) this.timer = setTimeout(() => { this.timer = null; this.flush(); }, 250);
+    if (!this.timer && this.disk) this.timer = setTimeout(() => { this.timer = null; this.flush().catch((e) => { if (!this.timer) this.timer = setTimeout(() => { this.timer = null; this.flush(); }, 5000); throw e; }); }, 250);
     if (this.onChange) this.onChange(r, local);
   }
   put(t, id, fields) {
     let r = id ? this.recs.get(id) : null;
+    if (r && !('_del' in fields) && this.gone(r)) return r;   // deleted while a lookup was still running: its late answer does not bring it back
     if (!r) { r = { id: id || uid(), t, f: {}, m: {} }; this.recs.set(r.id, r); }
     const changed = [];
     for (const k in fields) {
@@ -140,7 +143,8 @@ class Store {
       if (typeof v === 'string') v = v.trim();
       v = normField(k, v);
       if (same(r.f[k], v) && r.m[k]) continue;
-      r.f[k] = v; r.m[k] = this.clock.now(); changed.push(k);
+      let st = this.clock.now(); if (r.m[k] && st <= r.m[k]) { this.clock.pass(r.m[k]); st = this.clock.now(); }
+      r.f[k] = v; r.m[k] = st; changed.push(k);
     }
     if (changed.length) this.touch(r, true, changed);
     return r;
@@ -281,7 +285,7 @@ class Sync {
     const s = (await this.kv.kvGet('sync')) || {};
     this.seen = new Set(s.seen || []); this.seq = s.seq || 0; this.lastOk = s.lastOk || 0; this.seeded = !!s.seeded; this.blobOut = s.blobOut || []; this.fullN = s.fullN || 0;
   }
-  save() { return this.kv.kvSet('sync', { seen: [...this.seen], seq: this.seq, lastOk: this.lastOk, seeded: this.seeded, blobOut: this.blobOut, fullN: this.fullN || 0 }); }
+  async save() { if (this.store.toDisk.size) await this.store.flush(); return this.kv.kvSet('sync', { seen: [...this.seen], seq: this.seq, lastOk: this.lastOk, seeded: this.seeded, blobOut: this.blobOut, fullN: this.fullN || 0 }); }
   run(onProgress) {
     if (!this.busy) this.busy = this._run(onProgress || (() => {})).finally(() => { this.busy = null; });
     return this.busy;
@@ -388,7 +392,7 @@ class GitHubTransport {
   constructor(repo, token, fetchFn) { this.repo = repo.trim().replace(/^https?:\/\/github\.com\//, '').replace(/\.git$/, '').replace(/\/$/, ''); this.token = token.trim(); this.fetch = fetchFn || ((u, o) => fetch(u, o)); this.branch = null; }
   async api(path, opts, raw) {
     // a request that gets no answer is given up on after a while, so one stalled connection cannot leave a sync hanging for good
-    let timer = 0; const res = await Promise.race([new Promise((_, rej) => { timer = setTimeout(() => rej(new Error('timeout: no answer from GitHub')), 120000); }), this.fetch('https://api.github.com/repos/' + this.repo + path, Object.assign({}, opts, {
+    let timer = 0; const res = await Promise.race([new Promise((_, rej) => { timer = setTimeout(() => rej(new Error('timeout: no answer from GitHub')), 120000); }), this.fetch('https://api.github.com/repos/' + this.repo + path, Object.assign({ cache: 'no-store' }, opts, {
       headers: Object.assign({ Authorization: 'Bearer ' + this.token, Accept: raw ? 'application/vnd.github.raw+json' : 'application/vnd.github+json', 'X-GitHub-Api-Version': '2022-11-28' }, opts && opts.body ? { 'Content-Type': 'application/json' } : {})
     }))]).finally(() => clearTimeout(timer));
     if (!res.ok) { let msg = 'GitHub ' + res.status, said = ''; try { said = String((await res.json()).message || ''); msg += ': ' + said; } catch (_) {} const e = new Error(msg); e.status = res.status; e.said = said;

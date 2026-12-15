@@ -119,7 +119,8 @@ function mapPage(kind, dbTitle, pg) {
 
 function importNotionDb(title, pages) {
   const kind = dbKind(title); let n = 0;
-  for (const pg of pages || []) { if (!pg || !pg.id) continue; DB.merge(mapPage(kind, title, pg), true); n++; }
+  for (const pg of pages || []) { if (!pg || !pg.id) continue; const inc = mapPage(kind, title, pg), cur = DB.raw(inc.id); if (cur) for (const k in inc.m) if (cur.m[k] && !/\.notion$/.test(cur.m[k])) { delete inc.m[k]; delete inc.f[k]; }   // a field edited here is kept: Notion's page time is not a time for each field
+    DB.merge(inc, true); n++; }
   return { kind, n };
 }
 

@@ -390,14 +390,15 @@ async function boot() {
   HOST = window.CRMHost || null;
   window.__back = () => back() === true;
   try { const t = localStorage.getItem('theme'); if (t) document.documentElement.dataset.theme = t; } catch (_) {}
-  try { DISK = await new IdbDisk('crm-offline').open(); } catch (_) { DISK = new MemDisk(); }
+  let noDisk = false; try { DISK = await new IdbDisk('crm-offline').open(); } catch (_) { try { await new Promise((r) => setTimeout(r, 600)); DISK = await new IdbDisk('crm-offline').open(); } catch (_) { DISK = new MemDisk(); noDisk = true; } }   // tried twice: a device that is busy at start-up often lets go a moment later
   let dev = await DISK.kvGet('device'); if (!dev) { dev = (isWide() ? 'pc' : 'phone') + '-' + uid().slice(0, 6); await DISK.kvSet('device', dev); }
   const t0 = performance.now(); DB = new Store(dev, DISK); await DB.load(); journal(DB); await loadUi(); await loadClear(); await loadPolish(); await loadDesk(); await loadNotion(); await loadComfort(); await loadBlaze(); loadPaccar(); loadFinish(); loadMail(); loadFeel(); loadMotion(); await loadEcatHits(); window.__boot = { load: Math.round(performance.now() - t0), recs: DB.recs.size, loose: DISK.loose };
-  if (!DB.recs.size && !(await DISK.kvGet('started'))) { loadDemo(); await DISK.kvSet('started', 1); }
+  if (!noDisk && !DB.recs.size && !(await DISK.kvGet('started'))) { loadDemo(); await DISK.kvSet('started', 1); }
   { const gone = await loadPhotoBlock(); if (gone) setTimeout(() => toast(gone + (gone === 1 ? ' stand-in picture' : ' stand-in pictures') + ' removed from your parts'), 1500); }
   loadKnowhow();   // after the line above: the library's pages must not make a brand-new app look as if it already holds records
   tidyDemo(); datelessLogs();
   DB.onChange = (r, local) => { if (local) syncSoon(); else if (typeof noteFresh === 'function') noteFresh(r); if (r.t === 'activity' || r.t === 'note' || r.t === 'invoice' || r.t === 'company' || r.t === 'truck' || r.t === 'line' || (r.t === 'quote' && local)) autoLinkSoon(); if (r.t === 'part') autoLookupSoon(); };
   autoLinkSoon(2500); autoLookupSoon(9000); setTimeout(warmScanner, 5000);
   S.date = today(); await setupSync(); watchActions(); wire(); wireQuick(); if (typeof wireOrbit === 'function') wireOrbit(); wirePc(); wireDesk(); wireComfort(); pushHist(); render(); syncSoon(800);
+  if (noDisk) { const w = document.createElement('div'); w.id = 'nodisk'; w.setAttribute('role', 'alert'); w.style.cssText = 'position:fixed;left:8px;right:8px;top:calc(env(safe-area-inset-top, 0px) + 8px);z-index:9999;padding:12px 14px;border-radius:12px;background:#b3261e;color:#fff;font-weight:600;line-height:1.35'; w.textContent = 'Your records could not be opened on this device, so nothing you change now will be kept. Close the app fully and open it again. Nothing has been deleted.'; document.body.appendChild(w); }
 }
