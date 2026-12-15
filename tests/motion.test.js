@@ -3,7 +3,7 @@ const { chromium } = require('playwright'); const path = require('path'), assert
 const url = 'file://' + path.join(__dirname, '../dist/index.html'), shots = process.env.SHOTS || '';
 (async () => {
   const b = await chromium.launch(), errs = [];
-  const ctx = await b.newContext({ viewport: { width: 400, height: 820 }, deviceScaleFactor: 1, hasTouch: true }); const p = await ctx.newPage();
+  const ctx = await b.newContext({ viewport: { width: 400, height: 820 }, deviceScaleFactor: 1, hasTouch: true }); const p = await ctx.newPage(); await p.addInitScript(() => { window.__noOrbit = true; });
   p.on('pageerror', (e) => errs.push(e.message)); p.on('console', (m) => { if (m.type() === 'error' && !/fonts|ERR_|Failed to load/.test(m.text())) errs.push('console: ' + m.text()); });
   await p.goto(url); await p.waitForSelector('.ticket'); await p.waitForTimeout(700);
   // the tab you are on has the filled icon, the others the thin one

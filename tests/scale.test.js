@@ -18,7 +18,7 @@ const file = path.join(os.tmpdir(), 'crm-scale-' + process.pid + '.json'); fs.wr
 (async () => {
   const b = await chromium.launch(), found = [], times = [];
   for (const [name, vp] of [['phone', { width: 400, height: 820 }], ['pc', { width: 1400, height: 900 }]]) {
-    const ctx = await b.newContext({ viewport: vp, deviceScaleFactor: 1, reducedMotion: 'reduce' }); const p = await ctx.newPage(); let where = name;
+    const ctx = await b.newContext({ viewport: vp, deviceScaleFactor: 1, reducedMotion: 'reduce' }); const p = await ctx.newPage(); await p.addInitScript(() => { window.__noOrbit = true; }); let where = name;
     p.on('pageerror', (e) => found.push(where + ' :: threw: ' + String(e.message).slice(0, 300))); p.on('dialog', (d) => d.dismiss().catch(() => {}));
     await p.goto(url); await p.waitForSelector('.ticket');
     const goTab = async (t) => { if (await p.isVisible('[data-a=go][data-tab="' + t + '"]')) { await p.click('[data-a=go][data-tab="' + t + '"]'); return true; } if (name === 'phone') { await p.click('#tabs [data-tab=more]'); if (await p.isVisible('#main [data-a=more-all]')) await p.click('#main [data-a=more-all]'); if (await p.isVisible('#main [data-tab="' + t + '"]')) { await p.click('#main [data-tab="' + t + '"]'); return true; } } return false; };
