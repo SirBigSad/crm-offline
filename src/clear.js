@@ -4,9 +4,10 @@
 // ---------- why a customer's health is what it is ----------
 function healthWhy(e) {
   if (!e || e.health == null) return ''; const days = e.last ? daysBetween(e.last.slice(0, 10), today()) : null, bits = [];
-  if (days != null) bits.push(days === 0 ? 'ordered today' : days + (days === 1 ? ' day' : ' days') + ' since the last order' + (e.cycle ? ', usually every ' + Math.round(e.cycle) : ''));
-  if (e.count12 != null) bits.push(e.count12 + (e.count12 === 1 ? ' invoice' : ' invoices') + ' in 12 months'); if (e.spend12) bits.push(moneyShort(e.spend12) + ' spent');
-  return bits.join(', ');
+  // one line, said once: when they last ordered and how often they usually do (what they spent is right below it, in big figures)
+  if (days != null) bits.push((days === 0 ? 'ordered today' : 'last order ' + days + (days === 1 ? ' day' : ' days') + ' ago') + (e.cycle ? ', usually every ' + Math.round(e.cycle) + ' days' : ''));
+  if (days != null && e.cycle && days > e.cycle * 1.5) bits.push('overdue by ' + Math.round(days - e.cycle) + ' days');
+  return bits.join('; ');
 }
 
 // ---------- trucks get the same header and actions as every other record ----------

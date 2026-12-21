@@ -1198,3 +1198,8 @@ html:not(.desk) .actions.trim > .keep.go, html:not(.desk) .actions.trim > .keep.
 .actions.trim > .keep > svg { flex: none; } .actions.trim > .keep > span { min-width: 0; }
 .rec-pills { margin-top: -4px; }
 .actions.trim > a.keep[href^="tel:"] { padding-inline: 12px; gap: 6px; }
+/* a quote shows its total and GP once, at the top; the same figures under the lines are left for invoices */
+.sheet:has(#ql-hero) #ql-total, .sheet:has(#ql-hero) #ql-gp { display: none; }
+/* customers on a phone: the sort box keeps to a third of the row, and the health filters wrap onto a second line instead of hiding off the edge */
+select.csort { width: auto; } html:not(.desk) select.csort { flex: 0 0 36%; min-width: 0; }
+@media (max-width: 899px) { .chips.scroll:has([data-k=cview]) { flex-wrap: wrap; overflow: visible; row-gap: 8px; } }

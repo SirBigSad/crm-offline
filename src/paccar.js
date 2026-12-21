@@ -77,7 +77,10 @@ function paccarBlock(p) {
 }
 if (typeof DETAIL !== 'undefined') {
   const prev = DETAIL.part;
-  DETAIL.part = (p) => { const html = prev(p), block = paccarBlock(p) || '<section class="col" style="gap:8px"><h2>PACCAR</h2><div class="muted">Nothing read from PACCAR for this part yet.</div><div class="row-btns"><button class="btn sm" data-a="paccar-open" data-pn="' + esc(p.f.pn || '') + '">Look up in PACCAR</button><button class="btn sm" data-a="paccar-paste">Paste a PACCAR page</button></div></section>', m = html.indexOf('<!--tab-->'); if (m >= 0 && partTab() !== 'overview') return html; const i = m < 0 ? afterActions(html) : m; return html.slice(0, i) + block + html.slice(i); };
+  // what PACCAR said leads the overview; a part never looked up there gets one quiet line at the end instead, so the page opens on what you know
+  DETAIL.part = (p) => { const html = prev(p), got = paccarBlock(p), m = html.indexOf('<!--tab-->'); if (m >= 0 && partTab() !== 'overview') return html;
+    if (!got) return html + '<section class="col" style="gap:8px"><h2>PACCAR</h2><div class="muted small">Not looked up in PACCAR yet.</div><div class="row-btns"><button class="btn sm" data-a="paccar-open" data-pn="' + esc(p.f.pn || '') + '">Look up in PACCAR</button><button class="btn sm quiet" data-a="paccar-paste">Paste a page</button></div></section>';
+    const i = m < 0 ? afterActions(html) : m; return html.slice(0, i) + got + html.slice(i); };
 }
 // On the PC the whole lookup runs by itself in the PACCAR window: sign in if asked, type the number, read the answer and the
 // Exception note. When PACCAR names a part to use instead, that part is looked up too, so the answer says where the replacement is.

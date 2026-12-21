@@ -89,9 +89,10 @@ const errLine = (msg, btn) => '<div class="banner warn"><span class="grow">' + e
 
 // ---------- a line of help the first time a screen is opened ----------
 let TIPS_SEEN = null;
-const TIPS = { today: 'Tap Today, Week or Month to change the headline. Touch the line to read a day.', customers: 'Tap a column heading to sort. Swipe a customer right to log a visit, left to add a stop.', parts: 'Tap On hand, Price or GP to sort. Swipe a part right to quote it. Select picks several to quote together.', part: 'Pull down to read Blaze again. Tap a warehouse bar for where it is. The star keeps this part at the top of search.' };
+const TIPS = { today: 'Tap Today, Week or Month to change the headline. Touch the line to read a day.', customers: 'Swipe a customer right to log a visit, left to add a stop.', parts: 'Swipe a part right to quote it. Select picks several to quote together.', part: 'The star keeps this part at the top of search. Pull down to read Blaze again.' };
 async function loadFinish() { try { TIPS_SEEN = (DISK && await DISK.kvGet('tips')) || {}; } catch (_) { TIPS_SEEN = {}; } wireRead(); }
-function tipHtml(k) { return TIPS_SEEN && TIPS[k] && !TIPS_SEEN[k] && !isWide() ? '<div class="tipline"><span class="grow">' + esc(TIPS[k]) + '</span><button class="btn sm quiet" data-a="tip-ok" data-k="' + k + '">Got it</button></div>' : ''; }
+// one note at a time: no tip while the sample-records banner is up, so the screen's own figures are not pushed down by both
+function tipHtml(k) { return TIPS_SEEN && TIPS[k] && !TIPS_SEEN[k] && !isWide() && !(typeof hasDemo === 'function' && hasDemo()) ? '<div class="tipline"><span class="grow">' + esc(TIPS[k]) + '</span><button class="btn sm quiet" data-a="tip-ok" data-k="' + k + '">Got it</button></div>' : ''; }
 ACT['tip-ok'] = (el) => { TIPS_SEEN = Object.assign({}, TIPS_SEEN, { [el.dataset.k]: 1 }); if (DISK) DISK.kvSet('tips', TIPS_SEEN); const b = el.closest('.tipline'); if (b) b.remove(); };
 if (typeof AFTER_MAIN !== 'undefined') AFTER_MAIN.push(() => { const k = S.q || S.searching || S.selMode ? '' : S.tab, col = document.querySelector('#main > .col'); if (col && TIPS[k] && k !== 'part' && !col.querySelector('.tipline')) col.insertAdjacentHTML('afterbegin', tipHtml(k)); });
 
@@ -106,6 +107,8 @@ function finishAfter() {
 // ---------- two or three buttons on a record, the rest behind More ----------
 function trimActions() {
   const bar = typeof document !== 'undefined' && document.querySelector('#detail .row-btns.actions'); if (!bar || bar.classList.contains('trim')) return;
+  // on a phone, Edit (up by the name, out of a thumb's reach) is also in the bar at the bottom, under More
+  if (!isWide() && !bar.querySelector('[data-a^=edit],[data-a=page-edit]')) { const ed = document.querySelector('#detail .rec-head [data-a^=edit]'); if (ed) { const b = ed.cloneNode(true); b.className = 'btn'; b.removeAttribute('aria-label'); b.insertAdjacentText('beforeend', 'Edit'); bar.appendChild(b); } }
   const keep = isWide() ? 3 : 2, kids = [...bar.children]; if (kids.length <= keep + 1) return;
   const main = kids.filter((k) => k.matches('.btn.go, .btn.ink')), rest = kids.filter((k) => !main.includes(k)); [...main, ...rest].slice(0, keep).forEach((k) => k.classList.add('keep'));
   bar.classList.add('trim'); bar.insertAdjacentHTML('beforeend', '<button class="btn more-acts" data-a="more-acts" aria-expanded="false">More</button>');
