@@ -51,12 +51,26 @@ function followUps() {
 }
 
 // ---------- what needs you: one ranked list, each line says why ----------
+// ---------- backorders: ordered on an invoice but not all shipped. One stays open until a later invoice ships that part
+// to the same customer, or you mark it arrived. ----------
+function backorders(coId) {
+  const out = [], later = new Map();
+  for (const l of DB.all('line')) { if (!(num(l.f.qty) > 0) || !l.f.company) continue; const k = l.f.company + '|' + normPn(l.f.pn), d = String(l.f.date || '').slice(0, 10); if (d > (later.get(k) || '')) later.set(k, d); }
+  for (const l of DB.all('line')) {
+    const ord = num(l.f.ord), got = num(l.f.qty); if (!(ord > got) || l.f.boDone || !l.f.company || (coId && l.f.company !== coId)) continue;
+    const d = String(l.f.date || '').slice(0, 10); if ((later.get(l.f.company + '|' + normPn(l.f.pn)) || '') > d) continue;   // shipped since on a later invoice
+    out.push({ id: l.id, co: l.f.company, pn: l.f.pn || '', desc: l.f.desc || '', open: ord - got, date: d, invoice: l.f.invoice, days: d ? daysBetween(d, today()) : 0 });
+  }
+  return out.sort((a, b) => (a.date < b.date ? -1 : a.date > b.date ? 1 : 0));
+}
 function needsYou() {
   const t0 = today(), A = agg(), items = [];
   for (const { r, late } of followUps()) {
     if (late < 0) continue;
     items.push({ kind: 'follow', tone: late > 0 ? 'bad' : 'warn', id: r.id, t: 'activity', title: r.f.text || r.f.type || 'Follow-up', sub: coName(r.f.company), why: late > 0 ? late + (late === 1 ? ' day late' : ' days late') : 'Due today', pri: late > 0 ? 95 + Math.min(4, late / 10) : 90 });
   }
+  { const by = new Map(); for (const b of backorders()) { if (!DB.get(b.co)) continue; let a = by.get(b.co); if (!a) by.set(b.co, a = []); a.push(b); }
+    for (const [co, a] of by) items.push({ kind: 'backorder', tone: a[0].days > 14 ? 'bad' : 'warn', id: co, t: 'company', title: a.length === 1 ? a[0].pn + ' on backorder' : a.length + ' parts on backorder', sub: coName(co), why: 'waiting ' + a[0].days + (a[0].days === 1 ? ' day' : ' days') + (a.length === 1 && a[0].open !== 1 ? ', ' + a[0].open + ' to come' : ''), pri: 86 + Math.min(6, a[0].days / 7) }); }
   for (const q of DB.all('quote')) {
     if (q.f.status && q.f.status !== 'Open') continue;
     const qd = (q.f.date || '').slice(0, 10); if (!qd) continue;

@@ -11,6 +11,7 @@ const TOOL_GROUPS = [
     ['weekplan', 'Week ahead', 'Stops and follow-ups for the next 7 days', 'stop'],
   ]],
   ['Customers', [
+    ['backorders', 'Backorders', 'Parts ordered on an invoice that have not all shipped yet', 'part', 'core'],
     ['reorder', 'Reorder radar', 'Customers past their usual gap between orders', 'company', 'core'],
     ['winback', 'Win-back', 'Good customers who have gone quiet for 60 days or more', 'company'],
     ['health', 'Customer health', 'Everyone scored, worst first', 'company'],
@@ -27,6 +28,7 @@ const TOOL_GROUPS = [
   ]],
   ['Housekeeping', [
     ['missing', 'Missing info', 'Customers with no address, phone or contact', 'ins', 'edit'],
+    ['datacheck', 'Data check', 'Totals that do not add up, records missing a customer or a date', 'ins', 'check'],
     ['dupes', 'Possible duplicates', 'Customers that look like the same one twice, with merge', 'ins', 'copy'],
     ['export', 'Export to a spreadsheet', 'Any list out as a CSV file', 'ins', 'list'],
   ]],
@@ -115,3 +117,32 @@ TOOL.missing = () => { const A = agg(), has = DB.by('contact', 'company'), rows 
 TOOL.dupes = () => { const g = dupGroups(), A = agg(); if (!g.length) return '<div class="list"><div class="empty">No customers look like duplicates.</div></div>'; return '<div class="muted small">Merging moves every invoice, quote, log, stop, truck and contact onto the one you keep, and fills in anything it was missing.</div>' + g.map(({ why, list }) => { const sorted = list.slice().sort((a, b) => ((A.co.get(b.id) || {}).n || 0) - ((A.co.get(a.id) || {}).n || 0)), keep = sorted[0]; return '<div class="list"><div class="group"><span>' + why.replace(/^./, (m) => m.toUpperCase()) + '</span><span>' + list.length + ' records</span></div>' + sorted.map((c, i) => '<div class="row"><button class="grow" data-a="open" data-t="company" data-id="' + c.id + '"><div class="t">' + esc(c.f.name) + '</div><div class="s">' + esc([c.f.city, c.f.phone, ((A.co.get(c.id) || {}).n || 0) + ' invoices'].filter(Boolean).join('  •  ')) + '</div></button>' + (i === 0 ? pill('keep', 'ok') : '<button class="btn sm" data-a="merge" data-keep="' + keep.id + '" data-drop="' + c.id + '">Merge into ' + esc(keep.f.name) + '</button>') + '</div>').join('') + '</div>'; }).join(''); };
 TOOL.export = () => '<div class="muted small">' + (HOST && HOST.saveFile ? 'Saves a CSV file.' : 'Copies the list so you can paste it into a spreadsheet.') + '</div><div class="list">' + [['company', 'Customers'], ['contact', 'People'], ['part', 'Parts'], ['invoice', 'Invoices'], ['line', 'Invoice lines'], ['quote', 'Quotes'], ['activity', 'Log and follow-ups'], ['stop', 'Stops'], ['core', 'Cores'], ['truck', 'Trucks']].map(([t, l]) => '<div class="row">' + kico(t) + '<span class="grow t">' + l + '</span><span class="muted num">' + DB.all(t).length.toLocaleString() + '</span><button class="btn sm" data-a="csv" data-v="' + t + '">Export</button></div>').join('') + '</div>';
 INPUT.tf = (el) => { S.f[el.dataset.k] = el.value; const tmp = document.createElement('div'); tmp.innerHTML = TOOL[S.tool](); $('tool-out').innerHTML = tmp.querySelector('#tool-out').innerHTML; };
+
+TOOL.backorders = () => { const all = backorders().filter((b) => DB.get(b.co)); if (!all.length) return '<div class="list"><div class="empty">Nothing on backorder. When an invoice ships fewer than were ordered, the rest shows here until a later invoice ships it, or you mark it arrived.</div></div>';
+  const by = new Map(); for (const b of all) { let a = by.get(b.co); if (!a) by.set(b.co, a = []); a.push(b); }
+  return [...by].map(([co, a]) => '<section class="col" style="gap:8px"><div class="bar"><h2 class="grow">' + esc(coName(co)) + '</h2><button class="btn sm quiet" data-a="open" data-t="company" data-id="' + co + '">Open</button></div><div class="list">' + a.map(boRow).join('') + '</div></section>').join(''); };
+
+// ---------- Data check: things that do not add up, each with a way to open it and, where it is safe, a fix in one tap ----------
+function dataProblems() {
+  const byInv = DB.by('line', 'invoice'), out = [], seen = new Map();
+  const lineSum = (i) => Math.round((byInv.get(i.id) || []).reduce((s, l) => s + (l.f.total != null && l.f.total !== '' ? num(l.f.total) : (num(l.f.qty) || 1) * num(l.f.price)), 0) * 100) / 100;
+  const add = (key, title, why, recs, fix) => { if (recs.length) out.push({ key, title, why, recs, fix }); };
+  const invs = DB.all('invoice');
+  add('nototal', 'Invoices with lines but no total', 'They count as $0 in every sales figure.', invs.filter((i) => !num(i.f.total) && lineSum(i) !== 0), 'inv-total');
+  add('over', 'Lines add up to more than the invoice', 'The total is lower than its lines, so a line or the total was read wrong.', invs.filter((i) => num(i.f.total) > 0 && lineSum(i) > num(i.f.total) + 1), '');
+  for (const i of invs) { const k = normPn(i.f.number); if (!k) continue; const a = seen.get(k) || []; a.push(i); seen.set(k, a); }
+  add('dupnum', 'The same invoice number twice', 'Sales are counted twice. Open both and delete the extra one.', [...seen.values()].filter((a) => a.length > 1).flat(), '');
+  add('invco', 'Invoices with no customer', 'They are left out of every customer\u2019s figures.', invs.filter((i) => !i.f.company || !DB.get(i.f.company)), '');
+  add('invdate', 'Invoices with no date', 'They are left out of every month and period.', invs.filter((i) => !i.f.date), '');
+  add('quoteco', 'Quotes with no customer', 'Nobody to send them to or follow up with.', DB.all('quote').filter((q) => !q.f.company || !DB.get(q.f.company)), '');
+  add('orphan', 'Invoice lines whose invoice is gone', 'Left behind when an invoice was deleted; they still count in part sales.', DB.all('line').filter((l) => l.f.invoice && !DB.get(l.f.invoice)), 'del-orphans');
+  return out;
+}
+TOOL.datacheck = () => { const ps = dataProblems(); if (!ps.length) return '<div class="list"><div class="empty">Everything adds up. Totals match their lines, and every invoice and quote has a customer and a date.</div></div>';
+  const recRow = (r) => r.t === 'line' ? '<div class="row">' + kico('part') + '<span class="grow"><div class="t pn">' + esc(r.f.pn || 'Line') + '</div><div class="s">' + esc([r.f.desc, niceDate(r.f.date), money(r.f.total)].filter(Boolean).join('  \u2022  ')) + '</div></span></div>' : row(r.t, r.id, r.t === 'invoice' ? (r.f.number || 'Invoice') : (r.f.title || 'Quote'), [coName(r.f.company) || 'No customer', niceDate(r.f.date)].filter(Boolean).join('  \u2022  '), '<span class="num">' + money(r.f.total) + '</span>', true);
+  const fixBtn = (p) => p.fix === 'inv-total' ? '<button class="btn sm ink" data-a="dc-fix" data-k="inv-total">Set each total to its lines</button>' : p.fix === 'del-orphans' ? '<button class="btn sm ink" data-a="dc-fix" data-k="del-orphans">Remove these ' + p.recs.length + '</button>' : '';
+  return ps.map((p) => '<section class="col" style="gap:8px"><div class="bar"><h2 class="grow">' + esc(p.title) + ' <span class="muted">' + p.recs.length + '</span></h2>' + fixBtn(p) + '</div><div class="muted small">' + esc(p.why) + '</div><div class="list">' + p.recs.slice(0, 30).map(recRow).join('') + '</div>' + (p.recs.length > 30 ? '<div class="muted small">and ' + (p.recs.length - 30) + ' more</div>' : '') + '</section>').join(''); };
+ACT['dc-fix'] = (el) => { const p = dataProblems().find((x) => x.fix === el.dataset.k); if (!p) return; const undo = [];
+  if (p.fix === 'inv-total') { const byInv = DB.by('line', 'invoice'); for (const i of p.recs) { const sum = Math.round((byInv.get(i.id) || []).reduce((s, l) => s + (l.f.total != null && l.f.total !== '' ? num(l.f.total) : (num(l.f.qty) || 1) * num(l.f.price)), 0) * 100) / 100; undo.push([i.id, i.f.total]); DB.put('invoice', i.id, { total: sum }); }
+    render(); toast(p.recs.length + (p.recs.length === 1 ? ' total set' : ' totals set') + ' from the lines', () => { for (const [id, t] of undo) DB.put('invoice', id, { total: t }); render(); }); }
+  else if (p.fix === 'del-orphans') { for (const l of p.recs) { DB.del(l.id); undo.push(l.id); } render(); toast(undo.length + ' lines removed', () => { for (const id of undo) DB.restore(id); render(); }); } };

@@ -28,10 +28,10 @@ function partHero(p, sold) {
 }
 function companyHero(c, e) {
   if (!e || !e.spend12) return '';
-  const t0 = today(), a = shiftDate(t0, -365), b = shiftDate(t0, -730), months = last12(), per = new Map(months.map((m) => [m, 0])); let prev = 0;
-  for (const i of DB.by('invoice', 'company').get(c.id) || []) { const d = String(i.f.date || '').slice(0, 10), amt = num(i.f.total); if (!d) continue; if (d < a && d >= b) prev += amt; const m = ymOf(d); if (per.has(m)) per.set(m, per.get(m) + amt); }
+  const t0 = today(), a = shiftDate(t0, -365), b = shiftDate(t0, -730), months = last12(), per = new Map(months.map((m) => [m, 0])); let prev = 0, back = 0;
+  for (const i of DB.by('invoice', 'company').get(c.id) || []) { const d = String(i.f.date || '').slice(0, 10), amt = num(i.f.total); if (!d) continue; if (d < a && d >= b) prev += amt; if (d >= a && amt < 0) back -= amt; const m = ymOf(d); if (per.has(m)) per.set(m, per.get(m) + amt); }
   const diff = e.spend12 - prev, up = diff >= 0;
-  return heroHtml({ cap: 'Bought in the last 12 months', big: cash0(e.spend12), delta: prev > 0 ? (up ? '+' : '−') + cash0(Math.abs(diff)) + '<span>' + (up ? '+' : '−') + pct1(Math.abs(diff) / prev) + ' on the year before</span>' : '', tone: up ? 'up' : 'down',
+  return heroHtml({ cap: 'Bought in the last 12 months' + (back >= 1 ? ', after ' + cash0(back) + ' returned' : ''), big: cash0(e.spend12), delta: prev > 0 ? (up ? '+' : '−') + cash0(Math.abs(diff)) + '<span>' + (up ? '+' : '−') + pct1(Math.abs(diff) / prev) + ' on the year before</span>' : '', tone: up ? 'up' : 'down',
     svg: miniLine(months.map((m) => Math.max(0, per.get(m))), prev > 0 && !up ? 'bad' : 'ok', 'Spend each month over the last 12 months', months.map((m) => mon12(m) + ': ' + cash0(Math.max(0, per.get(m))))) });
 }
 // Today: the month so far against last month to the same day, with the running totals drawn as two lines

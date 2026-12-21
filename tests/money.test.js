@@ -13,4 +13,12 @@ console.log('  ok "last N days" covers N days, and months end on their real last
 const ln = d.put('line', null, { pn: 'K1', qty: 0, price: 50, total: 0, company: a.id, date: '2026-12-01' });
 assert.equal(X.partIndex().sold.get('K1'), undefined, 'a line with none shipped is not a sale'); d.del(ln.id);
 console.log('  ok a backordered line with none shipped is not counted as sold');
+{ const d = new X.Store('bo', new X.MemDisk()); X.setDB(d);
+  const a = d.put('company', null, { name: 'Acme Hauling' }), inv = d.put('invoice', null, { number: 'KP1', company: a.id, date: '2026-12-10', total: 10 });
+  const l = d.put('line', null, { invoice: inv.id, company: a.id, pn: 'K093-1215', qty: 1, ord: 3, price: 5, total: 5, date: '2026-12-10' });
+  const b = X.backorders(); assert.equal(b.length, 1); assert.equal(b[0].open, 2); assert.equal(b[0].days, 5);
+  assert.ok(X.needsYou().some((n) => n.kind === 'backorder' && /K093-1215 on backorder/.test(n.title)), 'a backorder shows on Today');
+  d.put('line', l.id, { boDone: true }); assert.equal(X.backorders().length, 0, 'marked arrived'); d.put('line', l.id, { boDone: false });
+  d.put('line', null, { company: a.id, pn: 'K0931215', qty: 2, price: 5, date: '2026-12-14' }); assert.equal(X.backorders().length, 0, 'a later invoice shipping the part clears it');
+  console.log('  ok parts ordered but not shipped stay on backorder until they ship or are marked arrived'); }
 console.log('all passed');

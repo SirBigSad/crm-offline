@@ -13,12 +13,12 @@ function piMoney(s) { s = String(s).replace(/,/g, ''); const neg = s.endsWith('-
 function piIso(d) { const m = /^(\d{1,2})[-/](\d{1,2})[-/](\d{2,4})$/.exec(d || ''); if (!m) return ''; let y = +m[3]; if (y < 100) y += 2000; return y + '-' + pad2(+m[1]) + '-' + pad2(+m[2]); }
 
 function piHeader(text) {
-  const lines = text.replace(/\r/g, '').split('\n'), h = { invoice: '', quoteNo: '', customer: '', acct: '', po: '', date: '', expiry: '', quote: false, credit: false };
+  const lines = text.replace(/\r/g, '').split('\n'), h = { invoice: '', quoteNo: '', customer: '', acct: '', po: '', date: '', expiry: '', quote: false, credit: false, creditOf: '' };
   for (const raw of lines) { const m = PI_INV.exec(raw); if (m) { h.invoice = m[1]; break; } }
   if (!h.invoice) { const m = PI_INV2.exec(text); if (m) h.invoice = m[1]; }
   const mq = PI_QNO.exec(text); if (mq) h.quoteNo = mq[1];
   if (text.toUpperCase().includes('QUOTATION') || (h.quoteNo && !h.invoice)) h.quote = true;   // an invoice made from a quote names the quote it came from: that alone does not make it a quote
-  for (const raw of lines) { const t = raw.trim().toUpperCase(); if (t.startsWith('CREDIT ON INVOICE') || t.includes('CREDIT MEMO')) h.credit = true; }
+  for (const raw of lines) { const t = raw.trim().toUpperCase(); if (t.startsWith('CREDIT ON INVOICE') || t.includes('CREDIT MEMO')) { h.credit = true; const o = /CREDIT ON INVOICE\s*#?\s*([A-Z]{0,3}\d{4,})/.exec(t); if (o && !h.creditOf) h.creditOf = o[1]; } }
   const me = PI_EXP.exec(text); if (me) h.expiry = me[1];
   for (let i = 0; i < lines.length; i++) {
     const raw = lines[i], trim = raw.trim();
@@ -96,7 +96,7 @@ function coreForReturn(company, l) {
 function parseInvoiceText(text) {
   text = unstamp(text);
   const h = piHeader(text), lines = piLines(text), t = piTotals(text);
-  return Object.assign({ kind: h.quote ? 'QUOTE' : h.credit ? 'CREDIT' : 'INVOICE', number: h.quote ? h.quoteNo : h.invoice, invoice: h.invoice, customer: h.customer, acct: h.acct, po: h.po, date: piIso(h.date), expiry: piIso(h.expiry), lines }, t);
+  return Object.assign({ kind: h.quote ? 'QUOTE' : h.credit ? 'CREDIT' : 'INVOICE', number: h.quote ? h.quoteNo : h.invoice, invoice: h.invoice, customer: h.customer, acct: h.acct, po: h.po, creditOf: h.credit ? h.creditOf : '', date: piIso(h.date), expiry: piIso(h.expiry), lines }, t);
 }
 
 // ---------- PDF -> lines of text ----------
@@ -151,7 +151,7 @@ function planPdf(p, fileName) {
   { const kp = /kp\d{4,}/i.exec(fileName || ''); if (kp && p.kind === 'QUOTE') { p.kind = 'INVOICE'; p.number = /^kp\d/i.test(p.invoice || '') ? p.invoice : kp[0].toUpperCase(); } }   // the file is named for an invoice number: it is that invoice, whatever quote it mentions
   if (/quotation/i.test(fileName || '') && p.kind === 'INVOICE' && !p.number) p.kind = 'QUOTE';   // the file is named a quotation and no invoice number was read: it is a quote
   const co = matchCustomer(p), ix = partIndex(), isQuote = p.kind === 'QUOTE';
-  const lines = p.lines.map((l) => { const qty = l.ship === 0 && !l.ext ? 0 : l.ship || l.ord || 1, k = normPn(l.part), sold = (ix.sold.get(k) || []).filter((s) => s.price).map((s) => s.price).sort((a, b) => a - b), usual = sold.length >= 3 ? sold[sold.length >> 1] : 0; return { pn: l.part, desc: l.desc, qty, price: l.unit, total: l.ext, core: l.core, known: ix.byPn.has(k), off: usual && !l.core && l.unit > 0 ? (l.unit - usual) / usual : 0, usual }; });
+  const lines = p.lines.map((l) => { const qty = l.ship === 0 && !l.ext ? 0 : l.ship || l.ord || 1, k = normPn(l.part), sold = (ix.sold.get(k) || []).filter((s) => s.price).map((s) => s.price).sort((a, b) => a - b), usual = sold.length >= 3 ? sold[sold.length >> 1] : 0; return { pn: l.part, desc: l.desc, qty, ord: isFinite(l.ord) ? l.ord : null, price: l.unit, total: l.ext, core: l.core, known: ix.byPn.has(k), off: usual && !l.core && l.unit > 0 ? (l.unit - usual) / usual : 0, usual }; });
   for (const l of lines) { l.orig = l.pn; const rule = DB.get(pdfRuleId(l.pn)); if (!rule) continue; if (rule.f.to && normPn(rule.f.to) !== normPn(l.pn)) { l.pn = rule.f.to; l.fixed = true; l.known = ix.byPn.has(normPn(l.pn)); } if (+rule.f.skips >= 2) { l.on = false; l.skipped = true; } }
   const sum = Math.round(lines.reduce((s, l) => s + l.total, 0) * 100) / 100, total = p.pleasePay != null ? p.pleasePay : p.subTotal != null ? p.subTotal + (p.tax || 0) + (p.freight || 0) : sum;
   const num = String(p.number || '').trim().toLowerCase();
@@ -162,7 +162,7 @@ function planPdf(p, fileName) {
   if (p.pleasePay != null && Math.abs(sum + (p.tax || 0) + (p.freight || 0) - p.pleasePay) > 0.02) problems.push('Lines, tax and freight add up to ' + money(sum + (p.tax || 0) + (p.freight || 0)) + ' but the PDF says ' + money(p.pleasePay));
   let won = null;
   if (co && p.kind === 'INVOICE') { const pns = new Set(lines.map((l) => normPn(l.pn))); let best = 0; for (const q of DB.by('quote', 'company').get(co.id) || []) { if ((q.f.status || 'Open') !== 'Open' || !(q.f.lines || []).length) continue; const hit = q.f.lines.filter((l) => pns.has(normPn(l.pn))).length; if (hit && hit / q.f.lines.length >= 0.5 && hit > best) { best = hit; won = q.id; } } }
-  return { won, markWon: !!won, file: fileName, kind: p.kind, number: p.number, date: p.date || today(), expiry: p.expiry, po: p.po, acct: p.acct, pdfCustomer: p.customer, company: co ? co.id : '', companyName: co ? co.f.name : p.customer, lines, sum, total, tax: p.tax || 0, freight: p.freight || 0, dup, problems, include: !dup && !!p.number && lines.length > 0 };
+  return { won, markWon: !!won, file: fileName, kind: p.kind, number: p.number, date: p.date || today(), expiry: p.expiry, po: p.po, creditOf: p.creditOf || '', acct: p.acct, pdfCustomer: p.customer, company: co ? co.id : '', companyName: co ? co.f.name : p.customer, lines, sum, total, tax: p.tax || 0, freight: p.freight || 0, dup, problems, include: !dup && !!p.number && lines.length > 0 };
 }
 // Files one plan. Everything it makes or changes carries the batch id, so a whole import can be taken back later.
 function filePlan(plan, batch, opts) {
@@ -179,9 +179,9 @@ function filePlan(plan, batch, opts) {
   for (const l of lines) { const k = normPn(l.pn); if (!k || ix.byPn.has(k) || newPn.has(k)) continue; newPn.add(k); put('part', { pn: l.pn.replace(/[#*]+$/, ''), desc: l.core ? '' : l.desc, check: true }); }
   const sum = Math.round(lines.reduce((s, l) => s + l.total, 0) * 100) / 100, total = cut ? Math.round((sum + plan.tax + plan.freight) * 100) / 100 : plan.total;
   if (plan.kind === 'QUOTE') { put('quote', { title: 'Q-' + plan.date.slice(2).replace(/-/g, '') + ' ' + (coName(company) || name) + (plan.number ? ' (' + plan.number + ')' : ''), company, date: plan.date, expires: plan.expiry || shiftDate(plan.date, num(settings().quoteDays) || 30), status: 'Open', total, lines: lines.map((l) => ({ pn: l.pn, desc: l.desc, qty: l.qty, price: l.price })) }); return { made }; }
-  const inv = put('invoice', { number: plan.number, company, date: plan.date, total, importedAt: Date.now(), file: plan.file, po: plan.po || '', notes: [plan.kind === 'CREDIT' ? 'Credit memo' : '', plan.po ? 'PO ' + plan.po : '', plan.tax ? 'Tax ' + money(plan.tax) : '', plan.freight ? 'Freight ' + money(plan.freight) : ''].filter(Boolean).join('. ') });
+  const inv = put('invoice', { number: plan.number, company, date: plan.date, total, importedAt: Date.now(), file: plan.file, po: plan.po || '', creditOf: plan.creditOf || '', notes: [plan.kind === 'CREDIT' ? 'Credit memo' : '', plan.po ? 'PO ' + plan.po : '', plan.tax ? 'Tax ' + money(plan.tax) : '', plan.freight ? 'Freight ' + money(plan.freight) : ''].filter(Boolean).join('. ') });
   for (const l of lines) {
-    put('line', { invoice: inv.id, company, pn: l.pn, desc: l.desc, qty: l.qty, price: l.price, total: l.total, date: plan.date, core: !!l.core });
+    put('line', Object.assign({ invoice: inv.id, company, pn: l.pn, desc: l.desc, qty: l.qty, price: l.price, total: l.total, date: plan.date, core: !!l.core }, l.ord > 0 && l.ord > num(l.qty) && plan.kind === 'INVOICE' ? { ord: l.ord } : {}));   // ordered more than shipped: the rest is on backorder
     if (!l.core) continue;
     if (l.total > 0) put('core', { desc: 'Core, ' + l.pn, pn: l.pn, company, direction: 'Owed by Customer', status: 'Open', amount: l.total, opened: plan.date, due: shiftDate(plan.date, 30), notes: 'Billed on ' + plan.number + ', ' + l.qty + ' at ' + money(l.price) });
     else if (l.total < 0) {           // a core line below zero is a core coming back: it closes the one that was owed, or is kept as a returned core when none was on file

@@ -27,7 +27,7 @@ let n = 0; const ok = (name) => console.log('  ok ' + (++n) + ' ' + name);
   assert.equal(inv.kind, 'INVOICE'); assert.equal(inv.number, 'KP180001'); assert.equal(inv.customer, 'LAKELAND AGGREGATES'); assert.equal(inv.acct, '40147'); assert.equal(inv.po, 'PO7781'); assert.equal(inv.date, '2026-12-03');
   assert.deepEqual(inv.lines.map((l) => [l.loc, l.part, l.ship, l.unit, l.ext, l.core]), [['MS1A1', '3030Q', 4, 139, 556, false], ['BAY02', 'A22-6100', 1, 1485, 1485, false], ['', 'A22-6100#', 1, 350, 350, true], ['MS4A2', 'ZZ-NEW-77', 6, 4.25, 25.5, false]]);
   assert.equal(inv.lines[1].desc, 'DEF PUMP MODULE REMAN INCLUDES GASKET KIT'); assert.equal(inv.subTotal, 2416.5); assert.equal(inv.tax, 169.16); assert.equal(inv.pleasePay, 2585.66);
-  const cr = X.parseInvoiceText(crText); assert.equal(cr.kind, 'CREDIT'); assert.equal(cr.lines[0].ext, -350); assert.equal(cr.pleasePay, -374.5);
+  const cr = X.parseInvoiceText(crText); assert.equal(cr.kind, 'CREDIT'); assert.equal(cr.lines[0].ext, -350); assert.equal(cr.pleasePay, -374.5); assert.equal(cr.creditOf, 'KP180001'); assert.equal(inv.creditOf, '');
   ok((lib ? 'two PDF files read end to end' : 'invoice and credit text (no PDF library on this machine)') + ': header, lines, totals');
   // 4 the plan, and what filing it makes
   const db = new X.Store('pc', new X.MemDisk()); X.setDB(db); X.loadDemo();
@@ -42,7 +42,7 @@ let n = 0; const ok = (name) => console.log('  ok ' + (++n) + ' ' + name);
   const owed = X.coresOwed(lake.id).filter((c) => c.f.pn === 'A22-6100#'); assert.equal(owed.length, 1); assert.equal(owed[0].f.amount, 350);
   assert.equal(X.planPdf(inv, 'again.pdf').dup, true); assert.equal(X.planPdf(inv, 'again.pdf').include, false);
   // the credit memo closes that core and files as a negative invoice
-  const cplan = X.planPdf(cr, 'credit.pdf'); assert.equal(cplan.kind, 'CREDIT'); assert.equal(cplan.total, -374.5); X.filePlan(cplan, 'b2');
+  const cplan = X.planPdf(cr, 'credit.pdf'); assert.equal(cplan.kind, 'CREDIT'); assert.equal(cplan.total, -374.5); X.filePlan(cplan, 'b2'); assert.equal(db.all('invoice').find((x) => x.f.number === 'KP180044').f.creditOf, 'KP180001', 'the credit memo is filed with the invoice it credits');
   assert.equal(X.coresOwed(lake.id).filter((c) => c.f.pn === 'A22-6100#').length, 0);
   X.undoBatch('b2'); assert.equal(X.coresOwed(lake.id).filter((c) => c.f.pn === 'A22-6100#').length, 1, 'taking the credit back reopens the core');
   // a core coming back with nothing open for it is still kept, as a returned core, and undo takes it away again
