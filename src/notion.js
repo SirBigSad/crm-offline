@@ -7,11 +7,13 @@ const canNotion = () => !!(HOST && HOST.http);
 async function notionRun(token, textOnly, keep) {
   sheet('Reading from Notion', '<div class="muted">' + (textOnly ? 'Looking for knowledge pages that are new or changed.' : 'Reading everything.') + ' Keep the app open.</div><div id="notion-prog" class="muted"></div>');
   let seen = {}; try { seen = (await DISK.kvGet('notionSeen')) || {}; } catch (_) {}
+  bigStart();
   try {
     const rep = await importFromNotion(token, HOST.http, (m) => { const p = $('notion-prog'); if (p) p.textContent = m; }, { textOnly, seen });
     if (keep) { NOTION_TOKEN = token; await DISK.kvSet('notionToken', token); }
-    await DISK.kvSet('notionSeen', seen); foldTwins(); closeSheet(); importDone(rep);
+    await DISK.kvSet('notionSeen', seen); foldTwins(); closeSheet(); importDone(rep, bigEnd());
   } catch (e) {
+    if (DB.jr) DB.journalEnd();
     try { await DISK.kvSet('notionSeen', seen); } catch (_) {}
     const bad = /did not accept/i.test(String(e && e.message)); if (bad && NOTION_TOKEN === token) { NOTION_TOKEN = ''; await DISK.kvSet('notionToken', ''); }
     closeSheet(); if (bad) notionAsk(textOnly, 'Notion did not accept that token. Paste it again.'); else toast((e && e.message) || 'Could not read from Notion');

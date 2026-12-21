@@ -42,7 +42,7 @@ function saveText(name, text) { if (HOST && HOST.saveFile) { Promise.resolve(HOS
 // The input that receives the files therefore lives outside every screen and is never redrawn.
 const PICK = {
   pdf: { accept: 'application/pdf,.pdf', multiple: true, got: async (files) => { const out = []; for (const f of files) out.push({ name: f.name, buf: await f.arrayBuffer() }); await importPdfs(out); } },
-  data: { accept: '.json,application/json', multiple: true, got: async (files) => { const out = []; for (const f of files) out.push({ name: f.name, text: await f.text() }); importDone(importFiles(out)); } },
+  data: { accept: '.json,application/json', multiple: true, got: async (files) => { const out = []; for (const f of files) out.push({ name: f.name, text: await f.text() }); bigStart(); let rep; try { rep = importFiles(out); } finally { var u = bigEnd(); } importDone(rep, u); } },
   photo: { accept: 'image/*', multiple: true, got: async (files, d) => { let n = 0; for (const f of files) { const url = URL.createObjectURL(f); try { await addPhoto(d.t, d.id, await loadImage(url)); n++; } finally { URL.revokeObjectURL(url); } } if (n) { render(); toast(n === 1 ? 'Photo added' : n + ' photos added'); syncSoon(); } } },
 };
 function pickFiles(kind, data) {

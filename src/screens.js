@@ -357,10 +357,14 @@ Object.assign(ACT, {
   theme: (el) => { const v = el.dataset.v; try { localStorage.setItem('theme', v); } catch (_) {} if (v) document.documentElement.dataset.theme = v; else delete document.documentElement.dataset.theme; renderMain(); },
   'route-find': async () => { const s = settings(); try { const a = s.startAddr ? await geocode(s.startAddr) : null, b = s.endAddr ? await geocode(s.endAddr) : null; setSetting({ startLat: a ? a.lat : '', startLng: a ? a.lng : '', endLat: b ? b.lat : '', endLng: b ? b.lng : '' }); renderMain(); toast(a ? 'Start found' + (s.endAddr ? b ? ', end found' : ', end not found' : '') : 'Start address not found'); } catch (_) { toast('Could not reach the address lookup. It needs a connection.'); } },
 });
-function importDone(rep) {
+let IMPORT_UNDO = null;
+function importDone(rep, undo) {
+  IMPORT_UNDO = undo || null;
   const good = rep.filter((r) => !r.error), n = good.reduce((s, r) => s + (r.n || 0), 0);
   tidyDemo(); autoLinkSoon(300); DB.flush(); render(); syncSoon(500);
-  sheet('Import finished', '<div><b class="num" style="font-size:28px">' + n.toLocaleString() + '</b> records read</div><div class="list">' + rep.map((r) => '<div class="row"><span class="grow"><div class="t">' + esc(r.what || r.name) + '</div><div class="s">' + esc(r.error || (r.kind === 'misc' ? 'kept under Other lists' : r.kind ? 'into ' + ({ company: 'Customers', contact: 'People', part: 'Parts', invoice: 'Invoices', line: 'Invoice lines', quote: 'Quotes', activity: 'Log and follow-ups', core: 'Cores', truck: 'Trucks' }[r.kind]) : '')) + '</div></span>' + (r.error ? pill('skipped', 'bad') : '<span class="num">' + (r.n || 0).toLocaleString() + '</span>') + '</div>').join('') + '</div>');
+  sheet('Import finished', '<div><b class="num" style="font-size:28px">' + n.toLocaleString() + '</b> records read</div><div class="list">' + rep.map((r) => '<div class="row"><span class="grow"><div class="t">' + esc(r.what || r.name) + '</div><div class="s">' + esc(r.error || (r.kind === 'misc' ? 'kept under Other lists' : r.kind ? 'into ' + ({ company: 'Customers', contact: 'People', part: 'Parts', invoice: 'Invoices', line: 'Invoice lines', quote: 'Quotes', activity: 'Log and follow-ups', core: 'Cores', truck: 'Trucks' }[r.kind]) : '')) + '</div></span>' + (r.error ? pill('skipped', 'bad') : '<span class="num">' + (r.n || 0).toLocaleString() + '</span>') + '</div>').join('') + '</div>' + (IMPORT_UNDO && n ? '<button class="btn" data-a="import-undo">' + ic('back') + 'Take this import back</button><div class="muted small">Puts every record back the way it was before, and removes the ones this import added.</div>' : ''));
+}
+ACT['import-undo'] = () => { const u = IMPORT_UNDO; IMPORT_UNDO = null; closeSheet(); if (u) u();
 }
 CHANGE.set = (el) => { const k = el.dataset.k, v = el.type === 'number' ? num(el.value) : el.value.trim(), patch = { [k]: v }; if (k === 'startAddr') { patch.startLat = ''; patch.startLng = ''; } if (k === 'endAddr') { patch.endLat = ''; patch.endLng = ''; } setSetting(patch); };
 CHANGE.csort = (el) => { S.f.csort = el.value; renderMain(); };

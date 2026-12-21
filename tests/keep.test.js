@@ -19,4 +19,11 @@ const assert = require('assert'); const X = require('./load.js')(); const { Stor
   X.importFiles([{ name: 'linkmeta.json', text: JSON.stringify({ entries: meta(Date.now() - 864e5, 'old note') }) }]); DB.put('stop', 'stop-7', { note: 'gate code 4411' });
   X.importFiles([{ name: 'linkmeta.json', text: JSON.stringify({ entries: meta(Date.now() + 60e3, 'old note') }) }]);
   assert.equal(DB.get('stop-7').f.note, 'gate code 4411'); console.log('  ok bringing in the old app\'s lists again keeps what you edited here'); }
+{ const DB = new Store('phone-a', null); X.setDB(DB); const a = DB.put('company', 'co-a', { name: 'Acme', phone: '111' }); DB.put('company', 'co-b', { name: 'Bolt' }); DB.del('co-b');
+  const before = JSON.stringify([DB.get('co-a').f, !!DB.get('co-b')]), fut = (k) => Clock.fmt(Date.now() + 60e3, k, 'pc-a');
+  const file = { app: 'crm-offline', recs: [{ id: 'co-a', t: 'company', f: { phone: '999', city: 'Angola' }, m: { phone: fut(1), city: fut(2) } }, { id: 'co-b', t: 'company', f: { _del: false }, m: { _del: fut(3) } }, { id: 'co-new', t: 'company', f: { name: 'New Co' }, m: { name: fut(4) } }] };
+  DB.journalStart(); X.importFiles([{ name: 'backup.json', text: JSON.stringify(file) }]); const j = DB.journalEnd();
+  assert.equal(DB.get('co-a').f.phone, '999'); assert.ok(DB.get('co-b') && DB.get('co-new'), 'the import changed things');
+  DB.undoJournal(j); assert.equal(JSON.stringify([DB.get('co-a').f, !!DB.get('co-b')]).replace(',"city":""', ''), before); assert.equal(DB.get('co-new'), null);
+  assert.equal(a.f.city, ''); console.log('  ok one Undo takes a whole import back: edits, brought-back records and new ones'); }
 console.log('all passed');

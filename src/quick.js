@@ -10,9 +10,14 @@ function journal(db) {
   db.rawPut = put; db.rawDel = del;
 }
 function undoOf(entries) { return () => { for (const e of entries.slice().reverse()) { try { if (e.how === 'new') DB.rawDel(e.id); else if (e.how === 'del') DB.restore(e.id); else DB.rawPut(e.t, e.id, e.before); } catch (_) {} } if (S.sel && !DB.get(S.sel.id)) S.sel = S.stack.pop() || null; applyTabs(); render(); }; }
-function watchActions() { for (const table of [ACT, CHANGE]) for (const k of Object.keys(table)) { const fn = table[k]; if (k === 'undo') continue; table[k] = function () { if (!ACT_DEPTH) JOURNAL.length = 0; ACT_DEPTH++; try { return fn.apply(this, arguments); } finally { ACT_DEPTH--; } }; } }
+function watchActions() { for (const table of [ACT, CHANGE]) for (const k of Object.keys(table)) { const fn = table[k]; if (k === 'undo') continue; table[k] = function () { let mine = null; if (!ACT_DEPTH) { JOURNAL.length = 0; if (!DB.jr) { DB.journalStart(); mine = DB.jr; } } ACT_DEPTH++; try { return fn.apply(this, arguments); } finally { ACT_DEPTH--; if (mine && DB.jr === mine) DB.journalEnd(); } }; } }
 const UNDO_SKIP = new Set(['price', 'photo', 'modelpart']);   // things the app looked up itself are not "your change"
-function autoUndo() { const mine = JOURNAL.filter((e) => { const r = DB.raw ? DB.raw(e.id) : DB.get(e.id); return !(r && UNDO_SKIP.has(r.t)); }); return ACT_DEPTH && mine.length && mine.length <= 400 ? undoOf(mine) : null; }
+function autoUndo() { const mine = JOURNAL.filter((e) => { const r = DB.raw ? DB.raw(e.id) : DB.get(e.id); return !(r && UNDO_SKIP.has(r.t)); }); if (ACT_DEPTH && mine.length > 400 && DB.jr) return bigUndo(DB.jr); return ACT_DEPTH && mine.length ? undoOf(mine) : null; }
+// Imports and other big changes run past the end of a tap, so they note everything themselves: bigStart() before, bigEnd() after.
+// The undo puts every record back the way it was, and takes away the ones the import made.
+function bigUndo(j) { return () => { const n = DB.undoJournal(j); if (S.sel && !DB.get(S.sel.id)) S.sel = S.stack.pop() || null; render(); syncSoon(500); toast(n === 1 ? '1 record put back' : n.toLocaleString() + ' records put back'); }; }
+function bigStart() { DB.journalStart(); }
+function bigEnd() { const j = DB.journalEnd(); return j && j.size ? bigUndo(j) : null; }
 
 // ---------- recently opened ----------
 let RECENT = [];

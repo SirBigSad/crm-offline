@@ -102,7 +102,7 @@ class Store {
     this.recs = new Map(); this.lists = new Map(); this.idx = new Map();
     this.outbox = new Map();          // id -> Set(fields) changed here, not yet uploaded
     this.toDisk = new Set(); this.timer = null; this.rev = 0; this.tr = {}; this.gen = 0;
-    this.onChange = null;
+    this.onChange = null; this.jr = null;   // while set: how each record looked before a big action first changed it
   }
   async load() {
     if (!this.disk) return;
@@ -133,10 +133,28 @@ class Store {
     if (!this.timer && this.disk) this.timer = setTimeout(() => { this.timer = null; this.flush().catch((e) => { if (!this.timer) this.timer = setTimeout(() => { this.timer = null; this.flush(); }, 5000); throw e; }); }, 250);
     if (this.onChange) this.onChange(r, local);
   }
+  // Big actions (imports, restoring a copy) note how every record looked before they first touched it, so one Undo puts all of it back.
+  keep(id, r) { if (this.jr && !this.jr.has(id)) this.jr.set(id, r ? { f: JSON.parse(JSON.stringify(r.f)), gone: this.gone(r) } : null); }
+  // a stamp later than every field of the record, so a delete or a restore always counts, even over a stamp from a clock that ran ahead
+  after(r) { let top = ''; for (const k in r.m) if (r.m[k] > top) top = r.m[k]; let st = this.clock.now(); if (top && st <= top) { this.clock.pass(top); st = this.clock.now(); } return st; }
+  journalStart() { this.jr = new Map(); }
+  journalEnd() { const j = this.jr; this.jr = null; return j; }
+  undoJournal(j) {
+    let n = 0; const was = this.jr; this.jr = null;
+    for (const [id, old] of j) {
+      const r = this.recs.get(id); if (!r) continue;
+      if (!old || old.gone) { if (!this.gone(r)) { this.del(id); n++; } continue; }
+      if (this.gone(r)) this.restore(id);
+      const patch = {}; for (const k in r.f) if (k !== '_del' && !same(r.f[k], old.f[k])) patch[k] = old.f[k] !== undefined ? old.f[k] : Array.isArray(r.f[k]) ? [] : typeof r.f[k] === 'number' ? 0 : typeof r.f[k] === 'boolean' ? false : '';
+      if (Object.keys(patch).length) { Store.prototype.put.call(this, r.t, id, patch); n++; }
+    }
+    this.jr = was; return n;
+  }
   put(t, id, fields) {
     let r = id ? this.recs.get(id) : null;
     if (r && !('_del' in fields) && this.gone(r)) return r;   // deleted while a lookup was still running: its late answer does not bring it back
-    if (!r) { r = { id: id || uid(), t, f: {}, m: {} }; this.recs.set(r.id, r); }
+    if (this.jr && r) this.keep(r.id, r);
+    if (!r) { r = { id: id || uid(), t, f: {}, m: {} }; this.recs.set(r.id, r); if (this.jr && !this.jr.has(r.id)) this.jr.set(r.id, null); }
     const changed = [];
     for (const k in fields) {
       let v = fields[k]; if (v === undefined) continue;
@@ -149,12 +167,13 @@ class Store {
     if (changed.length) this.touch(r, true, changed);
     return r;
   }
-  del(id) { const r = this.recs.get(id); if (r && !this.gone(r)) { r.f._del = true; r.m._del = this.clock.now(); this.touch(r, true, ['_del']); } }
-  restore(id) { const r = this.recs.get(id); if (r && this.gone(r)) { r.f._del = false; r.m._del = this.clock.now(); this.touch(r, true, ['_del']); } }
+  del(id) { const r = this.recs.get(id); if (r && !this.gone(r)) { this.keep(id, r); r.f._del = true; r.m._del = this.after(r); this.touch(r, true, ['_del']); } }
+  restore(id) { const r = this.recs.get(id); if (r && this.gone(r)) { this.keep(id, r); r.f._del = false; r.m._del = this.after(r); this.touch(r, true, ['_del']); } }
   // Merge a record (or part of one) that came from another device or an import.
   // queue=true also lines the change up for upload: used by imports, which arrive on one device only.
   merge(inc, queue) {
     let r = this.recs.get(inc.id), changed = false; const got = [];
+    if (this.jr) this.keep(inc.id, r);
     if (!r) { r = { id: inc.id, t: inc.t, f: {}, m: {} }; this.recs.set(r.id, r); }
     for (const k in inc.m) {
       const st = inc.m[k]; this.clock.see(st);
