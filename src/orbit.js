@@ -4,9 +4,9 @@
 // on the inner ring, and the blue search button in the middle. Swipe up for everything, swipe down for the follow-ups.
 // Every other screen has a small round button bottom-right: tap it for home, press and hold it for the wheel.
 // Press and hold any part for its actions around your thumb. A truck's ECAT parts come one system at a time beside a dial.
-// Settings > Bottom bar on the phone switches back to the classic tabs. =====
+// It is the only phone layout; the classic tabs remain only on the PC. =====
 
-const orbitOn = () => typeof document !== 'undefined' && typeof window !== 'undefined' && !window.__noOrbit && !isWide() && settings().orbit !== 'off';
+const orbitOn = () => typeof document !== 'undefined' && typeof window !== 'undefined' && !window.__noOrbit && !isWide();
 const oHome = () => orbitOn() && S.tab === 'today' && !S.sel && !S.q && !S.searching;
 const oFeel = (k) => { try { if (typeof feel === 'function') feel(k); } catch (_) {} };
 const polarAt = (c, r, deg) => ({ x: c.x + r * Math.cos(deg * Math.PI / 180), y: c.y + r * Math.sin(deg * Math.PI / 180) });

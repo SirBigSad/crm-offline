@@ -133,12 +133,26 @@ async function pdfToText(buf, wide) {
 
 // ---------- invoice -> plan ----------
 const piName = (s) => String(s || '').toLowerCase().replace(/[^a-z0-9 ]/g, ' ').replace(/\b(inc|llc|co|corp|ltd)\b/g, ' ').replace(/\s+/g, ' ').trim();
+// Words that say nothing about which customer it is: two companies sharing one of these is no match.
+const PI_PLAIN = new Set('truck trucks trucking transport transportation freight express logistics lines line services service company enterprises enterprise group holdings repair repairs fleet fleets leasing sales supply equipment diesel motor motors farms farm the and of'.split(' '));
+const piWords = (s) => piName(s).split(' ').filter((w) => w.length >= 3 && !PI_PLAIN.has(w));
+// the name on the PDF fits this customer: the same name, a name you pointed at them before, or a telling word in common
+function piFits(c, want) {
+  if (!want) return true; const names = [c.f.name].concat(c.f.pdfNames || []);
+  if (names.some((n) => piName(n) === want)) return true;
+  const w = new Set(piWords(want)); return names.some((n) => piWords(n).some((x) => w.has(x)));
+}
 function matchCustomer(p) {
-  const all = DB.all('company');
-  if (p.acct) { const a = p.acct.toUpperCase(), hit = all.find((c) => String(c.f.account || '').trim().toUpperCase() === a); if (hit) return hit; }
-  const want = piName(p.customer); if (!want) return null;
-  const learned = all.find((c) => (c.f.pdfNames || []).some((n) => piName(n) === want)); if (learned) return learned;   // you pointed this name at them before
-  return all.find((c) => piName(c.f.name) === want) || all.find((c) => { const n = piName(c.f.name); return n && ((' ' + want + ' ').includes(' ' + n + ' ') || (' ' + n + ' ').includes(' ' + want + ' ')); }) || null;
+  const all = DB.all('company'), want = piName(p.customer);
+  const one = (list) => (list.length === 1 ? list[0] : null);
+  // The account number counts only when one customer has it and the name on the PDF fits them. A number read
+  // wrongly (the same on every PDF) can then no longer pull every invoice to one customer.
+  if (p.acct) { const a = p.acct.toUpperCase(), hit = one(all.filter((c) => String(c.f.account || '').trim().toUpperCase() === a)); if (hit && piFits(hit, want)) return hit; }
+  if (!want) return null;
+  const exact = one(all.filter((c) => piName(c.f.name) === want)); if (exact) return exact;
+  const learned = one(all.filter((c) => (c.f.pdfNames || []).some((n) => piName(n) === want))); if (learned) return learned;   // you pointed this name at them before
+  // part of a name: only a name of two words or more, or one long word, and only when just one customer fits
+  return one(all.filter((c) => { const n = piName(c.f.name); return n && (n.includes(' ') || n.length >= 6) && !PI_PLAIN.has(n) && ((' ' + want + ' ').includes(' ' + n + ' ') || (' ' + n + ' ').includes(' ' + want + ' ')); }));
 }
 // What you corrected on earlier imports is kept per part number as the PDF prints it: a corrected number is applied next time,
 // and a line you have left out twice in a row is left out by itself (tick it once and it comes back for good).
@@ -169,17 +183,19 @@ function filePlan(plan, batch, opts) {
   const made = [], lines = plan.lines.filter((l) => l.on !== false), cut = lines.length !== plan.lines.length;
   const put = (t, f) => { const r = DB.put(t, null, Object.assign({ batch }, f)); made.push(r.id); return r; };
   let company = plan.company; const name = (plan.companyName || '').trim();
-  if (!company && name) { const hit = DB.all('company').find((c) => (c.f.name || '').toLowerCase() === name.toLowerCase()); company = hit ? hit.id : put('company', { name, type: 'Customer', account: plan.acct || '' }).id; }
+  if (!company && name) { const hit = DB.all('company').find((c) => (c.f.name || '').toLowerCase() === name.toLowerCase()); company = hit ? hit.id : put('company', { name, type: 'Customer', account: plan.acct && !DB.all('company').some((c) => String(c.f.account || '').trim().toUpperCase() === String(plan.acct).trim().toUpperCase()) ? plan.acct : '' }).id; }
   const C = company && DB.get(company);
   if (C && !made.includes(company)) {          // remember what the PDF calls them, and their account number, for next time
-    const patch = {}; if (plan.pdfCustomer && piName(plan.pdfCustomer) !== piName(C.f.name) && !(C.f.pdfNames || []).some((n) => piName(n) === piName(plan.pdfCustomer))) patch.pdfNames = (C.f.pdfNames || []).concat(plan.pdfCustomer);
-    if (plan.acct && !C.f.account) patch.account = plan.acct; if (Object.keys(patch).length) DB.put('company', company, patch);
+    // a name or number is learned only when no other customer already has it, so one correction cannot claim every PDF
+    const pn = piName(plan.pdfCustomer), others = DB.all('company').filter((c) => c.id !== company), acct = String(plan.acct || '').trim().toUpperCase();
+    const patch = {}; if (pn.length >= 3 && pn !== piName(C.f.name) && !(C.f.pdfNames || []).some((n) => piName(n) === pn) && !others.some((c) => piName(c.f.name) === pn || (c.f.pdfNames || []).some((n) => piName(n) === pn))) patch.pdfNames = (C.f.pdfNames || []).concat(plan.pdfCustomer);
+    if (acct && !C.f.account && !others.some((c) => String(c.f.account || '').trim().toUpperCase() === acct)) patch.account = plan.acct; if (Object.keys(patch).length) DB.put('company', company, patch);
   }
   const ix = partIndex(), newPn = new Set();
   for (const l of lines) { const k = normPn(l.pn); if (!k || ix.byPn.has(k) || newPn.has(k)) continue; newPn.add(k); put('part', { pn: l.pn.replace(/[#*]+$/, ''), desc: l.core ? '' : l.desc, check: true }); }
   const sum = Math.round(lines.reduce((s, l) => s + l.total, 0) * 100) / 100, total = cut ? Math.round((sum + plan.tax + plan.freight) * 100) / 100 : plan.total;
-  if (plan.kind === 'QUOTE') { put('quote', { title: 'Q-' + plan.date.slice(2).replace(/-/g, '') + ' ' + (coName(company) || name) + (plan.number ? ' (' + plan.number + ')' : ''), company, date: plan.date, expires: plan.expiry || shiftDate(plan.date, num(settings().quoteDays) || 30), status: 'Open', total, lines: lines.map((l) => ({ pn: l.pn, desc: l.desc, qty: l.qty, price: l.price })) }); return { made }; }
-  const inv = put('invoice', { number: plan.number, company, date: plan.date, total, importedAt: Date.now(), file: plan.file, po: plan.po || '', creditOf: plan.creditOf || '', notes: [plan.kind === 'CREDIT' ? 'Credit memo' : '', plan.po ? 'PO ' + plan.po : '', plan.tax ? 'Tax ' + money(plan.tax) : '', plan.freight ? 'Freight ' + money(plan.freight) : ''].filter(Boolean).join('. ') });
+  if (plan.kind === 'QUOTE') { put('quote', { title: 'Q-' + plan.date.slice(2).replace(/-/g, '') + ' ' + (coName(company) || name) + (plan.number ? ' (' + plan.number + ')' : ''), company, pdfName: plan.pdfCustomer || '', date: plan.date, expires: plan.expiry || shiftDate(plan.date, num(settings().quoteDays) || 30), status: 'Open', total, lines: lines.map((l) => ({ pn: l.pn, desc: l.desc, qty: l.qty, price: l.price })) }); return { made }; }
+  const inv = put('invoice', { number: plan.number, company, pdfName: plan.pdfCustomer || '', date: plan.date, total, importedAt: Date.now(), file: plan.file, po: plan.po || '', creditOf: plan.creditOf || '', notes: [plan.kind === 'CREDIT' ? 'Credit memo' : '', plan.po ? 'PO ' + plan.po : '', plan.tax ? 'Tax ' + money(plan.tax) : '', plan.freight ? 'Freight ' + money(plan.freight) : ''].filter(Boolean).join('. ') });
   for (const l of lines) {
     put('line', Object.assign({ invoice: inv.id, company, pn: l.pn, desc: l.desc, qty: l.qty, price: l.price, total: l.total, date: plan.date, core: !!l.core }, l.ord > 0 && l.ord > num(l.qty) && plan.kind === 'INVOICE' ? { ord: l.ord } : {}));   // ordered more than shipped: the rest is on backorder
     if (!l.core) continue;

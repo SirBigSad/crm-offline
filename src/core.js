@@ -18,7 +18,7 @@ function normDate(v) {
 }
 // Words are kept as text and line lists as lists, whatever an import or an old file handed over: a part number that arrived as a
 // number becomes its digits, and anything that is not text at all is emptied.
-const TEXT_KEYS = new Set(['creditOf', 'name', 'title', 'desc', 'text', 'pn', 'number', 'phone', 'email', 'city', 'state', 'zip', 'address', 'note', 'notes', 'unit', 'make', 'model', 'vin', 'brand', 'category', 'role', 'type', 'status', 'account', 'dock', 'topic', 'direction', 'driver', 'aka', 'xref', 'bzBin', 'bzId', 'bzBy', 'bzCust']);
+const TEXT_KEYS = new Set(['creditOf', 'pdfName', 'name', 'title', 'desc', 'text', 'pn', 'number', 'phone', 'email', 'city', 'state', 'zip', 'address', 'note', 'notes', 'unit', 'make', 'model', 'vin', 'brand', 'category', 'role', 'type', 'status', 'account', 'dock', 'topic', 'direction', 'driver', 'aka', 'xref', 'bzBin', 'bzId', 'bzBy', 'bzCust']);
 function normField(k, v) {
   if (DATE_KEYS.has(k)) return normDate(v);
   if (TEXT_KEYS.has(k)) return typeof v === 'string' ? v : typeof v === 'number' && isFinite(v) ? String(v) : '';

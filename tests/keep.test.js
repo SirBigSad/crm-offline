@@ -26,4 +26,11 @@ const assert = require('assert'); const X = require('./load.js')(); const { Stor
   assert.equal(DB.get('co-a').f.phone, '999'); assert.ok(DB.get('co-b') && DB.get('co-new'), 'the import changed things');
   DB.undoJournal(j); assert.equal(JSON.stringify([DB.get('co-a').f, !!DB.get('co-b')]).replace(',"city":""', ''), before); assert.equal(DB.get('co-new'), null);
   assert.equal(a.f.city, ''); console.log('  ok one Undo takes a whole import back: edits, brought-back records and new ones'); }
+{ const DB = new Store('phone-a', null); X.setDB(DB); const acme = DB.put('company', null, { name: 'Acme Truck Co' }), bolt = DB.put('company', null, { name: 'Bolt Freight' });
+  const pdf = (customer, number) => ({ kind: 'INVOICE', number, invoice: number, customer, acct: '01', date: '2026-12-01', lines: [{ part: 'K100', desc: 'Filter', ship: 1, ord: 1, unit: 10, ext: 10 }], subTotal: 10, tax: 0, freight: 0 });
+  const a = X.planPdf(pdf('ACME TRUCKING SERVICES', 'KP1'), 'KP1.pdf'); a.company = acme.id; a.companyName = 'Acme Truck Co'; X.filePlan(a, 'b1', {});   // you fix the name once
+  assert.equal(X.planPdf(pdf('BOLT FREIGHT', 'KP2'), 'KP2.pdf').company, bolt.id, 'the name on the PDF wins over an account number every PDF shares');
+  assert.equal(X.planPdf(pdf('NEW GUY LLC', 'KP3'), 'KP3.pdf').company, '', 'a customer you do not have yet is not pulled to the one you fixed');
+  assert.equal(X.planPdf(pdf('ACME TRUCKING SERVICES', 'KP4'), 'KP4.pdf').company, acme.id, 'the name you fixed is remembered');
+  console.log('  ok fixing the customer on one PDF does not pull every later invoice and quote to that customer'); }
 console.log('all passed');
