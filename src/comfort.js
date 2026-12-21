@@ -104,7 +104,7 @@ const WHATS_NEW = [
   'Cores show their age in days; quotes can be duplicated; expired deals fade.',
 ];
 function applyLook() { const h = document.documentElement; h.style.zoom = LOOK.size && LOOK.size !== 1 ? String(LOOK.size) : ''; h.classList.toggle('hc', !!LOOK.hc); h.classList.toggle('dense', !!LOOK.dense); h.classList.toggle('zebra', !!LOOK.zebra); h.classList.toggle('still', LOOK.motion === false); h.classList.toggle('face-inter', LOOK.face === 'inter'); h.classList.toggle('face-jakarta', LOOK.face === 'jakarta'); }
-async function loadComfort() { try { LOOK = Object.assign(LOOK, (await DISK.kvGet('look')) || {}); LOCK = (await DISK.kvGet('lock')) || null; BGLOOK = Object.assign(BGLOOK, (await DISK.kvGet('bulk')) || {}); SEEN_BUILD = (await DISK.kvGet('seenBuild')) || ''; } catch (_) {} 
+async function loadComfort() { try { LOOK = Object.assign(LOOK, (await DISK.kvGet('look')) || {}); LOCK = (await DISK.kvGet('lock')) || null; BGLOOK = Object.assign(BGLOOK, (await DISK.kvGet('bulk')) || {}); SEEN_BUILD = (await DISK.kvGet('seenBuild')) || ''; SAVED_OUT = (await DISK.kvGet('savedOut')) || 0; } catch (_) {} 
   // until a text size is picked here, the phone's own text size setting is followed
   try { const fs = typeof HOST !== 'undefined' && HOST && HOST.fontScale ? num(HOST.fontScale()) : 0; if (fs && !LOOK.sizeSet) LOOK.size = Math.max(0.85, Math.min(1.4, Math.round(fs * 20) / 20)); } catch (_) {}
   if (typeof document !== 'undefined') applyLook(); }
@@ -299,6 +299,16 @@ TOOL.movers = () => {
 { const g = TOOL_GROUPS[0][1]; for (const row of [['yoy', 'This year against last year', 'Each month beside the same month a year before', 'ins', 'chart'], ['movers', 'Who moved most', 'Customers buying more, and less, than three months ago', 'company', 'chart']]) { g.push(row); TOOL_BY_ID[row[0]] = row; } }
 
 // ---------- sync that has gone quiet ----------
+// ---------- a copy off this device: the weekly copies above live on the device itself, so with sync off, a reminder once a month ----------
+let SAVED_OUT = 0;
+function backupNudge() {
+  if (typeof hasDemo === 'function' && hasDemo()) return ''; if (DB.recs.size < 20 || (SYNC_CFG && SYNC_CFG.repo)) return '';
+  if (!SAVED_OUT) { SAVED_OUT = Date.now(); if (DISK) DISK.kvSet('savedOut', SAVED_OUT); return ''; }   // the month starts counting from the first day there are records of your own
+  if (Date.now() - SAVED_OUT < 30 * 864e5) return '';
+  return '<div class="banner">Your records are only on this device. Save a copy to a file you keep somewhere else, or set up sync.<button class="btn sm" data-a="backup">Save a copy</button><button class="btn sm quiet" data-a="bk-later">Not now</button></div>';
+}
+function savedOut(at) { SAVED_OUT = at; if (DISK) DISK.kvSet('savedOut', at); }
+ACT['bk-later'] = () => { savedOut(Date.now() - 16 * 864e5); render(); };   // asks again in two weeks
 function staleSync() { if (typeof SY === 'undefined' || !SY || !SY.lastOk || Date.now() - SY.lastOk < 26 * 3600e3) return ''; return '<div class="banner">This device last synced ' + ago(SY.lastOk) + '. Anything added on the other device since then is not here yet.<button class="btn sm" data-a="sync-now">Sync now</button></div>'; }
 ACT['sync-now'] = () => syncNow(true);
 
@@ -319,8 +329,8 @@ ACT['print-view'] = () => { const src = S.sel && $('detail') && $('detail').inne
 // ---------- automatic backups: a copy kept on this device each week, the last four, in case an import or a mistake goes wrong ----------
 let AUTO_BK = [];
 async function autoBackup() { try { AUTO_BK = (await DISK.kvGet('autoBk')) || []; const last = AUTO_BK.length ? AUTO_BK[AUTO_BK.length - 1].at : 0; if (Date.now() - last < 7 * 864e5 || DB.recs.size < 20 || hasDemo()) return; const text = backupJson(); if (text.length > 60e6) return; AUTO_BK = AUTO_BK.concat([{ at: Date.now(), n: DB.recs.size }]).slice(-4); await DISK.kvSet('autoBk:' + AUTO_BK[AUTO_BK.length - 1].at, text); await DISK.kvSet('autoBk', AUTO_BK); const keep = new Set(AUTO_BK.map((b) => b.at)); for (const old of ((await DISK.kvGet('autoBkAll')) || [])) if (!keep.has(old)) await DISK.kvSet('autoBk:' + old, ''); await DISK.kvSet('autoBkAll', [...keep]); } catch (_) {} }
-function autoBackupHtml() { return '<div class="muted small">Once a week a copy of your records is kept on this device, and the last four are held. Photos are not included; sync keeps those.</div>' + (AUTO_BK.length ? '<div class="list">' + AUTO_BK.slice().reverse().map((b) => '<div class="row"><span class="grow"><div class="t">' + esc(niceDate(new Date(b.at).toISOString().slice(0, 10))) + '</div><div class="s">' + num(b.n).toLocaleString() + ' records</div></span><button class="btn sm" data-a="autobk-restore" data-at="' + b.at + '">Bring back</button></div>').join('') + '</div>' : '<div class="muted small">None yet. The first is made once you have your own records here.</div>'); }
-ACT['autobk-restore'] = async (el) => { const text = await DISK.kvGet('autoBk:' + el.dataset.at); if (!text) return toast('That copy is no longer on this device'); sheet('Bring back this copy?', '<div class="muted">Records from ' + esc(niceDate(new Date(+el.dataset.at).toISOString().slice(0, 10))) + ' are merged in. Anything you changed after that day keeps its newer version, and nothing you have now is deleted.</div>', { saveLabel: 'Bring back', onSave: () => { closeSheet(); importDone(importFiles([{ name: 'automatic-backup.json', text }])); } }); };
+function autoBackupHtml() { return '<div class="muted small">Once a week a copy of your records is kept on this device, and the last four are held. Photos are not included; sync keeps those.</div>' + (AUTO_BK.length ? '<div class="list">' + AUTO_BK.slice().reverse().map((b) => '<div class="row"><span class="grow"><div class="t">' + esc(niceDate(dstr(new Date(b.at)))) + '</div><div class="s">' + num(b.n).toLocaleString() + ' records</div></span><button class="btn sm" data-a="autobk-restore" data-at="' + b.at + '">Bring back</button></div>').join('') + '</div>' : '<div class="muted small">None yet. The first is made once you have your own records here.</div>'); }
+ACT['autobk-restore'] = async (el) => { const text = await DISK.kvGet('autoBk:' + el.dataset.at); if (!text) return toast('That copy is no longer on this device'); sheet('Bring back this copy?', '<div class="muted">Records from ' + esc(niceDate(dstr(new Date(+el.dataset.at)))) + ' are merged in. Anything you changed after that day keeps its newer version, and nothing you have now is deleted.</div>', { saveLabel: 'Bring back', onSave: () => { closeSheet(); importDone(importFiles([{ name: 'automatic-backup.json', text }])); } }); };
 
 // ---------- the same truck model at other customers: who else runs one ----------
 SECTIONS.truck.push((t) => { const key = (x) => [x.f.make, x.f.model].filter(Boolean).join(' ').toLowerCase().replace(/[^a-z0-9]/g, ''), k = key(t); if (k.length < 3) return ''; const byCo = new Map(); for (const o of DB.all('truck')) { if (o.id === t.id || !o.f.company || o.f.company === t.f.company || key(o) !== k || !DB.get(o.f.company)) continue; byCo.set(o.f.company, (byCo.get(o.f.company) || 0) + 1); }

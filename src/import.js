@@ -119,23 +119,25 @@ function mapPage(kind, dbTitle, pg) {
 
 function importNotionDb(title, pages) {
   const kind = dbKind(title); let n = 0;
-  for (const pg of pages || []) { if (!pg || !pg.id) continue; const inc = mapPage(kind, title, pg), cur = DB.raw(inc.id); if (cur) for (const k in inc.m) if (cur.m[k] && !/\.notion$/.test(cur.m[k])) { delete inc.m[k]; delete inc.f[k]; }   // a field edited here is kept: Notion's page time is not a time for each field
-    DB.merge(inc, true); n++; }
+  for (const pg of pages || []) { if (!pg || !pg.id) continue; importMerge(mapPage(kind, title, pg)); n++; }
   return { kind, n };
 }
 
+// Bringing in from Notion or the old app again: a field already edited here is kept. Those sources give one time for a whole page
+// or list, not for each field, so that time cannot say which of the two values is newer.
+function importMerge(inc) { const cur = DB.raw(inc.id); if (cur) for (const k in inc.m) if (cur.m[k] && !/\.notion$/.test(cur.m[k])) { delete inc.m[k]; delete inc.f[k]; } return DB.merge(inc, true); }
 // The old app's shared lists (stops, notes, logins, route start/end) lived in linkmeta.json.
 function importOldMeta(entries) {
   const out = {}, parse = (k) => { try { const a = JSON.parse((entries[k] && entries[k].v) || '[]'); return Array.isArray(a) ? a : []; } catch (_) { return []; } };
   const st = (k) => Clock.at((entries[k] && entries[k].ts) || 1, 'notion');
-  const each = (k, t, fn) => { const s = st(k); let n = 0; parse(k).forEach((x, i) => { if (!x || typeof x !== 'object') return; const f = fn(x, i); if (!f) return; const m = {}; for (const kk in f) m[kk] = s; DB.merge({ id: t + '-' + String(x.id != null ? x.id : i), t, f, m }, true); n++; }); if (n) out[t] = n; };
+  const each = (k, t, fn) => { const s = st(k); let n = 0; parse(k).forEach((x, i) => { if (!x || typeof x !== 'object') return; const f = fn(x, i); if (!f) return; const m = {}; for (const kk in f) m[kk] = s; importMerge({ id: t + '-' + String(x.id != null ? x.id : i), t, f, m }); n++; }); if (n) out[t] = n; };
   each('deliveries', 'stop', (x, i) => ({ date: x.date || '', company: nid(x.customer), name: x.customerName || '', driver: x.driver || '', note: x.note || '', status: x.delivered ? 'done' : x.missed ? 'missed' : '', order: i + 1 }));
   each('qnotes', 'note', (x) => ({ text: String(x.text || ''), done: !!x.done, pinned: !!(x.pin || x.pinned), date: x.day || (x.ts ? dstr(new Date(x.ts)) : ''), at: x.ts || 0 }));
   each('logins', 'login', (x, i) => ({ name: String(x.name || ''), username: String(x.username || ''), password: String(x.password || ''), order: i + 1 }));
   const s = {}, m = {};
   if (entries.route_start && entries.route_start.v) { s.startAddr = String(entries.route_start.v); s.startLat = ''; s.startLng = ''; }
   if (entries.route_end && entries.route_end.v) { s.endAddr = String(entries.route_end.v); s.endLat = ''; s.endLng = ''; }
-  if (Object.keys(s).length) { for (const k in s) m[k] = st('route_start'); DB.merge({ id: 'settings', t: 'setting', f: s, m }, true); out.setting = 1; }
+  if (Object.keys(s).length) { for (const k in s) m[k] = st('route_start'); importMerge({ id: 'settings', t: 'setting', f: s, m }); out.setting = 1; }
   return out;
 }
 

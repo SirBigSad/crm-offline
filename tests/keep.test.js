@@ -15,4 +15,8 @@ const assert = require('assert'); const X = require('./load.js')(); const { Stor
   X.importNotionDb('Companies', [page('2026-12-01T10:00:00.000Z', '555-0100', 'old note')]); DB.put('company', 'aaaabbbb', { phone: '555-0199' });
   X.importNotionDb('Companies', [page(new Date(Date.now() + 60e3).toISOString(), '555-0100', 'new note')]);
   assert.equal(DB.get('aaaabbbb').f.phone, '555-0199'); assert.equal(DB.get('aaaabbbb').f.notes, 'new note'); console.log('  ok importing from Notion again keeps what you edited here and takes what changed there'); }
+{ const DB = new Store('phone-a', null); X.setDB(DB); const meta = (ts, note) => ({ deliveries: { ts, v: JSON.stringify([{ id: 7, date: '2026-12-01', customerName: 'Acme', note }]) } });
+  X.importFiles([{ name: 'linkmeta.json', text: JSON.stringify({ entries: meta(Date.now() - 864e5, 'old note') }) }]); DB.put('stop', 'stop-7', { note: 'gate code 4411' });
+  X.importFiles([{ name: 'linkmeta.json', text: JSON.stringify({ entries: meta(Date.now() + 60e3, 'old note') }) }]);
+  assert.equal(DB.get('stop-7').f.note, 'gate code 4411'); console.log('  ok bringing in the old app\'s lists again keeps what you edited here'); }
 console.log('all passed');
