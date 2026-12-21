@@ -80,7 +80,7 @@ function placeRing(box, c) {
   if (!box) return;
   for (const el of box.querySelectorAll('.o-ring .o-app')) {
     const deg = oSlot(+el.dataset.n, OR.off), f = oFade(deg), p = polarAt(c, c.r2, deg);
-    el.style.left = Math.round(p.x - 42) + 'px'; el.style.top = Math.round(p.y - 28) + 'px'; el.style.opacity = String(f);
+    el.style.left = Math.round(p.x - 42) + 'px'; el.style.top = Math.round(p.y - 28) + 'px'; el.style.opacity = String(f); el.style.transform = c.s < 0.86 ? 'scale(' + Math.max(0.78, c.s / 0.86).toFixed(3) + ')' : '';   // a wheel drawn smaller has smaller places, so their names do not run into each other
     el.style.visibility = f > 0.02 ? 'visible' : 'hidden'; el.style.pointerEvents = f > 0.6 ? 'auto' : 'none';
     const b = el.querySelector('.ob'); if (b) b.setAttribute('style', oLight(p.x, p.y, c));
   }
@@ -92,7 +92,9 @@ function paintHomeWheel(anim) {
   const r = home.getBoundingClientRect(), k = r.width / W || 1, c = oGeo(W - 60, H - 60, W); HOME_GEO = { c };
   // the next-stop card stays clear of the wheel: on a short screen the wheel is drawn smaller, and if it still reaches the card
   // (a phone on its side) the card keeps to the left of it, so Navigate, Skip and Delivered are never under the wheel
-  { const media = home.querySelector('.o-media'); if (media) { media.style.maxWidth = ''; const mb = (media.getBoundingClientRect().bottom - r.top) / k + 12;
+  { const media = home.querySelector('.o-media'); if (media) { media.style.maxWidth = ''; home.classList.remove('o-tight'); const bottom = () => (media.getBoundingClientRect().bottom - r.top) / k + 12; let mb = bottom();
+    // on the smallest phones the big figure above gets smaller first, so the card and the wheel both fit
+    if (c.y - 0.62 * 292 < mb && c.x - 0.62 * 292 < 320) { home.classList.add('o-tight'); mb = bottom(); }
     if (c.y - c.r3 < mb) { const s = Math.max(0.62, Math.min(c.s, (c.y - mb) / 292)); Object.assign(c, { s, r1: 118 * s, r2: 212 * s, r3: 292 * s });
       if (c.y - c.r3 < mb && c.x - c.r3 >= 320) media.style.maxWidth = Math.round(c.x - c.r3 - 4) + 'px'; } } }
   box.innerHTML = wheelInner(c, W, H, 'home'); placeRing(box, c); if (anim && !oStill()) { const ring = box.querySelector('.o-ring'); if (ring) { ring.classList.remove('ring-in'); void ring.offsetWidth; ring.classList.add('ring-in'); } }

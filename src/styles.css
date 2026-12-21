@@ -1203,3 +1203,6 @@ html:not(.desk) .actions.trim > .keep.go, html:not(.desk) .actions.trim > .keep.
 /* customers on a phone: the sort box keeps to a third of the row, and the health filters wrap onto a second line instead of hiding off the edge */
 select.csort { width: auto; } html:not(.desk) select.csort { flex: 0 0 36%; min-width: 0; }
 @media (max-width: 899px) { .chips.scroll:has([data-k=cview]) { flex-wrap: wrap; overflow: visible; row-gap: 8px; } }
+/* the phone's home on the smallest screens: a smaller big figure and tighter spacing, so the next stop stays clear of the wheel */
+.o-home.o-tight .o-time b { font-size: 56px; letter-spacing: -2px; } .o-home.o-tight .o-delta { display: none; } .o-home.o-tight .o-cap { font-size: 15px; }
+.o-home.o-tight .o-clock { gap: 4px; margin-top: 0; } .o-home.o-tight .o-media { margin-top: 8px; } .o-home.o-tight .o-htop { padding-top: calc(8px + env(safe-area-inset-top, 0px)); }
