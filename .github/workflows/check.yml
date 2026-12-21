@@ -1,0 +1,26 @@
+# Runs the app's checks on work branches, without building or releasing anything. main is checked by build.yml.
+name: Check a work branch
+on:
+  push:
+    branches-ignore: [main]
+    paths-ignore:
+      - '**.md'
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '20'
+      - name: Checks
+        run: |
+          node build.js
+          for t in core prices smart blaze paccar mail money keep; do node tests/$t.test.js; done
+      - name: Click through the real page at PC and phone size
+        run: |
+          npm install --no-save --no-audit --no-fund playwright@1.48.2 pdfjs-dist@3.11.174 @zxing/library@0.21.3
+          npx playwright install --with-deps chromium
+          mkdir -p lib && cp node_modules/pdfjs-dist/build/pdf.min.js node_modules/pdfjs-dist/build/pdf.worker.min.js lib/ && cp node_modules/@zxing/library/umd/index.min.js lib/zxing.min.js
+          node tests/pdf.test.js
+          NODE_PATH=$PWD/node_modules node tests/ui.test.js

@@ -36,7 +36,6 @@ jobs:
           cp node_modules/@zxing/library/umd/index.min.js lib/zxing.min.js
           node tests/pdf.test.js
       - name: Click through the real page at PC and phone size
-        continue-on-error: true
         run: |
           npm install --no-save --no-audit --no-fund playwright@1.48.2
           npx playwright install --with-deps chromium
