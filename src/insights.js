@@ -11,7 +11,6 @@ const TOOL_GROUPS = [
     ['weekplan', 'Week ahead', 'Stops and follow-ups for the next 7 days', 'stop'],
   ]],
   ['Customers', [
-    ['backorders', 'Backorders', 'Parts ordered on an invoice that have not all shipped yet', 'part', 'core'],
     ['reorder', 'Reorder radar', 'Customers past their usual gap between orders', 'company', 'core'],
     ['winback', 'Win-back', 'Good customers who have gone quiet for 60 days or more', 'company'],
     ['health', 'Customer health', 'Everyone scored, worst first', 'company'],
@@ -117,10 +116,6 @@ TOOL.missing = () => { const A = agg(), has = DB.by('contact', 'company'), rows 
 TOOL.dupes = () => { const g = dupGroups(), A = agg(); if (!g.length) return '<div class="list"><div class="empty">No customers look like duplicates.</div></div>'; return '<div class="muted small">Merging moves every invoice, quote, log, stop, truck and contact onto the one you keep, and fills in anything it was missing.</div>' + g.map(({ why, list }) => { const sorted = list.slice().sort((a, b) => ((A.co.get(b.id) || {}).n || 0) - ((A.co.get(a.id) || {}).n || 0)), keep = sorted[0]; return '<div class="list"><div class="group"><span>' + why.replace(/^./, (m) => m.toUpperCase()) + '</span><span>' + list.length + ' records</span></div>' + sorted.map((c, i) => '<div class="row"><button class="grow" data-a="open" data-t="company" data-id="' + c.id + '"><div class="t">' + esc(c.f.name) + '</div><div class="s">' + esc([c.f.city, c.f.phone, ((A.co.get(c.id) || {}).n || 0) + ' invoices'].filter(Boolean).join('  •  ')) + '</div></button>' + (i === 0 ? pill('keep', 'ok') : '<button class="btn sm" data-a="merge" data-keep="' + keep.id + '" data-drop="' + c.id + '">Merge into ' + esc(keep.f.name) + '</button>') + '</div>').join('') + '</div>'; }).join(''); };
 TOOL.export = () => '<div class="muted small">' + (HOST && HOST.saveFile ? 'Saves a CSV file.' : 'Copies the list so you can paste it into a spreadsheet.') + '</div><div class="list">' + [['company', 'Customers'], ['contact', 'People'], ['part', 'Parts'], ['invoice', 'Invoices'], ['line', 'Invoice lines'], ['quote', 'Quotes'], ['activity', 'Log and follow-ups'], ['stop', 'Stops'], ['core', 'Cores'], ['truck', 'Trucks']].map(([t, l]) => '<div class="row">' + kico(t) + '<span class="grow t">' + l + '</span><span class="muted num">' + DB.all(t).length.toLocaleString() + '</span><button class="btn sm" data-a="csv" data-v="' + t + '">Export</button></div>').join('') + '</div>';
 INPUT.tf = (el) => { S.f[el.dataset.k] = el.value; const tmp = document.createElement('div'); tmp.innerHTML = TOOL[S.tool](); $('tool-out').innerHTML = tmp.querySelector('#tool-out').innerHTML; };
-
-TOOL.backorders = () => { const all = backorders().filter((b) => DB.get(b.co)); if (!all.length) return '<div class="list"><div class="empty">Nothing on backorder. When an invoice ships fewer than were ordered, the rest shows here until a later invoice ships it, or you mark it arrived.</div></div>';
-  const by = new Map(); for (const b of all) { let a = by.get(b.co); if (!a) by.set(b.co, a = []); a.push(b); }
-  return [...by].map(([co, a]) => '<section class="col" style="gap:8px"><div class="bar"><h2 class="grow">' + esc(coName(co)) + '</h2><button class="btn sm quiet" data-a="open" data-t="company" data-id="' + co + '">Open</button></div><div class="list">' + a.map(boRow).join('') + '</div></section>').join(''); };
 
 // ---------- Data check: things that do not add up, each with a way to open it and, where it is safe, a fix in one tap ----------
 function dataProblems() {
