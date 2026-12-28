@@ -30,19 +30,22 @@ jobs:
           node tests/keep.test.js
       - name: Fetch the PDF reader and check it against two sample invoices
         run: |
-          npm install --no-save --no-audit --no-fund pdfjs-dist@3.11.174 @zxing/library@0.21.3
+          npm install --no-save --no-audit --no-fund pdfjs-dist@3.11.174 @zxing/library@0.21.3 three@0.128.0
           mkdir -p lib
           cp node_modules/pdfjs-dist/build/pdf.min.js node_modules/pdfjs-dist/build/pdf.worker.min.js lib/
           cp node_modules/@zxing/library/umd/index.min.js lib/zxing.min.js
+          cp node_modules/three/build/three.min.js lib/three.min.js
           node tests/pdf.test.js
       - name: Click through the real page at PC and phone size
         run: |
           npm install --no-save --no-audit --no-fund playwright@1.48.2
           npx playwright install --with-deps chromium
           NODE_PATH=$PWD/node_modules node tests/ui.test.js
+          NODE_PATH=$PWD/node_modules node tests/xray.test.js
       - name: Fetch the typefaces so the app looks right with no signal
         run: |
           mkdir -p fonts
+          curl -fsSL --retry 3 -o fonts/Archivo.ttf "https://raw.githubusercontent.com/google/fonts/main/ofl/archivo/Archivo%5Bwdth%2Cwght%5D.ttf" || echo "could not fetch the main typeface (the app falls back to the phone's own)"
           curl -fsSL --retry 3 -o fonts/PlusJakartaSans.ttf "https://raw.githubusercontent.com/google/fonts/main/ofl/plusjakartasans/PlusJakartaSans%5Bwght%5D.ttf" || echo "could not fetch the typeface (the app falls back to the phone's own)"
           for w in Regular Medium SemiBold Bold ExtraBold; do curl -fsSL --retry 3 -o fonts/Barlow-$w.ttf "https://raw.githubusercontent.com/google/fonts/main/ofl/barlow/Barlow-$w.ttf" || echo "could not fetch Barlow $w (the app falls back to the phone's own typeface)"; done
           curl -fsSL --retry 3 -o fonts/Inter.ttf "https://raw.githubusercontent.com/google/fonts/main/ofl/inter/Inter%5Bopsz%2Cwght%5D.ttf" || echo "could not fetch the second typeface (that choice falls back to the phone's own)"
@@ -96,7 +99,7 @@ jobs:
                   minSdk 26
                   targetSdk 34
                   versionCode((System.getenv('GITHUB_RUN_NUMBER') ?: '1') as Integer)
-                  versionName "2.${System.getenv('GITHUB_RUN_NUMBER') ?: '0'}"
+                  versionName "3.${System.getenv('GITHUB_RUN_NUMBER') ?: '0'}"
                   // one build for today's phones (64-bit ARM); leaving the others out keeps the download a third of the size
                   ndk { abiFilters 'arm64-v8a' }
               }
@@ -167,8 +170,11 @@ jobs:
               <uses-permission android:name="android.permission.WAKE_LOCK"/>
               <uses-permission android:name="android.permission.REQUEST_IGNORE_BATTERY_OPTIMIZATIONS"/>
               <uses-permission android:name="android.permission.VIBRATE"/>
+              <!-- only if you turn the calendar on: stops and follow-ups go into a calendar of the app's own -->
+              <uses-permission android:name="android.permission.READ_CALENDAR"/>
+              <uses-permission android:name="android.permission.WRITE_CALENDAR"/>
               <uses-feature android:name="android.hardware.camera" android:required="false"/>
-              <application android:label="CRM Offline 2" android:icon="@mipmap/ic_launcher" android:allowBackup="false"
+              <application android:label="CRM Offline 3" android:icon="@mipmap/ic_launcher" android:allowBackup="false"
                   android:theme="@style/App" android:hardwareAccelerated="true">
                   <activity android:name=".MainActivity" android:exported="true" android:launchMode="singleTask"
                       android:windowSoftInputMode="adjustResize"
@@ -404,6 +410,11 @@ jobs:
           cat > $J/MainActivity.java <<'EOF2'
           package com.sirbigsad.crmoffline;
 
+          import android.provider.CalendarContract;
+          import android.content.ContentValues;
+          import android.content.ContentUris;
+          import android.content.ContentProviderOperation;
+          import java.time.LocalDate;
           import android.Manifest;
           import android.app.Activity;
           import android.content.ClipData;
@@ -465,7 +476,8 @@ jobs:
                   protected void onWindowVisibilityChanged(int v) { realVis = v; super.onWindowVisibilityChanged(keep ? View.VISIBLE : v); }
                   void keepLive(boolean on) { if (keep == on) return; keep = on; super.onWindowVisibilityChanged(on ? View.VISIBLE : realVis); }
               }
-              private static final int SAVE_FILE = 8, PICK_FILE = 9, ASK_CAMERA = 7;
+              private static final int SAVE_FILE = 8, PICK_FILE = 9, ASK_CAMERA = 7, ASK_CALENDAR = 11;
+              private String calId, calText;
               private PermissionRequest camAsk;
               private BarcodeScanner barcodes;
               private TextRecognizer print;
@@ -494,11 +506,10 @@ jobs:
               protected void onCreate(Bundle state) {
                   super.onCreate(state);
                   boolean night = (getResources().getConfiguration().uiMode & Configuration.UI_MODE_NIGHT_MASK) == Configuration.UI_MODE_NIGHT_YES;
-                  int bar = 0xFF0A0D12;
-                  getWindow().setStatusBarColor(bar);
-                  getWindow().setNavigationBarColor(bar);
+                  boolean light = "light".equals(getPreferences(MODE_PRIVATE).getString("bars", night ? "dark" : "light"));
+                  paintBars(light);
                   web = new LiveWebView(this);
-                  web.setBackgroundColor(0xFF0A0D12);
+                  web.setBackgroundColor(light ? BAR_LIGHT : BAR_DARK);
                   web.setRendererPriorityPolicy(WebView.RENDERER_PRIORITY_IMPORTANT, false);
                   WebSettings s = web.getSettings();
                   s.setJavaScriptEnabled(true);
@@ -546,6 +557,20 @@ jobs:
                       }
                   });
                   web.addJavascriptInterface(new Object() {
+                      // the strips above and below the page follow the app's light or dark look
+                      @JavascriptInterface
+                      public void bars(final boolean light) { runOnUiThread(() -> { getPreferences(MODE_PRIVATE).edit().putString("bars", light ? "light" : "dark").apply(); paintBars(light); }); }
+                      // stops and follow-ups into a calendar of the app's own; an empty text removes that calendar
+                      @JavascriptInterface
+                      public void calendar(final String id, final String text, final boolean ask) {
+                          runOnUiThread(() -> {
+                              boolean ok = checkSelfPermission(Manifest.permission.READ_CALENDAR) == PackageManager.PERMISSION_GRANTED && checkSelfPermission(Manifest.permission.WRITE_CALENDAR) == PackageManager.PERMISSION_GRANTED;
+                              if (ok) { calWrite(id, text); return; }
+                              if (!ask || calId != null) { calDone(id, 403); return; }
+                              calId = id; calText = text;
+                              requestPermissions(new String[]{ Manifest.permission.READ_CALENDAR, Manifest.permission.WRITE_CALENDAR }, ASK_CALENDAR);
+                          });
+                      }
                       // the phone's own text size setting, so the app can follow it
                       @JavascriptInterface
                       public String fontScale() { try { return String.valueOf(getResources().getConfiguration().fontScale); } catch (Exception e) { return "1"; } }
@@ -1051,10 +1076,72 @@ jobs:
               @Override
               public void onRequestPermissionsResult(int code, String[] perms, int[] results) {
                   super.onRequestPermissionsResult(code, perms, results);
+                  if (code == ASK_CALENDAR && calId != null) {
+                      String id = calId, text = calText; calId = null; calText = null;
+                      boolean ok = results.length > 1 && results[0] == PackageManager.PERMISSION_GRANTED && results[1] == PackageManager.PERMISSION_GRANTED;
+                      if (ok) calWrite(id, text); else calDone(id, 403);
+                      return;
+                  }
                   if (code != ASK_CAMERA || camAsk == null) return;
                   if (results.length > 0 && results[0] == PackageManager.PERMISSION_GRANTED) camAsk.grant(new String[]{ PermissionRequest.RESOURCE_VIDEO_CAPTURE });
                   else camAsk.deny();
                   camAsk = null;
+              }
+
+              private static final int BAR_LIGHT = 0xFFFFFFFF, BAR_DARK = 0xFF121517;
+              private void paintBars(boolean light) {
+                  getWindow().setStatusBarColor(light ? BAR_LIGHT : BAR_DARK);
+                  getWindow().setNavigationBarColor(light ? BAR_LIGHT : BAR_DARK);
+                  getWindow().getDecorView().setSystemUiVisibility(light ? View.SYSTEM_UI_FLAG_LIGHT_STATUS_BAR | View.SYSTEM_UI_FLAG_LIGHT_NAVIGATION_BAR : 0);
+              }
+
+              private void calDone(final String id, final int status) {
+                  runOnUiThread(() -> web.evaluateJavascript("window.__httpDone&&__httpDone(" + JSONObject.quote(id) + "," + status + ",\"\")", null));
+              }
+
+              // Everything here works on one calendar that belongs to this app (a local account of its own). No other calendar is read or written.
+              private void calWrite(final String id, final String text) {
+                  new Thread(() -> {
+                      synchronized (MainActivity.class) {
+                          int status = 200;
+                          try {
+                              final String acct = "CRM Offline", local = CalendarContract.ACCOUNT_TYPE_LOCAL;
+                              Uri cals = CalendarContract.Calendars.CONTENT_URI.buildUpon().appendQueryParameter(CalendarContract.CALLER_IS_SYNCADAPTER, "true").appendQueryParameter(CalendarContract.Calendars.ACCOUNT_NAME, acct).appendQueryParameter(CalendarContract.Calendars.ACCOUNT_TYPE, local).build();
+                              Uri events = CalendarContract.Events.CONTENT_URI.buildUpon().appendQueryParameter(CalendarContract.CALLER_IS_SYNCADAPTER, "true").appendQueryParameter(CalendarContract.Calendars.ACCOUNT_NAME, acct).appendQueryParameter(CalendarContract.Calendars.ACCOUNT_TYPE, local).build();
+                              String mine = CalendarContract.Calendars.ACCOUNT_NAME + "=? AND " + CalendarContract.Calendars.ACCOUNT_TYPE + "=?";
+                              String[] who = { acct, local };
+                              if (text == null || text.isEmpty()) { getContentResolver().delete(cals, mine, who); calDone(id, 200); return; }
+                              long cal = -1;
+                              try (Cursor c = getContentResolver().query(cals, new String[]{ CalendarContract.Calendars._ID }, mine, who, null)) { if (c != null && c.moveToFirst()) cal = c.getLong(0); }
+                              if (cal < 0) {
+                                  ContentValues v = new ContentValues();
+                                  v.put(CalendarContract.Calendars.ACCOUNT_NAME, acct);
+                                  v.put(CalendarContract.Calendars.ACCOUNT_TYPE, local);
+                                  v.put(CalendarContract.Calendars.OWNER_ACCOUNT, acct);
+                                  v.put(CalendarContract.Calendars.NAME, acct);
+                                  v.put(CalendarContract.Calendars.CALENDAR_DISPLAY_NAME, acct);
+                                  v.put(CalendarContract.Calendars.CALENDAR_COLOR, 0xFFD43D0B);
+                                  v.put(CalendarContract.Calendars.CALENDAR_ACCESS_LEVEL, CalendarContract.Calendars.CAL_ACCESS_OWNER);
+                                  v.put(CalendarContract.Calendars.VISIBLE, 1);
+                                  v.put(CalendarContract.Calendars.SYNC_EVENTS, 1);
+                                  Uri made = getContentResolver().insert(cals, v);
+                                  if (made == null) throw new IllegalStateException("no calendar");
+                                  cal = ContentUris.parseId(made);
+                              }
+                              // the old entries go and the new ones come in one step, so a failure part way changes nothing
+                              JSONArray list = new JSONArray(text);
+                              ArrayList<ContentProviderOperation> ops = new ArrayList<>();
+                              ops.add(ContentProviderOperation.newDelete(events).withSelection(CalendarContract.Events.CALENDAR_ID + "=?", new String[]{ String.valueOf(cal) }).build());
+                              for (int i = 0; i < list.length() && i < 400; i++) {
+                                  JSONObject o = list.getJSONObject(i);
+                                  long start = LocalDate.parse(o.getString("date")).toEpochDay() * 86400000L;   // a whole-day entry is counted in UTC days
+                                  ops.add(ContentProviderOperation.newInsert(events).withValue(CalendarContract.Events.CALENDAR_ID, cal).withValue(CalendarContract.Events.TITLE, o.optString("title")).withValue(CalendarContract.Events.DESCRIPTION, o.optString("text")).withValue(CalendarContract.Events.EVENT_LOCATION, o.optString("where")).withValue(CalendarContract.Events.DTSTART, start).withValue(CalendarContract.Events.DTEND, start + 86400000L).withValue(CalendarContract.Events.ALL_DAY, 1).withValue(CalendarContract.Events.EVENT_TIMEZONE, "UTC").withValue(CalendarContract.Events.AVAILABILITY, CalendarContract.Events.AVAILABILITY_FREE).build());
+                              }
+                              getContentResolver().applyBatch(CalendarContract.AUTHORITY, ops);
+                          } catch (Exception e) { status = 500; }
+                          calDone(id, status);
+                      }
+                  }).start();
               }
 
               private void saveDone(boolean ok) {
@@ -1110,24 +1197,25 @@ jobs:
         run: gradle assembleRelease --no-daemon --stacktrace
       - name: Name the APK and check what is inside it
         run: |
-          cp android/app/build/outputs/apk/release/app-release.apk CRMOffline2.apk
-          unzip -o -q CRMOffline2.apk assets/index.html -d apkcheck
+          cp android/app/build/outputs/apk/release/app-release.apk CRMOffline3.apk
+          unzip -o -q CRMOffline3.apk assets/index.html -d apkcheck
           cmp apkcheck/assets/index.html dist/app.html && echo "the page inside the APK is the page that was tested"
-          unzip -l CRMOffline2.apk | grep -E "assets/fonts|assets/lib|classes.dex" || true
-          unzip -l CRMOffline2.apk | grep -q "assets/lib/pdf.worker.min.js"
-          unzip -l CRMOffline2.apk | grep -q "assets/lib/zxing.min.js"
-          ls -la CRMOffline2.apk
+          unzip -l CRMOffline3.apk | grep -E "assets/fonts|assets/lib|classes.dex" || true
+          unzip -l CRMOffline3.apk | grep -q "assets/lib/pdf.worker.min.js"
+          unzip -l CRMOffline3.apk | grep -q "assets/lib/zxing.min.js"
+          unzip -l CRMOffline3.apk | grep -q "assets/lib/three.min.js"
+          ls -la CRMOffline3.apk
       - uses: actions/upload-artifact@v4
         with:
-          name: CRMOffline2-apk
-          path: CRMOffline2.apk
+          name: CRMOffline3-apk
+          path: CRMOffline3.apk
       - name: Post it under Releases
         uses: softprops/action-gh-release@v2
         with:
           tag_name: build-${{ github.run_number }}
-          name: CRM Offline 2 build ${{ github.run_number }}
-          body: "Phone: tap CRMOffline2.apk to download it, then open it to install. PC (Windows): download CRMOffline2-Setup.exe to install it, or CRMOffline2.exe to run it without installing. Updates install over the old version and keep your records."
-          files: CRMOffline2.apk
+          name: CRM Offline 3 build ${{ github.run_number }}
+          body: "Phone: tap CRMOffline3.apk to download it, then open it to install. PC (Windows): download CRMOffline3-Setup.exe to install it, or CRMOffline3.exe to run it without installing. Updates install over the old version and keep your records."
+          files: CRMOffline3.apk
 
   windows:
     runs-on: windows-latest
@@ -1152,7 +1240,7 @@ jobs:
         working-directory: desktop
         shell: bash
         run: |
-          npm pkg set version="2.0.${GITHUB_RUN_NUMBER}"
+          npm pkg set version="3.0.${GITHUB_RUN_NUMBER}"
           npm install --no-audit --no-fund
       - name: Open the real window and use it
         working-directory: desktop
@@ -1163,14 +1251,14 @@ jobs:
         run: npx electron-builder --win portable nsis --publish never
       - uses: actions/upload-artifact@v4
         with:
-          name: CRMOffline2-windows
+          name: CRMOffline3-windows
           path: |
-            desktop/dist/CRMOffline2.exe
-            desktop/dist/CRMOffline2-Setup.exe
+            desktop/dist/CRMOffline3.exe
+            desktop/dist/CRMOffline3-Setup.exe
       - name: Add it to the same release
         uses: softprops/action-gh-release@v2
         with:
           tag_name: build-${{ github.run_number }}
           files: |
-            desktop/dist/CRMOffline2.exe
-            desktop/dist/CRMOffline2-Setup.exe
+            desktop/dist/CRMOffline3.exe
+            desktop/dist/CRMOffline3-Setup.exe

@@ -61,10 +61,7 @@ const skelFacts = (labels) => '<div class="stats skel">' + labels.map((l) => '<d
 
 // ---------- search: in the top bar on a wide screen, docked above the tabs on the phone where a thumb reaches ----------
 const searchBox = () => '<div class="search">' + ic('search') + '<input id="q" type="search" placeholder="Search customers, part numbers, invoices, VINs" value="' + esc(S.q) + '" data-i="q" autocomplete="off"></div>';
-function dockHtml() {
-  if (isWide() || (S.sel && !S.searching)) return '';
-  return '<div id="dock">' + (S.searching || S.q ? searchBox() + '<button class="icon-btn" data-a="search" aria-label="Close search">' + ic('x') + '</button>' : '<button class="dock-btn" data-a="search">' + ic('search') + '<span>Search customers, parts, invoices</span></button>') + '</div>';
-}
+function dockHtml() { return isWide() || !(S.searching || S.q) || S.sel ? '' : '<div id="dock">' + searchBox() + '<button class="icon-btn" data-a="search" aria-label="Close search">' + ic('x') + '</button></div>'; }
 
 // ---------- the parts list: tap a heading to sort, one tap to narrow to what needs a look ----------
 function watchSift(rows, ix) {
@@ -112,17 +109,8 @@ function qlSum() {
   box.querySelectorAll('.qline').forEach((rowEl, i) => { const l = SHEET.lines[i], slot = rowEl.querySelector('.qmeta'); if (l && slot) slot.innerHTML = qlMetaHtml(l); });
 }
 
-// ---------- More, and the jump links at the top of Settings ----------
-const MORE_GROUPS = [['Selling', 'What is owed, quoted and promised', ['follow', 'invoices', 'quotes', 'cores', 'deals']], ['Know-how', 'What you have written down and what the numbers say', ['notes', 'knowledge', 'insights', 'other']], ['This app', 'Sign-ins, set-up and the tools behind it', ['logins', 'settings']]];
-function moreHtml() {
-  const every = TABS.filter((t) => !PHONE_TABS.includes(t[0])), quiet = every.filter((t) => tabQuiet(t[0])), rest = S.f.moreAll ? every : every.filter((t) => !quiet.includes(t)), used = new Set(), c = counts();
-  const rowOf = ([id, label, icon]) => '<button class="row" data-a="go" data-tab="' + id + '">' + (TAB_KIND[id] ? kico(TAB_KIND[id], icon) : '<span class="kico">' + ic(icon) + '</span>') + '<span class="grow"><div class="t">' + label + '</div>' + (MORE_SAYS[id] ? '<div class="s">' + MORE_SAYS[id] + '</div>' : '') + '</span>' + (c[id] ? pill(String(c[id]), 'bad') : '') + ic('next') + '</button>';
-  const groups = MORE_GROUPS.map(([name, , ids]) => { const rows = ids.map((id) => rest.find((t) => t[0] === id)).filter(Boolean); rows.forEach((t) => used.add(t[0])); return rows.length ? '<div class="group"><span>' + name + '</span></div>' + rows.map(rowOf).join('') : ''; }).join('');
-  const left = rest.filter((t) => !used.has(t[0]));
-  return '<div class="list">' + (left.length ? left.map(rowOf).join('') : '') + groups + (quiet.length ? '<button class="row" data-a="more-all"><span class="grow"><div class="t">' + (S.f.moreAll ? 'Fewer screens' : 'More tools') + '</div><div class="s">' + (S.f.moreAll ? 'Put away the ones with nothing in them' : esc(quiet.map((t) => t[1]).join(', ')) + ': nothing in ' + (quiet.length === 1 ? 'it' : 'them') + ' yet') + '</div></span>' + ic('next') + '</button>' : '') + '</div>';
-}
-const MORE_SAYS = { today: 'Your next stop and what needs you', stops: 'The delivery route for the day', customers: 'Every account, with what they buy', parts: 'Stock, prices and margin', follow: 'Calls and visits you said you would make', invoices: 'What was sold, month by month', quotes: 'Open, won and lost', cores: 'Cores customers still owe back', deals: 'Prices competitors have offered', notes: 'Quick notes, pinned or dated', knowledge: 'Pages of what you know', insights: 'Sales, customers and parts in charts', other: 'Lists brought in from the old app', logins: 'Sign-ins you keep here', settings: 'Your data, sync, Blaze, PACCAR and the look' };
-const SET_BLURB = { 'Your data': 'Bring records in, back them up, or start from samples.', 'Sync between phone and PC': 'Keeps this device and your other one the same.', Email: 'Invoices and quotes that arrive as attachments.', Route: 'Where the day starts and ends.', Shop: 'Names and defaults that go on quotes.', 'Bottom bar on the phone': 'Choose the four screens you reach most.', Look: 'Dark or light, and how the screens are laid out.', 'Automatic backups': 'A dated copy saved by itself.', 'Lookups in the background': 'Online prices and details fetched while you work.', 'App lock': 'A PIN before the app opens.' };
+// ---------- the jump links at the top of Settings ----------
+const SET_BLURB = { 'Your data': 'Bring records in, back them up, or start from samples.', 'Sync between phone and PC': 'Keeps this device and your other one the same.', Email: 'Invoices and quotes that arrive as attachments.', Route: 'Where the day starts and ends.', Shop: 'Names and defaults that go on quotes.', 'Bottom tabs on the phone': 'Choose the four beside Menu.', Look: 'Dark or light, and how the screens are laid out.', 'Automatic backups': 'A dated copy saved by itself.', 'Lookups in the background': 'Online prices and details fetched while you work.', 'App lock': 'A PIN before the app opens.' };
 
 // ---------- after a record is drawn: slide it in when it is a different record, and flash a figure that changed ----------
 let _lookRec = '', _lookNums = new Map();

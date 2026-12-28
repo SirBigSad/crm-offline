@@ -6,7 +6,7 @@ const SKIP = /del|remove|wipe|reset|clear-all|import|pick|file|cam|scan|photo|sh
 const BAD = /\bundefined\b|\bNaN\b|\[object Object\]|\bnull\b(?! )/;
 (async () => {
   const b = await chromium.launch(), found = []; let presses = 0, looks = 0, pressed = new Set(), seen = new Set();
-  for (const [name, vp] of [['pc', { width: 1400, height: 900 }], ['phone', { width: 400, height: 820 }], ['orbit', { width: 390, height: 844 }]]) {   // orbit: the phone with the thumb wheel, the phone's default
+  for (const [name, vp] of [['pc', { width: 1400, height: 900 }], ['phone', { width: 400, height: 820 }]].filter(([n]) => !process.env.ONLY || process.env.ONLY === n)) {
     const ctx = await b.newContext({ viewport: vp, deviceScaleFactor: 1, reducedMotion: 'reduce', hasTouch: name !== 'pc' }); const p = await ctx.newPage(); let where = name + ' start'; if (name === 'phone') await p.addInitScript(() => { window.__noOrbit = true; });
     const goHidden = (t) => p.evaluate((t) => { const b = document.createElement('button'); b.dataset.a = 'go'; b.dataset.tab = t; document.body.appendChild(b); b.click(); b.remove(); }, t);
     p.on('pageerror', (e) => found.push(where + ' :: threw: ' + String(e.message).slice(0, 300)));

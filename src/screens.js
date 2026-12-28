@@ -24,17 +24,6 @@ function needRow(it) {
   const quick = it.kind === 'follow' ? '<button class="btn" data-a="fu-done" data-id="' + it.id + '" title="Done">' + ic('check') + '<span>Done</span></button><button class="btn" data-a="fu-snooze" data-id="' + it.id + '" title="Push to tomorrow">' + ic('next') + '</button>' : it.t === 'company' ? '<button class="btn" data-a="new" data-k="log" data-co="' + it.id + '" title="Log a call or visit">' + ic('log') + '<span>Log</span></button><button class="btn" data-a="new" data-k="stop" data-co="' + it.id + '" title="Add a stop">' + ic('truck') + '</button>' : '';
   return '<div class="row">' + kico(k[0], k[1]) + '<button class="grow" data-a="need" data-t="' + it.t + '" data-id="' + esc(it.id || '') + '"><div class="t">' + esc(it.title) + '</div><div class="s wrap">' + (it.sub ? esc(it.sub) + '  •  ' : '') + '<span style="color:var(--' + (it.tone === 'steel' ? 'muted' : it.tone) + ');font-weight:' + (it.tone === 'steel' ? 400 : 600) + '">' + esc(it.why) + '</span></div></button><span class="quick">' + quick + '</span></div>';
 }
-SCREENS.today = () => {
-  const A = agg(), fu = followUps(), due = fu.filter((x) => x.late >= 0).length, late = fu.filter((x) => x.late > 0).length;
-  const oq = DB.all('quote').filter((q) => !q.f.status || q.f.status === 'Open'), owed = coresOwed(), needs = needsYou();
-  const pins = DB.all('note').filter((n) => n.f.pinned && !n.f.done);
-  // on a wide screen what needs you sits at the top of the right-hand side, beside the day's numbers, instead of below the fold
-  const wideToday = isWide(), needHtml = '<section class="col" style="gap:8px"><div class="bar"><h2 class="grow">Needs you</h2></div>' + listOf(needs.slice(0, S.limit > 120 ? 60 : wideToday ? 12 : 8).map(needRow), 'Nothing is waiting on you.', Math.min(needs.length, 60)) + '</section>';
-  return '<h1 class="wide-only">' + esc(dayLabel(today())) + '</h1>' + pinnedTools() + staleSync() + backupNudge() + mailBanner() + setupHtml() + '<div class="today"><div class="col">' + periodHero() + sinceHtml() + worthHtml() + ticketHtml() +
-    (wideToday ? '' : needHtml) + todayInvoices() + '</div>' +
-    '<div class="col"><div class="facts">' + fact(String(due), late ? late + ' late, ' + (due - late) + ' due today' : 'follow-ups due', 'go-follow', late ? 'bad' : '') + fact(String(A.monthCount), A.monthCount === 1 ? 'invoice this month' : 'invoices this month', 'go-inv') + fact(String(oq.length), 'open quotes, ' + moneyShort(oq.reduce((s, q) => s + num(q.f.total), 0)), 'go-quotes') + fact(String(owed.length), 'cores owed back', 'go-cores') + '</div>' + (wideToday ? needHtml : '') +
-    (pins.length ? '<section class="col" style="gap:8px"><h2>Pinned notes</h2><div class="list">' + pins.map(noteRow).join('') + '</div></section>' : '') + '</div></div>';
-};
 
 // ---------- Stops ----------
 function mapSvg(date) {
@@ -67,6 +56,9 @@ function coresToday(day) { const seen = new Set(), rows = []; for (const s of da
   return rows.length ? '<div class="banner" style="display:block"><div>Cores to bring back from today\'s stops</div><div class="chips" style="margin-top:6px">' + rows.join('') + '</div></div>' : ''; }
 // a rough driving time for the day: regional routes average about 40 mph door to door
 const driveTime = (miles) => { const m = Math.round(miles / 40 * 60 / 5) * 5; return m >= 10 ? ', roughly ' + (m >= 60 ? Math.floor(m / 60) + ' h ' + (m % 60 ? (m % 60) + ' min' : '') : m + ' min') + ' of driving' : ''; };
+// light or dark: what was picked in Settings, otherwise whatever the device is set to
+const themePick = () => { try { const t = localStorage.getItem('theme'); return t === 'light' || t === 'dark' ? t : ''; } catch (_) { return ''; } };
+function setTheme() { let t = themePick(); if (!t) { try { t = window.matchMedia('(prefers-color-scheme: light)').matches ? 'light' : 'dark'; } catch (_) { t = 'dark'; } } document.documentElement.dataset.theme = t; try { if (HOST && HOST.bars) HOST.bars(t); } catch (_) {} }
 SCREENS.stops = () => {
   const date = S.date || today(), day = stopsOn(date), done = day.filter((s) => s.f.status === 'done').length, miles = dayMiles(date);
   const lost = day.filter((s) => s.f.company && DB.get(s.f.company) && !stopPoint(s) && addrOf(DB.get(s.f.company))).length;
@@ -266,16 +258,16 @@ SCREENS.settings = () => {
       '<label class="field"><span>Private repository</span><input class="inp" id="sy-repo" value="' + esc(cfg.repo || '') + '" placeholder="your-name/crm-data" autocomplete="off" autocapitalize="none"></label><label class="field"><span>Access key (a fine-grained token with read and write access to Contents on that one repository)</span><input class="inp" id="sy-token" type="password" value="' + esc(cfg.token || '') + '" autocomplete="off"></label>' +
       '<div class="row-btns"><button class="btn ink" data-a="sync-save">' + (SY ? 'Save and sync now' : 'Turn on sync') + '</button>' + (SY ? '<button class="btn" data-a="sync-off">Turn off on this device</button>' : '') + '</div>') +
     sec('Email', mailSettings()) +
-    sec('Look', '<div class="seg" style="max-width:340px">' + [['', 'Dark'], ['light', 'Light']].map(([v, l]) => '<button class="' + ((theme === 'light' ? 'light' : '') === v ? 'on' : '') + '" data-a="theme" data-v="' + v + '">' + l + '</button>').join('') + '</div>' + lookHtml()) +
-    sec('The wheel on the phone', '<div class="muted small">Tap a group on the edge to fill the ring, spin it for more, and press and hold a part for its actions. The Work group starts with the four screens you pick here.</div>' + tabsSetting()) +
+    sec('Look', '<div class="seg" style="max-width:340px">' + [['', 'Same as device'], ['light', 'Light'], ['dark', 'Dark']].map(([v, l]) => '<button class="' + ((theme || '') === v ? 'on' : '') + '" data-a="theme" data-v="' + v + '">' + l + '</button>').join('') + '</div>' + lookHtml()) +
+    sec('Bottom tabs on the phone', tabsSetting()) +
     sec('What this app can do', '<div class="muted small">Every feature on one page, with where to find it.</div><div class="row-btns"><button class="btn" data-a="guide">' + ic('book') + 'Everything this app can do</button></div>') +
     (SET_SEC ? '' : '<div class="group"><span>Advanced: set once, then left alone</span></div>') +
     sec('Route', set('startAddr', 'Where the day starts', 'Shop address') + set('endAddr', 'Where the day ends (leave empty to end where it starts)', '') + '<div class="row-btns"><button class="btn" data-a="route-find">Find these on the map</button><span class="muted small" style="align-self:center">' + (s.startLat !== '' && s.startLat != null ? 'Start position saved.' : 'Start has no map position yet.') + '</span></div>' + set('driver', 'Usual driver on new stops', 'Leave empty if it is you')) +
-    sec('Shop', '<div class="two">' + set('shop', 'Shop name') + set('rep', 'Your name on quotes') + '</div>' + '<div class="two">' + set('quoteDays', 'Days a new quote stays good', '30', 'number') + set('goalActive', 'Active customers goal per month', '40', 'number') + '</div>' + set('ecatUrl', 'ECAT web address, for the ECAT buttons on trucks and parts', 'https://')) + '<div class="two">' + set('cumminsUrl', 'Cummins parts address, for the engine serial link on a truck', 'https://parts.cummins.com/') + set('catUrl', 'CAT SIS address, for the engine serial link on a truck', 'https://sis2.cat.com/') + '</div><div class="muted small">If either site shows the serial in its own address after you search, paste that address here with {serial} in place of the number and the link will fill it in for you.</div>' +
+    sec('Shop', '<div class="two">' + set('shop', 'Shop name') + set('rep', 'Your name on quotes') + '</div>' + logoSetting() + '<div class="two">' + set('quoteDays', 'Days a new quote stays good', '30', 'number') + set('goalActive', 'Active customers goal per month', '40', 'number') + '</div>' + set('ecatUrl', 'ECAT web address, for the ECAT buttons on trucks and parts', 'https://')) + '<div class="two">' + set('cumminsUrl', 'Cummins parts address, for the engine serial link on a truck', 'https://parts.cummins.com/') + set('catUrl', 'CAT SIS address, for the engine serial link on a truck', 'https://sis2.cat.com/') + '</div><div class="muted small">If either site shows the serial in its own address after you search, paste that address here with {serial} in place of the number and the link will fill it in for you.</div>' +
     sec('Automatic backups', autoBackupHtml()) +
     sec('Lookups in the background', bulkHtml()) +
     sec('App lock', lockHtml()) +
-    (SET_SEC ? '' : '<div class="row-btns"><button class="btn sm wide-only" data-a="keys">Keyboard shortcuts</button><button class="btn sm" data-a="copy-errors">Copy error log</button></div><div class="muted small">CRM Offline 2.0, build __BUILD__. This device is ' + esc(DB.dev) + '.</div>') + '</div>';
+    (SET_SEC ? '' : '<div class="row-btns"><button class="btn sm wide-only" data-a="keys">Keyboard shortcuts</button><button class="btn sm" data-a="copy-errors">Copy error log</button></div><div class="muted small">CRM Offline 3, build __BUILD__. This device is ' + esc(DB.dev) + '.</div>') + '</div>';
 };
 
 // ---------- actions ----------
@@ -340,7 +332,7 @@ Object.assign(ACT, {
   'note-done': (el) => { const n = DB.get(el.dataset.id); DB.put('note', n.id, { done: !n.f.done }); render(); },
   'note-pin': (el) => { const n = DB.get(el.dataset.id); DB.put('note', n.id, { pinned: !n.f.pinned }); render(); },
   'core-back': (el) => { const id = el.dataset.id, was = DB.get(id).f.status; DB.put('core', id, { status: 'Returned', returned: today() }); render(); toast('Core marked returned', () => { DB.put('core', id, { status: was || 'Open' }); render(); }); },
-  'q-status': (el) => { DB.put('quote', el.dataset.id, { status: el.dataset.v, closed: el.dataset.v === 'Open' ? '' : today() }); render(); toast(el.dataset.v === 'Won' ? 'Marked won' : 'Reopened'); },
+  'q-status': (el) => { DB.put('quote', el.dataset.id, { status: el.dataset.v, closed: el.dataset.v === 'Open' ? '' : today(), ...(el.dataset.v === 'Open' ? { wonInvoice: '', autoWon: false, noAuto: true } : {}) }); render(); toast(el.dataset.v === 'Won' ? 'Marked won' : 'Reopened'); },
   'q-lost': (el) => { const id = el.dataset.id; sheet('Why was it lost?', '<div class="chips">' + ['Price', 'Had it in stock elsewhere', 'Went used or reman', 'Job cancelled', 'No answer'].map((r) => '<button type="button" class="chip" data-a="lost-pick" data-v="' + r + '">' + r + '</button>').join('') + '</div>' + field({ k: 'lostReason', label: 'Reason' }, ''), { saveLabel: 'Mark lost', onSave: (v) => { DB.put('quote', id, { status: 'Lost', lostReason: v.lostReason, closed: today() }); closeSheet(); render(); } }); },
   'lost-pick': (el) => { $('f-lostReason').value = el.dataset.v; },
   'q-copy': (el) => { const q = DB.get(el.dataset.id); copyText(quoteText(q), 'Quote copied. Paste it into a text or email.');
@@ -352,7 +344,7 @@ Object.assign(ACT, {
   'sync-off': async () => { await DISK.kvSet('syncCfg', null); await setupSync(); render(); toast('Sync is off on this device. Nothing was deleted.'); },
   backup: () => { if (typeof savedOut === 'function') savedOut(Date.now()); const name = 'crm-offline-backup-' + today() + '.json', text = backupJson(); if (saveText(name, text)) return; const a = document.createElement('a'); a.href = URL.createObjectURL(new Blob([text], { type: 'application/json' })); a.download = name; document.body.appendChild(a); a.click(); a.remove(); toast('Backup file made: ' + name); },
   'demo-clear': () => { clearDemo(); render(); toast('Sample records cleared'); }, 'demo-load': () => { loadDemo(); render(); },
-  theme: (el) => { const v = el.dataset.v; try { localStorage.setItem('theme', v); } catch (_) {} if (v) document.documentElement.dataset.theme = v; else delete document.documentElement.dataset.theme; renderMain(); },
+  theme: (el) => { try { localStorage.setItem('theme', el.dataset.v); } catch (_) {} setTheme(); renderMain(); },
   'route-find': async () => { const s = settings(); try { const a = s.startAddr ? await geocode(s.startAddr) : null, b = s.endAddr ? await geocode(s.endAddr) : null; setSetting({ startLat: a ? a.lat : '', startLng: a ? a.lng : '', endLat: b ? b.lat : '', endLng: b ? b.lng : '' }); renderMain(); toast(a ? 'Start found' + (s.endAddr ? b ? ', end found' : ', end not found' : '') : 'Start address not found'); } catch (_) { toast('Could not reach the address lookup. It needs a connection.'); } },
 });
 let IMPORT_UNDO = null;
@@ -407,16 +399,16 @@ function wire() {
 async function boot() {
   HOST = window.CRMHost || null;
   window.__back = () => back() === true;
-  try { const t = localStorage.getItem('theme'); if (t) document.documentElement.dataset.theme = t; } catch (_) {}
+  setTheme(); try { window.matchMedia('(prefers-color-scheme: light)').addEventListener('change', setTheme); } catch (_) {}
   let noDisk = false; try { DISK = await new IdbDisk('crm-offline').open(); } catch (_) { try { await new Promise((r) => setTimeout(r, 600)); DISK = await new IdbDisk('crm-offline').open(); } catch (_) { DISK = new MemDisk(); noDisk = true; } }   // tried twice: a device that is busy at start-up often lets go a moment later
   let dev = await DISK.kvGet('device'); if (!dev) { dev = (isWide() ? 'pc' : 'phone') + '-' + uid().slice(0, 6); await DISK.kvSet('device', dev); }
-  const t0 = performance.now(); DB = new Store(dev, DISK); await DB.load(); journal(DB); await loadUi(); await loadClear(); await loadPolish(); await loadDesk(); await loadNotion(); await loadComfort(); await loadBlaze(); loadPaccar(); loadFinish(); loadMail(); loadFeel(); loadMotion(); await loadEcatHits(); window.__boot = { load: Math.round(performance.now() - t0), recs: DB.recs.size, loose: DISK.loose };
+  const t0 = performance.now(); DB = new Store(dev, DISK); await DB.load(); journal(DB); await loadUi(); await loadClear(); await loadPolish(); await loadDesk(); await loadNotion(); await loadComfort(); await loadBlaze(); loadPaccar(); loadFinish(); loadMail(); loadFeel(); loadMotion(); await loadCal(); await loadEcatHits(); window.__boot = { load: Math.round(performance.now() - t0), recs: DB.recs.size, loose: DISK.loose };
   if (!noDisk && !DB.recs.size && !(await DISK.kvGet('started'))) { loadDemo(); await DISK.kvSet('started', 1); }
   { const gone = await loadPhotoBlock(); if (gone) setTimeout(() => toast(gone + (gone === 1 ? ' stand-in picture' : ' stand-in pictures') + ' removed from your parts'), 1500); }
   loadKnowhow();   // after the line above: the library's pages must not make a brand-new app look as if it already holds records
   tidyDemo(); datelessLogs();
   DB.onChange = (r, local) => { if (local) syncSoon(); else if (typeof noteFresh === 'function') noteFresh(r); if (r.t === 'activity' || r.t === 'note' || r.t === 'invoice' || r.t === 'company' || r.t === 'truck' || r.t === 'line' || (r.t === 'quote' && local)) autoLinkSoon(); if (r.t === 'part') autoLookupSoon(); };
   autoLinkSoon(2500); autoLookupSoon(9000); setTimeout(warmScanner, 5000);
-  S.date = today(); await setupSync(); watchActions(); wire(); wireQuick(); if (typeof wireOrbit === 'function') wireOrbit(); wirePc(); wireDesk(); wireComfort(); pushHist(); render(); syncSoon(800);
+  S.date = today(); await setupSync(); watchActions(); wire(); wireQuick(); wirePc(); wireDesk(); wireComfort(); pushHist(); render(); syncSoon(800);
   if (noDisk) { const w = document.createElement('div'); w.id = 'nodisk'; w.setAttribute('role', 'alert'); w.style.cssText = 'position:fixed;left:8px;right:8px;top:calc(env(safe-area-inset-top, 0px) + 8px);z-index:9999;padding:12px 14px;border-radius:12px;background:#b3261e;color:#fff;font-weight:600;line-height:1.35'; w.textContent = 'Your records could not be opened on this device, so nothing you change now will be kept. Close the app fully and open it again. Nothing has been deleted.'; document.body.appendChild(w); }
 }

@@ -10,10 +10,13 @@ if (typeof window !== 'undefined' && window.Android && !window.CRMHost) {
   window.CRMHost = {
     // web requests the page itself is not allowed to make (Notion)
     http: (url, o) => new Promise((res) => { const id = String(++n); waiting[id] = res; window.Android.http(id, (o && o.method) || 'GET', url, JSON.stringify((o && o.headers) || {}), (o && o.body) || ''); }),
-    saveFile: (name, text) => { window.Android.saveFile(name, /\.csv$/.test(name) ? 'text/csv' : /\.txt$/.test(name) ? 'text/plain' : 'application/json', text); },
+    saveFile: (name, text) => { window.Android.saveFile(name, /\.csv$/.test(name) ? 'text/csv' : /\.txt$/.test(name) ? 'text/plain' : /\.ics$/.test(name) ? 'text/calendar' : 'application/json', text); },
     copy: (text) => { window.Android.copyText(text); return true; },
     haptic: window.Android.haptic ? (kind) => { try { window.Android.haptic(String(kind)); } catch (_) {} } : null,
     fontScale: window.Android.fontScale ? () => { try { return parseFloat(window.Android.fontScale()) || 1; } catch (_) { return 1; } } : null,
+    bars: window.Android.bars ? (theme) => { window.Android.bars(theme === 'light'); } : null,
+    // stops and follow-ups in a calendar of the app's own on this phone; an empty text removes it
+    calendar: window.Android.calendar ? (text, ask) => new Promise((res) => { const id = String(++n); waiting[id] = res; window.Android.calendar(id, String(text), !!ask); }) : null,
     print: (title) => { window.Android.printPage(title); },
     // read a public web page (price checks, competitor specials); only https, only reading
     web: (url) => new Promise((res) => { const id = String(++n); waiting[id] = res; window.Android.fetchPage(id, url); }),

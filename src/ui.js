@@ -14,12 +14,13 @@ const IC = {
   chart: '<path d="M4 20V4M4 20h16M8 16v-5M12 16V8M16 16v-3"/>', call: '<path d="M6 3h4l1.5 5-2.5 1.5a11 11 0 005.5 5.5L16 12.5l5 1.5v4a2 2 0 01-2 2A16 16 0 014 5a2 2 0 012-2z"/>',
   cam: '<path d="M4 8h3l2-3h6l2 3h3v11H4z"/><circle cx="12" cy="13" r="3.5"/>', image: '<rect x="3.5" y="5" width="17" height="14" rx="1.5"/><path d="M4 16l5-5 4 4 3-3 4 4"/><circle cx="15.5" cy="9.5" r="1.2"/>',
   book: '<path d="M5 4h11a3 3 0 013 3v13H8a3 3 0 01-3-3zM5 17a3 3 0 013-3h11"/>', tag: '<path d="M4 4h8l8 8-8 8-8-8zM8.5 8.5h.01" /><circle cx="8.5" cy="8.5" r="1.2"/>',
+  xray: '<path d="M2 7h11v9H2zM13 10h4l4 3v3h-8"/><circle cx="7" cy="17" r="2"/><circle cx="17" cy="17" r="2"/>', school: '<path d="M2 9l10-5 10 5-10 5zM6 11.5V17c3 2.5 9 2.5 12 0v-5.500"/>', menu: '<path d="M4 7h16M4 12h16M4 17h16"/>',
   key: '<circle cx="8" cy="15" r="4"/><path d="M11 12l9-9M16 7l3 3"/>', trash: '<path d="M4 7h16M9 7V4h6v3M6 7l1 13h10l1-13"/>', copy: '<rect x="8" y="8" width="12" height="12" rx="1.5"/><path d="M16 8V4H4v12h4"/>', log: '<path d="M4 5h16v11H9l-5 4z"/>',
 };
 const ic = (n) => '<svg class="i" viewBox="0 0 24 24" aria-hidden="true">' + (IC[n] || '') + '</svg>';
 
-const TABS = [['today', 'Today', 'today'], ['stops', 'Stops', 'truck'], ['follow', 'Follow-ups', 'follow'], ['customers', 'Customers', 'people'], ['parts', 'Parts', 'part'], ['invoices', 'Invoices', 'invoice'], ['quotes', 'Quotes', 'quote'], ['notes', 'Notes', 'note'], ['knowledge', 'Knowledge', 'book'], ['deals', 'Competitor deals', 'tag'], ['insights', 'Insights', 'chart'], ['cores', 'Cores', 'core'], ['logins', 'Logins', 'key'], ['other', 'Other lists', 'list'], ['settings', 'Settings', 'gear']];
-const PHONE_TABS = ['today', 'stops', 'customers', 'ADD', 'parts', 'more'];
+const TABS = [['today', 'Today', 'today'], ['customers', 'Customers', 'people'], ['xray', 'X-Ray', 'xray'], ['parts', 'Parts', 'part'], ['stops', 'Stops', 'truck'], ['follow', 'Follow-ups', 'follow'], ['quotes', 'Quotes', 'quote'], ['invoices', 'Invoices', 'invoice'], ['cores', 'Cores', 'core'], ['deals', 'Competitor deals', 'tag'], ['money', 'Goal and pay', 'money'], ['insights', 'Insights', 'chart'], ['school', 'Truck school', 'school'], ['knowledge', 'Knowledge', 'book'], ['notes', 'Notes', 'note'], ['other', 'Other lists', 'list'], ['logins', 'Logins', 'key'], ['settings', 'Settings', 'gear']];
+const PHONE_TABS = ['today', 'customers', 'xray', 'parts', 'more'];
 // one colour and one icon per kind of record, the same everywhere
 const KIND = { stop: ['k-stop', 'truck'], company: ['k-company', 'people'], contact: ['k-company', 'phone'], part: ['k-part', 'part'], invoice: ['k-invoice', 'invoice'], line: ['k-invoice', 'invoice'], quote: ['k-quote', 'quote'], activity: ['k-follow', 'log'], follow: ['k-follow', 'follow'], note: ['k-note', 'note'], core: ['k-core', 'core'], truck: ['k-core', 'truck'], login: ['k-ins', 'key'], misc: ['k-ins', 'list'], ins: ['k-ins', 'chart'] };
 const TAB_KIND = { stops: 'stop', follow: 'follow', customers: 'company', parts: 'part', invoices: 'invoice', quotes: 'quote', notes: 'note', knowledge: 'note', deals: 'quote', cores: 'core', insights: 'ins' };
@@ -34,15 +35,16 @@ const $ = (id) => document.getElementById(id);
 const isWide = () => window.matchMedia('(min-width: 900px)').matches;
 
 // ---------- navigation ----------
-function go(tab) { const same = tab === S.tab && !S.sel && !S.tool; rememberPlace(); S.tool = ''; S.selMode = ''; S.searching = false; S.recents = false; S.tab = tab; S.sel = null; S.stack = []; S.q = ''; S.limit = 120; pushHist(); render(); const m = $('main'); if (m) m.scrollTop = 0; if (!same) restorePlace(); saveUi(); }   // tapping the tab you are on goes to the top; coming back to a tab returns to where you were
-function openRec(t, id, keep) { if (S.sel && keep !== false) S.stack.push(S.sel); if (!S.sel || S.sel.id !== id) { S.rtab = RTABS.get(id) || 'overview'; S.f.hist = ''; } S.sel = { t, id }; noteRecent(t, id); pushHist(); render(); const d = $('detail'); if (d) d.scrollTop = 0; }
-function back() { if (CAM) { closeCamera(); return true; } if (SHEET) return closeSheet(); if (S.sel) { const left = S.sel.id; S.sel = S.stack.pop() || null; render(); if (!S.sel) flashRow(left); return true; } if (S.q) { S.q = ''; render(); return true; } if (S.tool) { S.tool = ''; render(); return true; } if (S.tab !== 'today') { go('today'); return true; } return false; }
+function go(tab) { if (XR_ON) { xrHide(); if (XV && XV.mode === 'school') { XV = null; SR = null; } } const same = tab === S.tab && !S.sel && !S.tool; rememberPlace(); S.tool = ''; S.selMode = ''; S.searching = false; S.recents = false; S.tab = tab; S.sel = null; S.stack = []; S.q = ''; S.limit = 120; pushHist(); render(); const m = $('main'); if (m) m.scrollTop = 0; if (!same) restorePlace(); saveUi(); }   // tapping the tab you are on goes to the top; coming back to a tab returns to where you were
+function openRec(t, id, keep) { if (XR_ON) { if (S.sel) S.stack.push(S.sel); S.stack.push({ xr: XV }); S.sel = null; xrHide(); } else if (S.sel && keep !== false) S.stack.push(S.sel); if (!S.sel || S.sel.id !== id) { S.rtab = RTABS.get(id) || 'overview'; S.f.hist = ''; } S.sel = { t, id }; noteRecent(t, id); pushHist(); render(); const d = $('detail'); if (d) d.scrollTop = 0; }
+function back() { if (CAM) { closeCamera(); return true; } if (SHEET) return closeSheet(); if (XR_ON) return xrBack1(); if (S.sel) { const left = S.sel.id; S.sel = S.stack.pop() || null; if (S.sel && S.sel.xr) { const x = S.sel.xr; S.sel = S.stack.pop() || null; render(); XV = x; XR_ON = true; xrShow(); xrSnap('half'); return true; } render(); if (!S.sel) flashRow(left); return true; } if (S.q) { S.q = ''; render(); return true; } if (S.tool) { S.tool = ''; render(); return true; } if (S.tab !== 'today') { go('today'); return true; } return false; }
 function saveText(name, text) { if (HOST && HOST.saveFile) { Promise.resolve(HOST.saveFile(name, text)).then((ok) => { if (ok !== undefined) toast(ok ? 'Saved ' + name : 'Not saved'); }); return true; } return false; }
 // Picking files: the phone's picker covers the app, and when the app comes back the screen refreshes.
 // The input that receives the files therefore lives outside every screen and is never redrawn.
 const PICK = {
   pdf: { accept: 'application/pdf,.pdf', multiple: true, got: async (files) => { const out = []; for (const f of files) out.push({ name: f.name, buf: await f.arrayBuffer() }); await importPdfs(out); } },
   data: { accept: '.json,application/json', multiple: true, got: async (files) => { const out = []; for (const f of files) out.push({ name: f.name, text: await f.text() }); bigStart(); let rep; try { rep = importFiles(out); } finally { var u = bigEnd(); } importDone(rep, u); } },
+  logo: { accept: 'image/*', got: async (files) => { const url = URL.createObjectURL(files[0]); try { DB.put('setting', 'logo', { data: logoData(await loadImage(url)) }); renderMain(); toast('Logo saved'); syncSoon(); } finally { URL.revokeObjectURL(url); } } },
   photo: { accept: 'image/*', multiple: true, got: async (files, d) => { let n = 0; for (const f of files) { const url = URL.createObjectURL(f); try { await addPhoto(d.t, d.id, await loadImage(url)); n++; } finally { URL.revokeObjectURL(url); } } if (n) { render(); toast(n === 1 ? 'Photo added' : n + ' photos added'); syncSoon(); } } },
 };
 function pickFiles(kind, data) {
@@ -69,27 +71,26 @@ function syncChip() {
   if (n) return ['wait', n + ' to send'];
   return ['ok', small ? 'Synced' : 'Synced ' + ago(SY.lastOk)];
 }
-function titleFor() { if (S.q) return 'Search'; const t = TABS.find((x) => x[0] === S.tab); return t ? t[1] : 'More'; }
+function titleFor() { if (S.q) return 'Search'; const t = TABS.find((x) => x[0] === S.tab); return t ? t[1] : 'Menu'; }
 function render() {
   applyTabs();
   const c = counts(), [sc, st] = syncChip(), solo = !TAB_TYPE[S.tab] || !!S.q || deskFull();
   const main = $('main'), keep = main && main.dataset.key === S.tab + '|' + S.q ? main.scrollTop : 0;
   const act = document.activeElement, refocus = act && act.id === 'q';
-  const navBtn = ([id, label, icon]) => '<button class="nav ' + ((KIND[TAB_KIND[id]] || [''])[0]) + (S.tab === id && !S.q ? ' on' : '') + '" data-a="go" data-tab="' + id + '">' + (S.tab === id && !S.q && typeof icOn === 'function' ? icOn(icon) : ic(icon)) + '<span>' + label + '</span>' + (c[id] ? '<span class="count">' + c[id] + '</span>' : '') + '</button>';
-  const s = settings();
   $('app').innerHTML =
-    '<nav id="rail"><div class="brand"><div>CRM Offline<small>' + esc(s.shop) + '</small></div></div>' + TABS.slice(0, -1).map(navBtn).join('') + '<div class="rail-gap"></div>' + navBtn(TABS[TABS.length - 1]) + '</nav>' +
+    railHtml(c) +
     '<header id="top" class="' + (S.searching ? 'searching' : '') + (S.sel ? ' in-rec' : '') + '">' +
       (S.sel && !isWide() ? '<button class="icon-btn back" data-a="back" aria-label="Back">' + ic('back') + '</button>' : '') +
       '<h1 class="narrow-only grow">' + esc(S.sel && !isWide() ? TYPE_LABEL[S.sel.t] || '' : titleFor()) + '</h1>' +
       (isWide() ? searchBox() : '') +
       '<button class="icon-btn narrow-only" data-a="search" aria-label="Search">' + ic(S.searching ? 'x' : 'search') + '</button>' +
       '<button class="icon-btn" data-a="scan" aria-label="Scan with the camera" title="Scan a label, barcode or VIN">' + ic('cam') + '</button>' +
-      '<span class="grow wide-only"></span><button class="btn go wide-only" data-a="add">' + ic('plus') + 'Add</button>' +
+      '<span class="grow wide-only"></span><button class="btn go wide-only" data-a="add">' + ic('plus') + 'Add</button><button class="icon-btn add narrow-only" data-a="add" aria-label="Add">' + ic('plus') + '</button>' +
       '<button class="sync ' + sc + '" data-a="sync" title="Sync status">' + esc(st) + '</button></header><div id="jobs"' + (JOBS.size ? '' : ' hidden') + '>' + jobsHtml() + '</div>' +
     '<div id="work" class="' + (solo && !S.sel ? 'solo' : '') + (S.sel ? ' has-detail' : '') + (typeof deskKeep === 'function' && deskKeep() ? ' keep' : '') + '"><main id="main" data-key="' + esc(S.tab + '|' + S.q) + '"></main>' + (solo && !S.sel ? '' : (S.sel && deskOk() ? '<div id="split" title="Drag to resize. Double-click to reset."></div>' : '') + '<aside id="detail"></aside>') + '</div>' +
-    dockHtml() + (typeof orbitOn === 'function' && orbitOn() ? '<nav id="tabs" class="orbit">' + orbitTabs(c) + '</nav>' : '<nav id="tabs">' + PHONE_TABS.map((id) => { if (id === 'ADD') return '<button class="tab add" data-a="add" aria-label="Add"><span>' + ic('plus') + '</span></button>'; const t = id === 'more' ? ['more', 'More', 'more'] : TABS.find((x) => x[0] === id); const on = id === 'more' ? !PHONE_TABS.includes(S.tab) : S.tab === id; return '<button class="tab' + (on ? ' on' : '') + '" data-a="go" data-tab="' + id + '">' + (on && typeof icOn === 'function' ? icOn(t[2]) : ic(t[2])) + t[1] + (c[id] ? '<span class="count">' + c[id] + '</span>' : '') + '</button>'; }).join('') + '</nav>');
+    dockHtml() + tabsHtml(c);
   renderMain(); renderDetail(); deskAfter(); comfortAfter();
+  if (XR_ON) { xrLay(); xrView(); }
   if (keep) $('main').scrollTop = keep;
   if (refocus) { const q = $('q'); if (q) { q.focus(); q.setSelectionRange(q.value.length, q.value.length); } }
 }

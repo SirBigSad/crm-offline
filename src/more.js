@@ -65,9 +65,9 @@ function printDoc(title, html) {
 }
 function quotePrintHtml(q) {
   const s = settings(), f = q.f, c = DB.get(f.company), lines = f.lines || [];
-  return '<div class="pd-head"><div><div class="pd-shop">' + esc(s.shop || '') + '</div><div>Parts Department' + (s.rep ? ', ' + esc(s.rep) : '') + '</div></div><div class="pd-right"><div class="pd-title">QUOTE</div><div>' + esc(f.title || '') + '</div></div></div>' +
-    '<div class="pd-meta"><div><span>PREPARED FOR</span><b>' + esc(coName(f.company) || '') + '</b>' + (c && addrOf(c) ? '<div>' + esc(addrOf(c)) + '</div>' : '') + '</div><div><span>DATE</span><b>' + esc(niceDate(f.date, { month: 'long', day: 'numeric', year: 'numeric' })) + '</b></div><div><span>GOOD UNTIL</span><b>' + esc(niceDate(f.expires, { month: 'long', day: 'numeric', year: 'numeric' })) + '</b></div></div>' +
-    '<table class="pd-table"><tr><th>Part #</th><th>Description</th><th class="n">Qty</th><th class="n">Each</th><th class="n">Total</th></tr>' + lines.map((l) => '<tr><td>' + esc(l.pn) + '</td><td>' + esc(l.desc) + '</td><td class="n">' + esc(l.qty || 1) + '</td><td class="n">' + money(l.price) + '</td><td class="n">' + money((num(l.qty) || 1) * num(l.price)) + '</td></tr>').join('') + '<tr class="pd-total"><td colspan="4">Total</td><td class="n">' + money(f.total) + '</td></tr></table>' +
+  return pdHead('Quote', f.title || '') +
+    '<div class="pd-meta"><div><span>Prepared for</span><b>' + esc(coName(f.company) || '') + '</b>' + (c && addrOf(c) ? '<div>' + esc(addrOf(c)) + '</div>' : '') + '</div><div><span>Date</span><b>' + esc(niceDate(f.date, { month: 'long', day: 'numeric', year: 'numeric' })) + '</b></div><div><span>Good until</span><b>' + esc(niceDate(f.expires, { month: 'long', day: 'numeric', year: 'numeric' })) + '</b></div></div>' +
+    '<table class="pd-table"><tr><th>Part #</th><th>Description</th><th class="n">Qty</th><th class="n">Each</th><th class="n">Total</th></tr>' + lines.map((l) => '<tr><td class="pn">' + esc(l.pn) + '</td><td>' + esc(l.desc) + '</td><td class="n">' + esc(l.qty || 1) + '</td><td class="n">' + money(l.price) + '</td><td class="n">' + money((num(l.qty) || 1) * num(l.price)) + '</td></tr>').join('') + '<tr class="pd-total"><td colspan="4">Total</td><td class="n">' + money(f.total) + '</td></tr></table>' +
     '<div class="pd-foot">Prices are good until the date above. Taxes, freight and core charges are extra unless shown.<br>Thank you for your business.</div>';
 }
 function briefData(c) {

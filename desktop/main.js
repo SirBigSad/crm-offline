@@ -11,6 +11,8 @@ const readCfg = () => { try { return JSON.parse(fs.readFileSync(cfgFile(), 'utf8
 const writeCfg = (c) => { try { fs.writeFileSync(cfgFile(), JSON.stringify(c)); } catch (e) {} };
 let win = null, cfg = {};
 
+// The records live in a folder named after the app as it was called in version 2. The name moved on; the folder must not, or the app would open empty.
+if (!SMOKE) app.setPath('userData', path.join(app.getPath('appData'), 'CRM Offline 2'));
 if (SMOKE) app.setPath('userData', path.join(app.getPath('temp'), 'crm-offline-smoke-' + Date.now()));
 else if (!app.requestSingleInstanceLock()) app.quit();
 app.on('second-instance', () => { if (win) { win.show(); if (win.isMinimized()) win.restore(); win.focus(); } });

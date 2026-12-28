@@ -16,7 +16,7 @@ const url = 'file://' + path.join(__dirname, '../dist/index.html'), shots = proc
   const big = p.locator('#main .hero .big').first(); if (await big.count()) { await p.click('#tabs [data-tab=parts]'); await p.click('#tabs [data-tab=today]'); await p.waitForTimeout(900); const shown = await big.textContent(); await p.waitForTimeout(300); assert.equal(await big.textContent(), shown, 'the count settles'); assert.match(shown, /\d/); }
   if (shots) await p.screenshot({ path: path.join(shots, 'motion-today.png') });
   // a form slides back down when closed, and leaves nothing behind
-  await p.click('#tabs .tab.add'); await p.waitForSelector('#sheet .sheet'); await p.click('#sheet [data-a=sheet-close]'); assert.equal(await p.locator('#sheet-ghost .sheet').count(), 1, 'the closing form is shown sliding away'); assert.equal(await p.isHidden('#sheet'), true);
+  await p.click('#top [data-a=add]:visible'); await p.waitForSelector('#sheet .sheet'); await p.click('#sheet [data-a=sheet-close]'); assert.equal(await p.locator('#sheet-ghost .sheet').count(), 1, 'the closing form is shown sliding away'); assert.equal(await p.isHidden('#sheet'), true);
   await p.waitForTimeout(600); assert.equal(await p.locator('#sheet-ghost').count(), 0, 'and is gone after');
   // a follow-up marked done slides away, the list closes over it, and nothing is left behind
   await p.click('#tabs [data-tab=more]'); if (await p.isVisible('#main [data-a=more-all]') && !(await p.isVisible('#main [data-tab=follow]'))) await p.click('#main [data-a=more-all]'); await p.click('#main [data-tab=follow]'); await p.waitForSelector('#main [data-a=fu-done]');
@@ -25,10 +25,11 @@ const url = 'file://' + path.join(__dirname, '../dist/index.html'), shots = proc
   await p.waitForTimeout(700); assert.equal(await p.locator('#main .row.gone').count(), 0);
   // a screen with nothing on it has its drawing
   while (await p.locator('#main [data-a=fu-done]').count()) { await p.click('#main [data-a=fu-done]'); await p.waitForTimeout(60); }
+  await p.click('#tabs [data-tab=more]'); await p.click('#main [data-tab=invoices]'); for (let i = 0; i < 30 && await p.locator('#main .row[data-t=invoice]').count(); i++) await p.click('#main [data-a=month][data-n="-1"]');
   await p.waitForTimeout(700); assert.equal(await p.locator('#main .empty svg.art').count(), 1, 'the empty screen has a drawing'); if (shots) await p.screenshot({ path: path.join(shots, 'motion-empty.png') });
   // movement off: no slide, no ghost
   await p.emulateMedia({ reducedMotion: 'reduce' }); await p.click('#tabs [data-tab=parts]'); if (shots) await p.screenshot({ path: path.join(shots, 'motion-parts.png') }); assert.equal(await p.evaluate(() => getComputedStyle(document.querySelector('#main')).animationName), 'none');
-  await p.click('#tabs .tab.add'); await p.waitForSelector('#sheet .sheet'); await p.click('#sheet [data-a=sheet-close]'); assert.equal(await p.locator('#sheet-ghost').count(), 0);
+  await p.click('#top [data-a=add]:visible'); await p.waitForSelector('#sheet .sheet'); await p.click('#sheet [data-a=sheet-close]'); assert.equal(await p.locator('#sheet-ghost').count(), 0);
   assert.deepEqual(errs, []); assert.ok(n >= 1);
   console.log('  ok movement: filled tab icon, slide by direction, count settles, form slides away, finished row slides away, empty screen drawing, off when asked'); console.log('all passed'); await b.close(); process.exit(0);
 })().catch((e) => { console.error('FAILED', e); process.exit(1); });

@@ -44,12 +44,12 @@ const loadImage = (src) => new Promise((res, rej) => { const im = new Image(); i
 function photoStrip(ownerType, ownerId) {
   const ps = photosOf(ownerId);
   return '<section class="col" style="gap:8px"><div class="bar"><h2 class="grow">Photos</h2><button class="btn sm" data-a="photo-take" data-t="' + ownerType + '" data-id="' + ownerId + '">' + ic('cam') + 'Take</button><button class="btn sm" data-a="pick" data-kind="photo" data-t="' + ownerType + '" data-id="' + ownerId + '">' + ic('image') + 'Choose</button></div>' +
-    (ps.length ? '<div class="thumbs">' + ps.map((p) => '<button data-a="photo-open" data-id="' + p.id + '" aria-label="Open photo"><img loading="lazy" decoding="async" src="' + esc(p.f.thumb) + '" alt=""></button>').join('') + '</div>' : '<div class="muted small">No photos yet.</div>') + '</section>';
+    (ps.length ? '<div class="thumbs">' + ps.map((p) => '<button data-a="photo-open" data-id="' + p.id + '" aria-label="Open photo"><img loading="lazy" decoding="async" src="' + esc(p.f.thumb) + '" alt="">' + (p.f.note ? '<small>' + esc(p.f.note) + '</small>' : '') + '</button>').join('') + '</div>' : '<div class="muted small">No photos yet.</div>') + '</section>';
 }
 const thumbOf = (ownerId) => { const p = (DB.by('photo', 'owner').get(ownerId) || [])[0]; return p ? '<img loading="lazy" decoding="async" class="thumb" src="' + esc(p.f.thumb) + '" alt="">' : ''; };
 ACT['photo-open'] = async (el) => {
   const p = DB.get(el.dataset.id); if (!p) return;
-  sheet('Photo', '<div class="zoom"><img loading="lazy" decoding="async" id="photo-big" data-a="photo-zoom" src="' + esc(p.f.thumb) + '" alt=""></div><div class="muted small" id="photo-note">' + esc(niceDate(dstr(new Date(num(p.f.at) || Date.now()))) + (p.f.auto ? '. Found on ' + (p.f.from || 'a shop page') + ' by a lookup' : '') + '. Tap the picture to zoom.') + '</div>' + (p.f.auto ? '<div><button class="btn sm" data-a="photo-wrong" data-id="' + p.id + '" data-owner="' + esc(p.f.owner || p.f.ownerId || '') + '">Wrong picture</button></div>' : ''), { big: true, onDelete: () => { DB.del(p.id); DISK.blobDel(p.id); closeSheet(); render(); toast('Photo deleted'); } });
+  sheet('Photo', '<div class="zoom"><img loading="lazy" decoding="async" id="photo-big" data-a="photo-zoom" src="' + esc(p.f.thumb) + '" alt=""></div><div class="muted small" id="photo-note">' + esc(niceDate(dstr(new Date(num(p.f.at) || Date.now()))) + (p.f.auto ? '. Found on ' + (p.f.from || 'a shop page') + ' by a lookup' : '') + '. Tap the picture to zoom.') + '</div>' + field({ k: 'note', label: 'Note', type: 'textarea', ph: 'What it shows, or what to remember' }, p.f.note || '') + (p.f.auto ? '<div><button class="btn sm" data-a="photo-wrong" data-id="' + p.id + '" data-owner="' + esc(p.f.owner || p.f.ownerId || '') + '">Wrong picture</button></div>' : ''), { big: true, onSave: (v) => { if (v.note.trim() !== (p.f.note || '')) { DB.put('photo', p.id, { note: v.note.trim() }); toast('Note saved'); } closeSheet(); render(); }, onDelete: () => { DB.del(p.id); DISK.blobDel(p.id); closeSheet(); render(); toast('Photo deleted'); } });
   const d = await photoData(p.id), img = $('photo-big'); if (!img) return;
   if (d) img.src = d; else $('photo-note').textContent = 'The full-size photo is on the other device and has not synced here yet.';
 };
@@ -103,7 +103,7 @@ Object.assign(ACT, {
   'cam-close': () => closeCamera(),
   'cam-pick': (el) => { const t = el.dataset.t, id = el.dataset.id; closeCamera(); const tab = { part: 'parts', invoice: 'invoices' }[t]; if (tab) { S.tab = tab; S.q = ''; S.sel = null; S.stack = []; if (t === 'invoice') S.month = ymOf(DB.get(id).f.date) || S.month; } openRec(t, id, false); },
   'cam-search': (el) => { closeCamera(); S.q = el.dataset.q; S.searching = true; S.sel = null; render(); },
-  'cam-shoot': async () => { const c = CAM, v = $('cam-v'); if (!c || !v.videoWidth) return; await addPhoto(c.target.t, c.target.id, v); closeCamera(); render(); toast('Photo added'); syncSoon(); },
+  'cam-shoot': async () => { const c = CAM, v = $('cam-v'); if (!c || !v.videoWidth) return; const ph = await addPhoto(c.target.t, c.target.id, v); closeCamera(); render(); toast('Photo added'); ACT['photo-open']({ dataset: { id: ph.id } }); syncSoon(); },
 });
 // used by the Windows build's self-check: read a barcode picture handed over as base64
 window.__scanCheck = async (b64) => { const im = await loadImage('data:image/png;base64,' + b64), c = document.createElement('canvas'); c.width = im.naturalWidth; c.height = im.naturalHeight; c.getContext('2d').drawImage(im, 0, 0); const r = await readFrame(c, false); return r.codes.join(','); };

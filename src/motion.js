@@ -75,5 +75,6 @@ function loadMotion() {
   const render0 = render; render = function () { let b = null; try { b = rowsNow(); } catch (_) {} const r = render0.apply(this, arguments); try { if (b) rowsGone(b); } catch (_) {} try { countUps(); } catch (_) {} artEmpty(); return r; };
   const close0 = closeSheet; closeSheet = function () { let g = null; try { g = sheetGhost(); } catch (_) {} const r = close0.apply(this, arguments); try { if (g && !SHEET) ghostOut(g); } catch (_) {} return r; };
   document.addEventListener('click', (e) => { _tapAt = Date.now(); if (e.target.closest && e.target.closest('[data-a=sheet-save]')) _saveAt = Date.now(); }, true);
+  if (typeof AFTER_MAIN !== 'undefined') AFTER_MAIN.push(artEmpty);
   try { countUps(); artEmpty(); } catch (_) {}
 }

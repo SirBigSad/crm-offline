@@ -1,4 +1,4 @@
-# CRM Offline 2
+# CRM Offline 3
 
 A field CRM for parts sales: the day's stops, customers, parts, invoices, quotes, follow-ups and notes.
 One app, the same on the phone and the PC. Everything is saved on the device and works with no signal.
@@ -7,8 +7,8 @@ One app, the same on the phone and the PC. Everything is saved on the device and
 
 Open **Releases** and take the newest build.
 
-- **Phone (Android):** tap `CRMOffline2.apk` to download it, then open it to install.
-- **PC (Windows):** `CRMOffline2-Setup.exe` installs it. `CRMOffline2.exe` runs it without installing.
+- **Phone (Android):** tap `CRMOffline3.apk` to download it, then open it to install.
+- **PC (Windows):** `CRMOffline3-Setup.exe` installs it. `CRMOffline3.exe` runs it without installing.
 
 Updates install over the old version and keep your records. It installs beside the original CRM Offline; it does not replace it.
 
