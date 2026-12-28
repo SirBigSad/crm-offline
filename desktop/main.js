@@ -346,7 +346,13 @@ function smoke() {
       const bar = fs.readFileSync(path.join(__dirname, '..', 'tests', 'fixtures', 'barcode-K093-1215.png')).toString('base64');
       const code = await js('window.__scanCheck("' + bar + '").catch(function (e) { return "error: " + (e && e.message || e); })');
       if (code !== 'K093-1215') return fail('the barcode reader gave: ' + code);
-      const fam = await js('document.fonts.ready.then(function () { return document.fonts.check("700 20px \\"Barlow\\""); })');
+      // the 3D truck: its drawing library must come from inside the app, and a truck must open
+      await js('document.querySelector("#rail [data-tab=xray]").click()'); await wait(200); await js('document.querySelector("#main [data-a=xr-open]").click()');
+      for (let i = 0; i < 75 && !(await js('!!window.THREE && !document.querySelector("#xr-wait")')); i++) await wait(200);
+      if (!(await js('!!window.THREE'))) return fail('the 3D drawing library is not in the app');
+      if (!(await js('document.querySelectorAll("#xr-view .xrow").length > 5'))) return fail('the X-Ray did not list the truck');
+      console.log('SMOKE 3D truck drawn: ' + await js('!!document.querySelector("#xr-stage canvas") && !document.querySelector("#xr-wait")'));
+      const fam = await js('document.fonts.ready.then(function () { return document.fonts.check("700 20px \\"Archivo\\""); })');
       console.log('SMOKE OK: ' + n + ' customers listed, a sample invoice PDF and a sample barcode read correctly, own typeface loaded: ' + fam);
       if (errors.length) return fail('page errors: ' + errors.join(' | '));
       core = true;
