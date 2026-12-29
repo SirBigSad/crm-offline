@@ -36,28 +36,70 @@ function xrNames() {
   _xwNouns = nouns; return (_xn = { heads, pages });
 }
 // one name to one part: the best phrase whose every word is in the name and whose main word is the same
-function xrByName(desc, heads, area) {
-  const r = xwRow(desc), list = heads.get(r.head); if (!r.head || !list) return null; let best = null, top = 0;
-  for (const x of list) { let n = 0; for (const w of x.k) if (r.full.has(w)) n++; if (n < x.k.length) continue; const own = x.own || (x.own = new Set(xwTokens(x.p.d + ' ' + x.p.aka))); let extra = 0, side = 0; for (const w of r.all) { if (own.has(w)) { if (!x.k.includes(w)) side += 0.8; } else if (!x.k.includes(w)) extra++; }
-    const oth = /\b(front|rear|upper|lower|left|right|inner|outer)\b/.exec(x.p.d.toLowerCase()), opp = { front: 'rear', rear: 'front', upper: 'lower', lower: 'upper', inner: 'outer', outer: 'inner' }; if (oth && r.all.has(opp[oth[1]])) side -= 3;
-    const s = x.w + x.k.length * 3 - extra * (x.k.length < 2 ? 1.9 : 1.1) + side + (area ? (area === x.area ? 2 : XR_NEAR[area] && XR_NEAR[area].includes(x.area) ? 0.5 : -3) : 0) - (x.p.fine ? 0.4 : 0); if (s > top) { top = s; best = x.p; } }
-  return top >= 3.4 ? best : null;
+// ctx is what the print says around the part (its section's title, its note). It settles front or rear, and it may supply a word the name leaves out:
+// "DRYER, AD-9" under AIR SUPPLY is an air dryer. Plain things (a valve, a hose) are never filled in that way, since a section holds many of them.
+const _xmemo = new Map();
+function xrByName(desc, heads, area, ctx) { const k = desc + '\n' + (area || '') + '\n' + (ctx || ''); let v = _xmemo.get(k); if (v === undefined) { if (_xmemo.size > 60000) _xmemo.clear(); v = xrName1(desc, heads, area, ctx); if (_xn) _xmemo.set(k, v); } return v && v.p; }
+const xrByCtx = (desc, area, ctx) => { const v = _xmemo.get(desc + '\n' + (area || '') + '\n' + (ctx || '')); return !!(v && v.fill); };
+const xrEnds = (w) => { const f = w.has('front'), r = w.has('rear'); return f === r ? '' : f ? 'front' : 'rear'; };
+function xrName1(desc, heads, area, ctx) {
+  const r = xwRow(desc), list = heads.get(r.head); if (!r.head || !list) return null; let best = null, top = 0, fill = false; const cx = ctx ? new Set(xwTokens(ctx)) : new Set(), end = xrEnds(r.all) || r.all.has('front') || r.all.has('rear') ? '' : xrEnds(cx);
+  for (const x of list) { let n = 0, lent = 0; for (const w of x.k) if (r.full.has(w)) n++; else if (cx.has(w) && !XW_PLAIN.has(r.head) && w !== r.head) lent++; if (n + lent < x.k.length || (lent && area && area !== x.area && !(XR_NEAR[area] || []).includes(x.area))) continue; const own = x.own || (x.own = new Set(xwTokens(x.p.d + ' ' + x.p.aka))); let extra = 0, side = 0; for (const w of r.all) { if (w === 'left' || w === 'right') continue; if (own.has(w)) { if (!x.k.includes(w)) side += 0.8; } else if (!x.k.includes(w)) extra++; }
+    if (lent && extra > 1) continue;
+    const oth = /\b(front|rear|upper|lower|inner|outer)\b/.exec(x.p.d.toLowerCase()), opp = { front: 'rear', rear: 'front', upper: 'lower', lower: 'upper', inner: 'outer', outer: 'inner' }; if (oth && r.all.has(opp[oth[1]])) side -= 3; if (oth && end) side += oth[1] === end ? 1.5 : opp[oth[1]] === end ? -3 : 0;
+    const s = x.w + x.k.length * 3 - lent * 1.6 - extra * (x.k.length < 2 ? 1.9 : 1.1) + side + (area ? (area === x.area ? 2 : XR_NEAR[area] && XR_NEAR[area].includes(x.area) ? 0.5 : -3) : 0) - (x.p.fine ? 0.4 : 0); if (s > top) { top = s; best = x.p; fill = lent > 0; } }
+  return top >= 3.4 ? { p: best, fill } : null;
 }
+// which side a part is for, when its name says so. Threads and right-angle fittings are not sides.
+const xrSide = (s) => { const x = String(s || '').replace(/(left|right|\blh|\brh)[\s-]*(hand(ed)?)?[\s-]*thread\w*|right[\s-]*angle/gi, ' '), l = /\b(lh|l\/h|left)\b/i.test(x), r = /\b(rh|r\/h|right)\b/i.test(x); return l === r ? '' : l ? 'left' : 'right'; };
+const xrSided = (l) => l.some((r) => r.side === 'left') && l.some((r) => r.side === 'right');
 const XR_NEAR = { engine: ['cooling', 'exhaust', 'elec', 'fuel', 'air', 'cab'], cooling: ['engine', 'cab'], air: ['brakes', 'susp', 'frame', 'cab', 'trans', 'elec'], brakes: ['air', 'wheels', 'steer', 'drive'], wheels: ['brakes', 'steer', 'drive'], steer: ['wheels', 'brakes', 'frame', 'engine', 'susp'], susp: ['drive', 'air', 'frame', 'brakes', 'cab'], trans: ['drive', 'engine', 'air'], drive: ['susp', 'trans', 'wheels', 'brakes'], fuel: ['engine', 'exhaust', 'frame'], exhaust: ['engine', 'fuel', 'frame', 'cab'], elec: ['cab', 'engine', 'frame', 'air'], cab: ['elec', 'frame', 'cooling', 'air', 'exhaust', 'engine'], frame: ['cab', 'susp', 'air', 'elec', 'fuel', 'exhaust'] };
 // ECAT's systems in the areas of the 3D truck
 const xrArea = (sys) => { const s = String(sys || '').toUpperCase(); return !s ? '' : /ENGINE/.test(s) ? 'engine' : /RADIAT|COOL|HEATER|AIR COND|HVAC/.test(s) ? 'cooling' : /AIR (BRAKE|SYSTEM)|BRAKE AIR/.test(s) ? 'air' : /BRAKE/.test(s) ? 'brakes' : /TIRE|WHEEL(?!.*FIFTH)|RIMS|HUB/.test(s) && !/FIFTH/.test(s) ? 'wheels' : /FRONT AXLE|FRT AXLE|STEER/.test(s) ? 'steer' : /REAR AXLE/.test(s) ? 'drive' : /SUSPENSION/.test(s) ? 'susp' : /DRIVELINE/.test(s) && !/TRANS/.test(s) ? 'drive' : /TRANS|CLUTCH/.test(s) ? 'trans' : /FUEL|DEF\b/.test(s) ? 'fuel' : /EXHAUST/.test(s) ? 'exhaust' : /ELECTR|LAMP|LTS|LIGHT|BATTER/.test(s) ? 'elec' : /HOOD|CAB|INSTRUM|SLPR|SLEEPER|TRIM|SHEET METAL|WINDSH|BUMPER/.test(s) && !/FRAME/.test(s) ? 'cab' : /FRAME|FIFTH|MUD|FENDER|TOOL/.test(s) ? 'frame' : ''; };
 
+// where a part sits, from its section: the print's own name for the system, else the section's title, else PACCAR's usual meaning of the section number
+const xrAreaOf = (p) => { const c = String(p.sec || '').slice(0, 4).toUpperCase(), std = c && ECAT_RANGES.find(([lo, hi]) => c >= lo && c <= hi); return xrArea(p.sys) || (std ? xrArea(std[2]) : '') || xrArea(p.group); };
+
+// ---------- what you have put right, on any truck ----------
+// xrFix on a truck: number -> the part you said it is, or "-part,part" for the ones you said it is not ("-" alone, from older builds, is none at all).
+// A number is the same part on every truck, so one correction serves them all; what a truck says itself comes first.
+let _xl2 = null;
+const xrNots = (f) => (f && f[0] === '-' ? f.slice(1).split(',').filter(Boolean) : []);
+function xrLearned() {
+  const rev = DB.revOf('truck'); if (_xl2 && _xl2.db === DB && _xl2.rev === rev) return _xl2; const { by } = XL(), votes = new Map(), not = new Map();
+  for (const t of DB.all('truck')) for (const [k, f] of Object.entries(t.f.xrFix || {})) { if (by[f]) { let v = votes.get(k); if (!v) votes.set(k, v = new Map()); v.set(f, (v.get(f) || 0) + 1); } else for (const id of xrNots(f)) { let v = not.get(k); if (!v) not.set(k, v = new Set()); v.add(id); } }
+  const is = new Map(); for (const [k, v] of votes) is.set(k, [...v].sort((a, b) => b[1] - a[1] || (a[0] < b[0] ? -1 : 1))[0][0]); return (_xl2 = { db: DB, rev, is, not });
+}
+
 // ---------- one truck's numbers, each on its part ----------
+const XR_THIN = 40;      // fewer than this from ECAT is a few looked-up parts, not the truck's list
 let _xm = null;
 function xrMatch(t) {
-  const key = t.id + '|' + DB.revOf('truck', 'invoice', 'line', 'part'); if (_xm && _xm.key === key && _xm.t === t) return _xm; const { heads } = xrNames(), rows = new Map(), fix = t.f.xrFix || {}, of = new Map(), loose = [];
-  const add = (pn, desc, src, o) => { const k = normPn(pn); if (!k) return; const was = rows.get(k); if (was) { if (src === 'sold') was.sold = o.sold; return; } rows.set(k, Object.assign({ k, pn: String(pn), desc: String(desc || ''), src, qty: 1 }, o)); };
-  for (const b of t.f.build || []) add(b.pn, b.desc, 'ecat', { qty: num(b.qty) || 1, sys: b.sys || b.group || '', area: xrArea(b.sys || b.group), where: b.where || '' });
+  const key = t.id + '|' + DB.revOf('truck', 'invoice', 'line', 'part'); if (_xm && _xm.key === key && _xm.t === t) return _xm; const { heads } = xrNames(), { by, ASM } = XL(), rows = new Map(), fix = t.f.xrFix || {}, learned = xrLearned(), of = new Map(), loose = [];
+  const add = (pn, desc, src, o, at) => { const k = normPn(pn); if (!k) return null; const was = rows.get(k); if (was) { if (src === 'sold') was.sold = o.sold; return null; } const r = Object.assign({ k, pn: String(pn), desc: String(desc || ''), src, qty: 1, area: '', sys: '' }, o); r.at = (at || [{ qty: r.qty, sys: r.sys, group: '', where: '', area: r.area }]).map((p) => Object.assign({}, p)); r.area = r.at[0].area; rows.set(k, r); return r; };
+  const list = t.f.build || [], ecat = (b) => ecatAt(b).map((p) => ({ qty: num(p.qty) || 1, sec: p.sec || '', sys: p.sys || p.group || '', group: p.group || '', where: p.where || '', area: xrAreaOf(p) })), addEcat = (b, src, o) => { const at = ecat(b); return add(b.pn, b.desc, src, Object.assign({ qty: num(b.qty) || 1, sys: at[0].sys, where: b.where || '' }, o), at); };
+  for (const b of list) addEcat(b, 'ecat');
   const opt = new Map((t.f.engOpts || []).map((o) => [o.opt, o.name])); for (const b of t.f.engParts || []) add(b.pn, b.desc, 'engine', { qty: num(b.qty) || 1, sys: opt.get(b.opt) || 'Engine', opt: b.opt, area: 'engine', dim: b.dim || '' });
   for (const e of (truckHistory().get(t.id) || new Map()).values()) add(e.pn, e.desc, 'sold', { sold: e.dates[e.dates.length - 1] });
-  // likely ones from trucks like it stand in only where this truck has nothing of its own
-  const own = rows.size, peers = (t.f.build || []).length ? [] : truckPeers(t); if (peers.length) { const n = new Map(); for (const x of peers) for (const b of x.f.build || []) { const k = normPn(b.pn), e = n.get(k); if (e) e.n++; else n.set(k, { b, n: 1 }); } for (const { b, n: c } of n.values()) add(b.pn, b.desc, 'likely', { qty: num(b.qty) || 1, sys: b.sys || b.group || '', area: xrArea(b.sys || b.group), on: c, peers: peers.length }); }
-  const { by } = XL(); for (const r of rows.values()) { const f = fix[r.k], p = f === '-' ? null : f && by[f] ? by[f] : xrByName(r.desc, heads, r.area); r.fixed = !!f; r.part = p ? p.id : ''; if (p) { let a = of.get(p.id); if (!a) of.set(p.id, a = []); a.push(r); } else loose.push(r); }
-  const rank = (r) => (r.fixed ? 100 : 0) + (r.sold ? 20 : 0) + ({ ecat: 6, engine: 7, sold: 8, likely: 0 }[r.src]) + (r.on ? r.on / r.peers : 0); for (const a of of.values()) a.sort((x, y) => rank(y) - rank(x));
-  return (_xm = { key, t, rows, of, loose, own, peers: peers.length });
+  // each place a number is used finds its own part: the same shock is the front one in one section and the rear one in another
+  const place = (r) => { const f = fix[r.k], pin = by[f] ? f : f ? '' : learned.is.get(r.k) || '', nots = new Set(f ? xrNots(f) : learned.not.get(r.k) || []), none = f === '-';
+    for (const p of r.at) { const ctx = p.sys + ' ' + p.group + ' ' + p.where, hit = none ? null : xrByName(r.desc, heads, p.area, ctx); p.part = hit && !nots.has(hit.id) ? hit.id : ''; p.how = p.part && xrByCtx(r.desc, p.area, ctx) ? 'section' : ''; }
+    if (pin && !r.at.some((p) => p.part === pin)) { const open = r.at.length > 1 ? r.at.filter((p) => !p.part) : []; for (const p of open.length ? open : r.at) { p.part = pin; p.how = by[f] ? 'you' : 'learned'; } }
+    r.fixed = !!by[f]; r.part = (r.at.find((p) => p.part) || {}).part || ''; const parts = new Map(), left = new Map(); for (const p of r.at) { const m = p.part ? parts : left, g = p.part || p.area; let a = m.get(g); if (!a) m.set(g, a = []); a.push(p); }
+    const view = (l, id) => Object.assign({}, r, { qty: r.at.length > 1 ? Math.round(l.reduce((a, p) => a + p.qty, 0) * 100) / 100 || 1 : r.qty, sys: l[0].sys, group: l[0].group, where: [...new Set(l.map((p) => p.where).filter(Boolean))].join(', '), area: l[0].area, part: id, how: l[0].how, side: xrSide(r.desc + ' ' + (l.length === 1 ? l[0].where + ' ' + l[0].group : '')) });
+    r.parts = [...parts.keys()]; return { parts: [...parts].map(([id, l]) => view(l, id)), left: [...left.values()].map((l) => view(l, '')) }; };
+  const put = (v) => { let a = of.get(v.part); if (!a) of.set(v.part, a = []); a.push(v); };
+  for (const r of rows.values()) { const p = place(r); p.parts.forEach(put); loose.push(...p.left); }
+  // what trucks like it carry stands in where this one has nothing of its own: everything when it has no list, only the gaps when it has one
+  const own = rows.size, peers = truckPeers(t), thin = list.length < XR_THIN; if (peers.length) { const n = new Map(), eng = (x) => String(x.f.engine || '').toLowerCase().replace(/[^a-z0-9]/g, ''), mine = new Set(of.keys()), odd = new Set(peers.filter((x) => eng(x) && eng(t) && eng(x) !== eng(t)).map((x) => x.id));
+    for (const x of peers) for (const b of x.f.build || []) { if (b.group === 'Added by you') continue; const k = normPn(b.pn), e = n.get(k); if (e) { e.n++; e.eng = e.eng || !odd.has(x.id); } else n.set(k, { b, n: 1, eng: !odd.has(x.id) }); }
+    for (const [k, { b, n: c, eng: same }] of n) { if (rows.has(k) || (!thin && c * 2 <= peers.length)) continue; const r = addEcat(b, 'likely', { on: c, peers: peers.length }); if (!r) continue; const p = place(r), good = p.parts.filter((v) => !mine.has(v.part) && (same || ASM[by[v.part].asm].area !== 'engine')); good.forEach(put); if (thin) loose.push(...p.left); if (!good.length && !(thin && p.left.length)) rows.delete(k); else if (good.length) r.part = good[0].part; } }
+  const rank = (r) => (r.fixed ? 100 : 0) + (r.sold ? 20 : 0) + ({ ecat: 6, engine: 7, sold: 8, likely: 0 }[r.src]) - (r.how === 'section' ? 3 : 0) + (r.on ? r.on / r.peers : 0); for (const a of of.values()) a.sort((x, y) => rank(y) - rank(x));
+  return (_xm = { key, t, rows, of, loose, own, peers: peers.length, thin });
+}
+// a part with no number yet: lines on the truck's own list that could be it, for you to say
+function xrMaybe(p, M) {
+  const area = XL().ASM[p.asm].area, name = p.d.split(',')[0], head = xwRow(name).head, words = new Set(xwTokens(name + ' ' + p.aka).filter((w) => !XW_SOFT.has(w))), out = new Map();
+  for (const r of M.loose) { if (r.src === 'sold' || (r.area && r.area !== area && !(XR_NEAR[r.area] || []).includes(area))) continue; const x = xwRow(r.desc), cx = new Set(xwTokens(r.group)); let s = x.head && x.head === head ? 3 : x.all.has(head) && !XW_PLAIN.has(head) ? 2 : 0, n = 0; for (const w of words) if (w !== head && !XW_WHERE.has(w)) { if (x.all.has(w)) n++; else if (cx.has(w)) n += 0.5; } if (s && XW_PLAIN.has(head) && n < 0.5) continue; if (!s && (n < 1 || !words.has(x.head))) continue; s += n + (r.area === area ? 1 : 0); const was = out.get(r.k); if (!was || was.s < s) out.set(r.k, { r, s }); }
+  return [...out.values()].sort((a, b) => b.s - a.s).slice(0, 5).map((x) => x.r);
 }

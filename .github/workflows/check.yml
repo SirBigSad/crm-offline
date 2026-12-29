@@ -16,7 +16,7 @@ jobs:
       - name: Checks
         run: |
           node build.js
-          for t in core prices smart blaze paccar mail money keep; do node tests/$t.test.js; done
+          for t in core prices smart blaze paccar mail money keep match; do node tests/$t.test.js; done
       - name: Click through the real page at PC and phone size
         run: |
           npm install --no-save --no-audit --no-fund playwright@1.48.2 pdfjs-dist@3.11.174 @zxing/library@0.21.3 three@0.128.0

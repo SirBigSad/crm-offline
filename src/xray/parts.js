@@ -95,9 +95,9 @@ flex exhaust flex|Flex pipe|1|
 stack exhaust stack|Chrome stack, 5 inch|2|pipe
 man exhaust manifold|Exhaust manifold gasket set|1|leak tick
 air2 body airclean|Air filter|1|engine intake cleaner
-wind body windshield|Windshield, left half|1|glass window
+wind body windshield|Windshield|1|glass window
 mirr body mirror|Mirror, heated|1|glass
-lamp body headlight|Headlight, left|1|lamp light
+lamp body headlight|Headlight|2|lamp light
 wiper body wiper|Wiper blade, 20 inch|2|
 bump body bumper|Bumper, chrome|1|
 grill body grille|Grille|1|
